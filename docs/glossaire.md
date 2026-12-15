@@ -61,7 +61,7 @@ ne fonctionnent que dans la copie locale, pas sur GitHub.
 | Terme | Définition | Vu en |
 |---|---|---|
 | **DAG** | Définition d'un workflow : des tâches et leurs dépendances. C'est un fichier Python dans [`dags/`](../dags/) | énoncé |
-| **DAG Run** | *Une* exécution d'un DAG, identifiée par un `run_id` (`scheduled__…` ou `manual__…`). En Airflow 3, un run manuel n'a pas de date logique | 8 |
+| **DAG Run** | *Une* exécution d'un DAG, identifiée par un `run_id` (`scheduled__…` ou `manual__…`). En Airflow 3, un run manuel lancé en CLI n'a pas de date logique ; lancé depuis l'interface, il reçoit l'heure du déclenchement arrondie à la minute | 8, 10 |
 | **Task** (tâche) | Unité de travail déclarée dans le DAG (par exemple `runme_0`, plus tard `extract_services`) | 8 |
 | **Task Instance** | Une tâche *dans un DAG Run précis*. C'est elle qui porte un état (`success`, `failed`, `skipped`…), des logs et des tentatives. 3 runs × 9 tâches = 27 task instances en section 8 | 8 |
 | **Trigger rule** | Condition de démarrage d'une tâche selon l'état des tâches en amont. Par défaut `all_success` : une tâche en amont sautée suffit à sauter la suivante | 8 |

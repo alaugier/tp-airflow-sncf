@@ -43,7 +43,7 @@ Suivi détaillé : [tableau Kanban](https://github.com/users/alaugier/projects/6
 |---|---|---|
 | DAG du pipeline | `dags/sncf_services_gare.py` | ⏳ |
 | Base SQLite | `data/sncf_services_gare.db` | ⏳ |
-| Capture de la Graph View après exécution réussie | `docs/captures/` | ⏳ |
+| Capture de la Graph View après exécution réussie | `docs/captures/` | 🔄 DAG de prise en main : [s10_graphe_termine.png](docs/captures/s10_graphe_termine.png) ; DAG SNCF à venir (section 21) |
 | Réponses aux questions Q1 à Q35 | [docs/reponses_questions.md](docs/reponses_questions.md) | 🔄 Q1 à Q7 |
 
 ## Structure du dépôt

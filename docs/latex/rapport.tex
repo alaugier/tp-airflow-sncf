@@ -393,6 +393,42 @@ toutes les 30~s, le corps des tâches ne tourne que dans le worker.}
 \label{fig:parse-exec}
 \end{figure}
 
+Déclenché ensuite depuis l'interface, le DAG a réussi en 3,7~s
+(figures~\ref{fig:s10-graphe} et~\ref{fig:s10-gantt}). Ce run reçoit une
+date logique, l'heure du clic arrondie à la minute, alors qu'un run
+lancé en ligne de commande n'en a pas (tableau~\ref{tab:cli-ui}).
+
+\begin{table}[htbp]
+\centering
+\begin{tabular}{llll}
+\toprule
+Run & Déclenché par & Utilisateur & Date logique \\
+\midrule
+\texttt{manual\_\_\ldots T14:24:25} & \texttt{cli} & \texttt{default} & aucune \\
+\texttt{manual\_\_\ldots T14:54:02} & \texttt{ui} & \texttt{airflow} & 2026-12-15 14:54:00 UTC \\
+\bottomrule
+\end{tabular}
+\caption{Deux déclenchements manuels de \texttt{00\_prise\_en\_main}, lus par l'API REST.}
+\label{tab:cli-ui}
+\end{table}
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=\textwidth]{../captures/s10_graphe_termine.png}
+\caption{Graph View du DAG \texttt{00\_prise\_en\_main} terminé : les deux
+tâches \texttt{@task} en \emph{success}, reliées dans l'ordre déclaré.}
+\label{fig:s10-graphe}
+\end{figure}
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=\textwidth]{../captures/s10_gantt.png}
+\caption{Diagramme de Gantt du même run : attente en file (gris) puis
+exécution (vert) de \texttt{dire\_bonjour}, suivie de
+\texttt{afficher\_contexte}.}
+\label{fig:s10-gantt}
+\end{figure}
+
 \section{Source de données}
 % À compléter : partie 3 (clés réellement observées, grain des tables).
 

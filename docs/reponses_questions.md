@@ -603,9 +603,10 @@ manual__2026-12-15T13:10:11.877430+00:00  | success | (vide)
 Trois DAG Runs pour deux déclenchements : la **réactivation** a créé à
 elle seule le run `scheduled__…` de la dernière échéance (planning
 `0 0 * * *`, `catchup=False` : un seul intervalle rattrapé, pas tous ceux
-depuis le `start_date` de 2021). Autre constat propre à Airflow 3 : les
-runs manuels n'ont **pas de date logique** (`logical_date` vide). Seul
-le run planifié en a une.
+depuis le `start_date` de 2021). Autre constat propre à Airflow 3 : ces
+deux runs manuels, lancés en **ligne de commande**, n'ont **pas de date
+logique** (`logical_date` vide). Seul le run planifié en a une. Un run
+déclenché depuis l'**interface**, lui, en reçoit une : voir section 10.
 
 ### Les vues, et ce qu'elles montrent sur ce DAG
 
@@ -804,9 +805,30 @@ importe chaque fichier de DAG sous un nom de module unique, préfixé
 d'une empreinte : `__name__` vaut donc ce nom, et non
 `00_prise_en_main`.
 
-La Graph View et les logs de chaque tâche sont à ouvrir dans
-l'interface. La capture du DAG terminé sera enregistrée dans
-`docs/captures/`.
+### Déclenchement depuis l'interface
+
+L'apprenant a déclenché le DAG avec le bouton **Déclencher**, puis ouvert
+la Graph View et les logs : run `manual__2026-12-15T14:54:02.641793+00:00`,
+en succès en 3,7 s. Captures :
+[Graph View du DAG terminé](captures/s10_graphe_termine.png),
+[task instances](captures/s10_task_instances.png),
+[diagramme de Gantt](captures/s10_gantt.png),
+[détails du run](captures/s10_details_run.png).
+
+Les deux runs ne sont pas enregistrés de la même façon (API REST) :
+
+| Run | Déclenché par | Utilisateur | Date logique |
+|---|---|---|---|
+| `manual__…T14:24:25.348030` | `cli` | `default` | aucune |
+| `manual__…T14:54:02.641793` | `ui` | `airflow` | `2026-12-15T14:54:00Z` |
+
+L'interface fixe la date logique à l'heure du déclenchement, arrondie à
+la minute. L'onglet Détails l'affiche aussi comme début et fin de
+l'intervalle de données (15:54:00, heure de Paris). La ligne de
+commande, elle, laisse la date logique vide. L'utilisateur `default`
+correspond à la CLI, qui ne passe pas par une connexion. Le Gantt montre
+aussi la part d'attente (barre grise : mise en file) avant l'exécution
+(barre verte).
 
 ### Q6 — Pourquoi `schedule=None` est-il pratique pendant les premiers tests ?
 
