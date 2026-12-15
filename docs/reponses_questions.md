@@ -178,3 +178,65 @@ mémoire **disponible**. Le contrôle passera donc (7767 > 4000) alors
 qu'il ne reste qu'environ 2,3 Gio de libre. Ne pas voir d'avertissement
 ne garantit pas que la mémoire suffit : il faudra la mesurer pour de vrai
 au démarrage (section 6).
+
+## Section 4 — Préparer le fichier environnement
+
+Pas de question dans cette section.
+
+### Création et prise en compte
+
+```
+$ echo -e "AIRFLOW_UID=$(id -u)" > .env     # puis ajout des deux autres lignes
+$ cat .env
+AIRFLOW_UID=1000
+AIRFLOW_IMAGE_NAME=apache/airflow:3.3.2
+_PIP_ADDITIONAL_REQUIREMENTS=pandas requests pyarrow
+$ git check-ignore -v .env
+.gitignore:8:.env	.env                      # non versionné
+```
+
+Ce que Docker Compose en déduit (`docker compose config`) :
+
+```
+      6     image: apache/airflow:3.3.2
+      5     user: "1000:0"        ← services Airflow : UID du poste, groupe root
+      1     user: "0:0"           ← airflow-init : root, pour pouvoir faire les chown
+```
+
+L'avertissement `The "AIRFLOW_UID" variable is not set` de la section 3
+a disparu. `FERNET_KEY` reste vide, comme prévu.
+
+Un modèle versionné, [.env.example](../.env.example), documente les
+trois variables sans valeur propre au poste.
+
+### Effet mesuré de `_PIP_ADDITIONAL_REQUIREMENTS`
+
+Mesure sur un conteneur isolé de l'image, avec et sans la variable :
+
+```
+_PIP_ADDITIONAL_REQUIREMENTS=''                          → 1,54 s
+_PIP_ADDITIONAL_REQUIREMENTS='pandas requests pyarrow'   → 3,13 s
+  !!!!!  Installing additional requirements: 'pandas requests pyarrow' !!!!!
+  WARNING: This is a development/test feature only. NEVER use it in production!
+  Requirement already satisfied: pandas ... (3.0.5)
+  Requirement already satisfied: requests ... (2.34.2)
+  Requirement already satisfied: pyarrow ... (25.0.1)
+versions après installation : pandas 3.0.5, pyarrow 25.0.1, requests 2.34.2 (inchangées)
+```
+
+Conclusion : avec cette image, la variable est **redondante**. Elle ne
+change aucune version et coûte environ **1,6 s à chaque démarrage** de
+chacun des 6 conteneurs Airflow (pip vérifie à chaque fois des paquets
+déjà présents). Elle a été gardée comme le demande l'énoncé, mais deux
+risques sont à retenir pour un projet durable (Q35) :
+
+- elle installe **sans fichier de contraintes**. Un paquet absent de
+  l'image pourrait mettre à jour des dépendances d'Airflow en dehors des
+  versions testées ;
+- elle dépend du réseau à chaque démarrage : un PyPI injoignable
+  empêche les conteneurs de démarrer.
+
+L'image le signale elle-même (`NEVER use it in production`) et renvoie
+vers la construction d'une image personnalisée (`FROM
+apache/airflow:3.3.2` + `pip install`), ce que l'énoncé recommande pour
+un projet durable.

@@ -5,7 +5,7 @@ un lien vers la source et, pour le code, un lien vers son explication
 pédagogique bloc par bloc dans [docs/script/](script/). Il est complété à
 chaque section du TP qui produit du code.
 
-[README](../README.md) · [Plan de développement](plan_de_developpement.md) · [Réponses aux questions](reponses_questions.md)
+[README](../README.md) · [Plan de développement](plan_de_developpement.md) · [Réponses aux questions](reponses_questions.md) · [Glossaire et topographie des données](glossaire.md)
 
 ## Sommaire
 
@@ -23,6 +23,7 @@ chaque section du TP qui produit du code.
 | [pyproject.toml](../pyproject.toml) | Configuration de ruff, mypy et pytest | amorçage |
 | [tests/test_dag_import.py](../tests/test_dag_import.py) | Test de non-régression : import des DAG | amorçage |
 | [docker-compose.yaml](../docker-compose.yaml) | Compose **officiel** d'Airflow 3.3.2 : 8 conteneurs (non réécrit) | section 3 |
+| [.env.example](../.env.example) | Modèle du `.env` (le vrai `.env` n'est pas versionné) | section 4 |
 | [dags/](../dags/) | Fichiers de DAG lus par Airflow (`/opt/airflow/dags` dans les conteneurs) | section 2 |
 | [plugins/](../plugins/) | Extensions Airflow (inutilisé dans le TP, attendu par le compose officiel) | section 2 |
 | [config/](../config/) | Configuration Airflow montée dans les conteneurs (`airflow.cfg` non versionné) | section 2 |
@@ -38,7 +39,7 @@ pas un dossier vide. Sans lui, un clone du dépôt n'aurait pas `dags/` ni
 
 | Compétence (énoncé) | Où la trouver |
 |---|---|
-| Installer et démarrer Airflow avec Docker Compose | [docker-compose.yaml](../docker-compose.yaml) ([explication](script/docker_compose.md)) ; `.env` *à venir (section 4)* |
+| Installer et démarrer Airflow avec Docker Compose | [docker-compose.yaml](../docker-compose.yaml) ([explication](script/docker_compose.md)) ; [.env.example](../.env.example) |
 | Naviguer dans l'interface, interpréter les états | *à venir (partie 2)* |
 | Définir un DAG avec la TaskFlow API | *à venir (parties 2 et 4)* |
 | Dépendances et petites informations via XCom | *à venir (partie 4)* |
@@ -84,6 +85,21 @@ désormais vers la 3.4.1 (voir les réponses, section 3). Il déclare :
 Il est piloté sans modification par le fichier `.env` (section 4). Seul
 ajout prévu : le volume `data` (section 5).
 
+### [.env.example](../.env.example)
+
+Modèle versionné du fichier `.env`, que Docker Compose lit
+automatiquement pour remplacer les `${...}` du `docker-compose.yaml` :
+
+| Variable | Effet dans le compose |
+|---|---|
+| `AIRFLOW_UID` | `user: "${AIRFLOW_UID:-50000}:0"` : les conteneurs écrivent sous l'identité du poste (`id -u`, ici 1000) |
+| `AIRFLOW_IMAGE_NAME` | `image: ${AIRFLOW_IMAGE_NAME:-...}` : image imposée `apache/airflow:3.3.2` |
+| `_PIP_ADDITIONAL_REQUIREMENTS` | Paquets installés par pip au démarrage de chaque conteneur. Mesuré : redondant avec l'image (voir les réponses, section 4) |
+
+Le vrai `.env` est créé avec `echo -e "AIRFLOW_UID=$(id -u)" > .env`, puis
+on y ajoute les deux autres lignes. Il est exclu du dépôt par le
+`.gitignore`, car il est propre au poste et pourrait contenir des secrets.
+
 ### [pyproject.toml](../pyproject.toml)
 
 Configuration des outils, sans paquet installable : Python 3.13, lignes
@@ -118,8 +134,9 @@ assignations, décorateurs…) sans répéter les docstrings.
 
 | Fichier | Contenu |
 |---|---|
+| [glossaire.md](glossaire.md) | Sigles, vocabulaire Airflow, Docker et données, topographie des données |
 | [plan_de_developpement.md](plan_de_developpement.md) | Périmètre, mode de travail, découpage en issues, calendrier |
 | [reponses_questions.md](reponses_questions.md) | Réponses Q1 à Q35, appuyées sur des observations réelles |
-| [latex/rapport.tex](latex/rapport.tex) | Rapport technique court (compilé en PDF à la clôture) |
+| [latex/rapport.tex](latex/rapport.tex) | Rapport technique court avec schémas TikZ et glossaire (compilé en PDF à la clôture) |
 | [captures/](captures/) | Captures d'écran (Graph View…) |
 | [comptes_rendus/](comptes_rendus/) | Comptes rendus de jalons |

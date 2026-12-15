@@ -3,13 +3,34 @@
 \usepackage[T1]{fontenc}
 \usepackage[utf8]{inputenc}
 \usepackage{lmodern}
-\usepackage[margin=2.5cm]{geometry}
+\usepackage[margin=2.3cm]{geometry}
 \usepackage{booktabs}
+\usepackage{longtable}
+\usepackage{array}
 \usepackage{listings}
 \usepackage{graphicx}
-\usepackage{hyperref}
+\usepackage{xcolor}
+\usepackage{tikz}
+\usetikzlibrary{positioning, arrows.meta, shapes.geometric, fit, backgrounds, calc}
+\usepackage[colorlinks=true, linkcolor=blue!50!black, urlcolor=blue!50!black]{hyperref}
 
-\lstset{basicstyle=\ttfamily\small, breaklines=true, frame=single}
+\lstset{basicstyle=\ttfamily\small, breaklines=true, frame=single,
+  literate={é}{{\'e}}1 {è}{{\`e}}1 {à}{{\`a}}1 {ê}{{\^e}}1}
+
+% Styles TikZ communs
+\tikzset{
+  svc/.style={draw, rounded corners=2pt, fill=blue!8, minimum width=2.9cm,
+    minimum height=0.8cm, font=\small\ttfamily, align=center},
+  store/.style={draw, cylinder, shape border rotate=90, aspect=0.25,
+    fill=orange!15, minimum width=2.2cm, minimum height=1.1cm,
+    font=\small, align=center},
+  file/.style={draw, fill=green!10, minimum width=2.6cm, minimum height=0.8cm,
+    font=\small\ttfamily, align=center},
+  task/.style={draw, rounded corners=3pt, fill=yellow!20, minimum height=0.8cm,
+    font=\footnotesize\ttfamily, align=center},
+  flow/.style={-{Stealth[length=2.2mm]}, thick},
+  dep/.style={-{Stealth[length=1.8mm]}, gray!70!black},
+}
 
 \title{TP Airflow avec les services en gare SNCF\\
   \large Rapport technique court}
@@ -18,15 +39,112 @@
 
 \begin{document}
 \maketitle
+\tableofcontents
 
 \section{Objectif}
 Pipeline Airflow quotidien (TaskFlow API) qui extrait les services
 d'attente en gare depuis l'API Explore v2.1 de SNCF Open Data, les
 transforme, contrôle leur qualité et alimente une base SQLite exploitable
-par les analystes.
+par les analystes. La figure~\ref{fig:pipeline} donne la chaîne cible, de
+la source à la base métier.
+
+\begin{figure}[ht]
+\centering
+\begin{tikzpicture}[node distance=0.55cm and 0.35cm]
+  \node[task] (t1) {check\_api};
+  \node[task, right=of t1] (t2) {extract\_\\services};
+  \node[task, right=of t2] (t3) {transform\_\\services};
+  \node[task, right=of t3] (t4) {check\_\\quality};
+  \node[task, right=of t4] (t5) {load\_\\sqlite};
+  \node[task, right=of t5] (t6) {validate\_\\business\_result};
+  \foreach \a/\b in {t1/t2, t2/t3, t3/t4, t4/t5, t5/t6} \draw[flow] (\a) -- (\b);
+
+  \node[store, above=0.9cm of t1] (api) {API SNCF\\\scriptsize Explore v2.1};
+  \node[file, minimum width=2cm, below=1cm of t2] (raw) {raw.json};
+  \node[file, minimum width=2cm, below=1cm of t4] (pq) {clean.parquet};
+  \node[store, below=0.75cm of t6] (db) {SQLite\\\scriptsize 3 tables};
+
+  \draw[dep] (api) -- (t1);
+  \draw[dep] (api) -| (t2);
+  \draw[dep] (t2) -- (raw);
+  \draw[dep] (raw.east) -- (t3.south);
+  \draw[dep] (t3.south) -- (pq.west);
+  \draw[dep] (pq) -- (t4);
+  \draw[dep] (t5.south) -- (db.west);
+  \draw[dep] (db) -- (t6);
+\end{tikzpicture}
+\caption{Les six tâches du DAG \texttt{sncf\_services\_gare} (flèches noires :
+dépendances Airflow) et les données qu'elles lisent ou écrivent (flèches
+grises). Seuls des chemins de fichiers transitent par XCom.}
+\label{fig:pipeline}
+\end{figure}
 
 \section{Environnement}
-% À compléter : partie 1 (Docker Compose, image apache/airflow:3.3.2).
+
+\subsection{Choix et vérifications}
+L'environnement repose sur Docker Compose et sur l'image imposée
+\texttt{apache/airflow:3.3.2}. Les vérifications faites sur le poste ont
+conduit à trois ajustements :
+\begin{itemize}
+  \item l'image embarque \textbf{Python 3.13.15}. La CI a été alignée sur
+    cette version ;
+  \item l'URL \texttt{stable} de l'énoncé sert désormais le compose
+    d'Airflow 3.4.1. Le compose \textbf{officiel 3.3.2} a été retenu, téléchargé
+    tel quel depuis l'URL versionnée ;
+  \item pandas, pyarrow et requests sont déjà présents dans l'image.
+    \texttt{\_PIP\_ADDITIONAL\_REQUIREMENTS}, conservée comme le demande
+    l'énoncé, ne change aucune version et ajoute environ 1,6~s à chaque
+    démarrage de conteneur (mesuré).
+\end{itemize}
+
+\subsection{Architecture des conteneurs}
+La figure~\ref{fig:archi} montre les huit conteneurs du compose
+officiel et les dossiers du poste qu'ils partagent. L'exécuteur Celery
+fait passer chaque tâche du scheduler au worker par Redis. La base de
+métadonnées PostgreSQL conserve les états et les XCom ; elle ne remplace
+pas la base métier SQLite.
+
+\begin{figure}[ht]
+\centering
+\begin{tikzpicture}[node distance=0.45cm and 0.6cm]
+  % Services Airflow
+  \node[svc, fill=gray!15] (init) {airflow-init\\\scriptsize\rmfamily une seule fois};
+  \node[svc, below=0.9cm of init] (api) {airflow-apiserver\\\scriptsize\rmfamily UI + API, port 8080};
+  \node[svc, below=of api] (sched) {airflow-scheduler};
+  \node[svc, below=of sched] (trig) {airflow-triggerer};
+  \node[svc, below=of trig] (proc) {airflow-dag-processor};
+  \node[svc, right=2.2cm of sched] (worker) {airflow-worker\\\scriptsize\rmfamily exécute les tâches};
+
+  \node[store, left=1.6cm of sched] (pg) {PostgreSQL\\\scriptsize métadonnées};
+  \node[store, fill=red!12, above=0.9cm of worker] (redis) {Redis\\\scriptsize file Celery};
+
+  % Volumes du poste, sous le cadre Compose
+  \node[file, below=1.3cm of proc] (dags) {./dags};
+  \node[file, right=0.3cm of dags] (logs) {./logs};
+  \node[file, right=0.3cm of logs] (data) {./data\\\scriptsize\rmfamily (section 5)};
+
+  \begin{scope}[on background layer]
+    \node[draw, dashed, rounded corners, fit=(init)(api)(sched)(proc)(trig)(worker)(pg)(redis),
+      inner sep=8pt, label={[font=\small]above:Docker Compose (8 conteneurs)}] {};
+    \node[draw, dotted, rounded corners, fit=(dags)(logs)(data), inner sep=5pt,
+      label={[font=\small]below:dossiers du poste (WSL), montés dans /opt/airflow/}] {};
+  \end{scope}
+
+  \draw[dep, dashed] (init) -- node[right, font=\scriptsize] {migre, crée l'admin} (api);
+  \draw[dep] (init.west) -| (pg.north);
+  \draw[dep] (sched) -- (pg);
+  \draw[dep] (api.west) -| ([xshift=4mm]pg.north);
+  \draw[dep] (proc.west) -| ([xshift=-4mm]pg.south);
+  \draw[flow] (sched.north east) -- node[above, sloped, font=\scriptsize] {tâches} (redis.south west);
+  \draw[flow] (redis) -- (worker);
+  \draw[dep] (proc) -- (dags);
+  \draw[dep] (worker.south) -- ++(0,-0.4) -| (logs.north);
+  \draw[dep] (worker.south) ++(0.4,0) |- ++(0,-0.4) -| (data.north);
+\end{tikzpicture}
+\caption{Services du \texttt{docker-compose.yaml} officiel 3.3.2. Les
+tâches lisent et écrivent dans les dossiers du poste montés en volumes.}
+\label{fig:archi}
+\end{figure}
 
 \section{Source de données}
 % À compléter : partie 3 (clés réellement observées, grain des tables).
@@ -39,5 +157,48 @@ par les analystes.
 
 \section{Résultats et limites}
 % À compléter : questions métier, recul, évolutions pour la production.
+
+\appendix
+\section{Glossaire}
+Version de référence, plus complète et mise à jour à chaque section :
+\texttt{docs/glossaire.md}.
+
+\begin{longtable}{>{\bfseries\raggedright\arraybackslash}p{3.3cm} p{11.6cm}}
+\toprule
+Terme & Signification \\
+\midrule
+\endhead
+API & \emph{Application Programming Interface} : interface d'échange
+  entre programmes, ici des requêtes HTTP qui renvoient du JSON (API SNCF,
+  API REST d'Airflow). \\
+DAG & \emph{Directed Acyclic Graph} : graphe orienté sans cycle. Dans
+  Airflow, c'est la définition d'un workflow, des tâches reliées par des
+  dépendances. \\
+DAG Run & Une exécution d'un DAG pour une date logique donnée. \\
+Task Instance & Une tâche dans un DAG Run précis. Elle porte un état, des
+  logs et des tentatives. \\
+TaskFlow API & Écriture des DAG avec \texttt{@dag} et \texttt{@task} :
+  les valeurs de retour créent les dépendances et les XCom. \\
+XCom & \emph{cross-communication} : petites valeurs échangées entre
+  tâches, stockées dans la base de métadonnées. \\
+ETL & \emph{Extract, Transform, Load}. \\
+Scheduler & Composant qui crée les DAG Runs et soumet les tâches prêtes. \\
+DAG processor & Composant qui parse les fichiers de \texttt{dags/}. \\
+CeleryExecutor & Exécution des tâches par des workers, via une file
+  Redis. \\
+airflow-init & Service exécuté une fois : migration de la base de
+  métadonnées, compte administrateur, propriétaires des dossiers
+  montés. \\
+FAB & \emph{Flask AppBuilder} : gestionnaire d'authentification du
+  compose officiel. \\
+UID & \emph{User IDentifier} : \texttt{AIRFLOW\_UID} aligne l'utilisateur
+  des conteneurs sur celui du poste. \\
+Volume & Dossier du poste monté dans un conteneur (\emph{bind mount}) ou
+  stockage géré par Docker (volume nommé). \\
+Idempotence & Rejouer un traitement avec la même entrée donne le même
+  état final, sans doublons. \\
+YAML & Format de configuration fondé sur l'indentation. \\
+\bottomrule
+\end{longtable}
 
 \end{document}

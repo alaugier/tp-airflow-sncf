@@ -33,3 +33,6 @@ docs/latex/*.toc
 docs/latex/*.fls
 docs/latex/*.fdb_latexmk
 docs/latex/*.synctex.gz
+
+# Réglages locaux de l'éditeur
+.vscode/

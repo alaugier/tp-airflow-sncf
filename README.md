@@ -27,7 +27,7 @@ flowchart LR
 | Partie | Sections | État |
 |---|---|---|
 | Amorçage du dépôt (CI, plan, documentation) | — | ✅ terminé ([#1](https://github.com/alaugier/tp-airflow-sncf/issues/1)) |
-| 1. Installation et démarrage d'Airflow | 1 à 6 | 🔄 en cours : sections 1 à 3 faites ([#2](https://github.com/alaugier/tp-airflow-sncf/issues/2)) |
+| 1. Installation et démarrage d'Airflow | 1 à 6 | 🔄 en cours : sections 1 à 4 faites ([#2](https://github.com/alaugier/tp-airflow-sncf/issues/2)) |
 | 2. Prise en main de l'interface | 7 à 10 | ⏳ à faire ([#3](https://github.com/alaugier/tp-airflow-sncf/issues/3)) |
 | 3. Découverte de la source SNCF | 11 et 12 | ⏳ à faire ([#4](https://github.com/alaugier/tp-airflow-sncf/issues/4)) |
 | 4. Construction du DAG SNCF | 13 à 22 | ⏳ à faire ([#5](https://github.com/alaugier/tp-airflow-sncf/issues/5)) |
@@ -62,14 +62,23 @@ tp_airflow_sncf/
 ## Documentation
 
 - [Guide du code](docs/guide_du_code.md) : navigation dans le dépôt, rôle de chaque fichier, avec ses [explications pédagogiques](docs/script/)
+- [Glossaire et topographie des données](docs/glossaire.md) : sigles, concepts Airflow, Docker et données, emplacement des données
 - [Plan de développement](docs/plan_de_developpement.md) : périmètre, mode de travail, découpage, calendrier
 - [Réponses aux questions du TP](docs/reponses_questions.md)
 
 ## Démarrage
 
 Prérequis : Docker et Docker Compose v2 (`docker compose`, avec un espace).
-Les commandes de démarrage (`docker-compose.yaml` officiel, `.env`,
-`airflow-init`) seront ajoutées ici à la fin de la partie 1.
+
+```bash
+# 1. Fichier d'environnement (modèle : .env.example)
+echo -e "AIRFLOW_UID=$(id -u)" > .env
+echo "AIRFLOW_IMAGE_NAME=apache/airflow:3.3.2" >> .env
+echo "_PIP_ADDITIONAL_REQUIREMENTS=pandas requests pyarrow" >> .env
+```
+
+La suite (initialisation, démarrage, connexion) sera ajoutée à la fin de
+la partie 1.
 
 ## Qualité
 

@@ -159,10 +159,38 @@ démarrage pendant lequel les échecs ne comptent pas.
   dans le conteneur, c'est-à-dire une *substitution de commande* bash.
 - `[[ -z "..." ]]` est vrai si la chaîne est vide. `(( a < b ))` fait une
   comparaison arithmétique.
-- Le script vérifie mémoire, CPU et disque, migre la base
-  (`_AIRFLOW_DB_MIGRATE`), crée l'utilisateur web
-  (`_AIRFLOW_WWW_USER_CREATE`), puis corrige le propriétaire des
-  dossiers montés (`chown`).
+### À quoi sert `airflow-init`, concrètement ?
+
+Les six services Airflow ont besoin, **avant de démarrer**, de choses
+qui n'existent pas encore au premier lancement. `airflow-init` les
+prépare une fois pour toutes, puis s'arrête (code de sortie 0). Les
+autres services attendent cette fin
+(`condition: service_completed_successfully`).
+
+| # | Action | Comment | Sans elle |
+|---|---|---|---|
+| 1 | **Créer le schéma de la base de métadonnées** dans PostgreSQL (tables `dag`, `dag_run`, `task_instance`, `xcom`, utilisateurs…) ou le migrer vers la version 3.3.2 | variable `_AIRFLOW_DB_MIGRATE: 'true'`, traitée par l'entrypoint de l'image (`airflow db migrate`) | Le scheduler et l'apiserver démarrent sur une base vide et plantent faute de tables |
+| 2 | **Créer le compte administrateur** `airflow/airflow` | `_AIRFLOW_WWW_USER_CREATE: 'true'` + `_AIRFLOW_WWW_USER_USERNAME/PASSWORD` | Impossible de se connecter à l'interface (section 7) |
+| 3 | **Corriger les propriétaires** de `logs/ dags/ plugins/ config/` | `chown -R "${AIRFLOW_UID}:0"`. Le service tourne en root (`user: "0:0"`, observé avec `docker compose config`), seul utilisateur autorisé à changer un propriétaire | Erreurs `Permission denied` sur `logs/` : le DAG processor ne peut plus écrire, et les DAG n'apparaissent pas dans l'interface |
+| 4 | **Générer `config/airflow.cfg`** s'il manque | `airflow config list` | Pas de fichier de configuration à consulter ou à modifier |
+| 5 | **Avertir** si `AIRFLOW_UID` est absent ou si les ressources semblent insuffisantes | tests `[[ -z ... ]]` et `(( ... < 4000 ))` | Échecs difficiles à diagnostiquer plus tard |
+
+Les actions 1 et 2 ne figurent pas en clair dans le script du compose.
+Elles sont déclenchées par la ligne `/entrypoint airflow version` : le
+script d'entrée de l'image (`/entrypoint`, vérifié dans l'image 3.3.2)
+lit `_AIRFLOW_DB_MIGRATE` et `_AIRFLOW_WWW_USER_CREATE` et appelle ses
+fonctions `migrate_db` (`airflow db migrate || true`) et
+`create_www_user` (`airflow users create ...`) avant d'exécuter la
+commande demandée. Le `|| true` signifie qu'un échec de migration
+n'arrête pas le script : il faudra donc lire les logs de l'init, et pas
+seulement constater qu'il s'est terminé.
+
+Pourquoi un service séparé plutôt que de le faire dans chaque conteneur ?
+Si les six services migraient la base en même temps au démarrage, ils
+se gêneraient (migrations concurrentes). Un service unique, exécuté avant
+les autres, garantit un ordre clair : *initialiser, puis démarrer*. C'est
+l'objet de la question Q3 (section 6), où ces actions seront observées
+dans les logs réels de `docker compose up airflow-init`.
 
 > Limite observée (voir les réponses, section 3) : `mem_available`
 > mesure la mémoire **physique totale** (7767 Mo sur le poste), pas la

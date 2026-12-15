@@ -1,0 +1,141 @@
+# Glossaire et topographie des données — TP Airflow SNCF
+
+[← Guide du code](guide_du_code.md) · [README](../README.md) · [Réponses aux questions](reponses_questions.md)
+
+Sigles, vocabulaire et concepts utilisés dans le TP, et carte des
+emplacements où vivent les données. Le document est enrichi à chaque
+section. La colonne « Vu en » renvoie à la section de l'énoncé où la
+notion apparaît pour la première fois dans le dépôt ; *à venir* signale
+une notion annoncée mais pas encore pratiquée.
+
+## Sommaire
+
+- [Sigles](#sigles)
+- [Concepts Airflow](#concepts-airflow)
+- [Concepts Docker](#concepts-docker)
+- [Concepts données et pipeline](#concepts-données-et-pipeline)
+- [Topographie des données](#topographie-des-données)
+
+## Sigles
+
+| Sigle | Signification | Dans ce TP | Vu en |
+|---|---|---|---|
+| **API** | *Application Programming Interface* : interface d'échange entre programmes, ici par requêtes HTTP renvoyant du JSON | API Explore v2.1 de SNCF Open Data (la source), et API REST d'Airflow servie par `airflow-apiserver` | énoncé |
+| **CI** | *Continuous Integration* : vérifications automatiques à chaque modification du code | GitHub Actions : ruff, mypy, pytest | amorçage |
+| **CLI** | *Command Line Interface* : interface en ligne de commande | `airflow dags list`, `docker compose ps`, `gh` | 1 |
+| **CPU** | *Central Processing Unit* : processeur | `airflow-init` vérifie qu'il y en a au moins 2 | 3 |
+| **DAG** | *Directed Acyclic Graph* : graphe orienté sans cycle | Le workflow Airflow, des tâches reliées par des dépendances à sens unique, sans boucle | énoncé |
+| **ETL** | *Extract, Transform, Load* : extraire, transformer, charger | Le pipeline : API → JSON → Parquet → SQLite | énoncé |
+| **FAB** | *Flask AppBuilder* : bibliothèque d'authentification et de gestion des utilisateurs | Gestionnaire d'authentification du compose officiel (`FabAuthManager`), compte `airflow/airflow` | 3 |
+| **GID / UID** | *Group / User IDentifier* : numéros d'utilisateur et de groupe sous Linux | `AIRFLOW_UID=1000` : les conteneurs écrivent sous l'identité de l'utilisateur du poste | 4 |
+| **HTTP** | *HyperText Transfer Protocol* | Protocole des appels à l'API SNCF et à l'interface d'Airflow | *à venir (11)* |
+| **JSON** | *JavaScript Object Notation* : format texte de données structurées | Réponses de l'API, fichier brut `services_gare_raw.json` | *à venir (11)* |
+| **PEP 8** | *Python Enhancement Proposal* n° 8 : guide de style Python | Vérifié par ruff | amorçage |
+| **PR** | *Pull Request* : demande de fusion d'une branche, relue avant intégration | Une PR par partie du TP, vers `dev` | amorçage |
+| **RAM** | *Random Access Memory* : mémoire vive | 7,6 Go dans WSL, contrainte principale du TP | 1 |
+| **SDK** | *Software Development Kit* | `airflow.sdk` : le module d'où l'on importe `dag` et `task` en Airflow 3 | *à venir (10)* |
+| **SQL** | *Structured Query Language* | Requêtes sur la base SQLite (sections 19 et 25) | *à venir* |
+| **UI** | *User Interface* : interface graphique | L'interface web d'Airflow sur `http://localhost:8080` | *à venir (7)* |
+| **URL** | *Uniform Resource Locator* : adresse web | `API_URL`, rendue invalide en section 24 pour tester les retries | *à venir* |
+| **UTC** | *Coordinated Universal Time* : temps universel | Fuseau du DAG de prise en main ; le DAG SNCF utilise `Europe/Paris` | *à venir (10)* |
+| **WSL** | *Windows Subsystem for Linux* | Le Linux (Ubuntu) dans lequel tournent Docker et le projet | 1 |
+| **XCom** | *cross-communication* : petites valeurs échangées entre tâches, stockées dans la base de métadonnées | Les chemins de fichiers renvoyés par les tâches | *à venir (14)* |
+| **YAML** | *YAML Ain't Markup Language* : format de configuration fondé sur l'indentation | `docker-compose.yaml`, `ci.yml` | amorçage |
+
+## Concepts Airflow
+
+| Terme | Définition | Vu en |
+|---|---|---|
+| **DAG** | Définition d'un workflow : des tâches et leurs dépendances. C'est un fichier Python dans `dags/` | énoncé |
+| **DAG Run** | *Une* exécution d'un DAG, pour une date logique donnée. Un même DAG a autant de DAG Runs que d'exécutions | *à venir (8)* |
+| **Task** (tâche) | Unité de travail déclarée dans le DAG (par exemple `extract_services`) | *à venir (10)* |
+| **Task Instance** | Une tâche *dans un DAG Run précis*. C'est elle qui porte un état (`success`, `failed`…), des logs et des tentatives | *à venir (8)* |
+| **Operator** | Modèle de tâche prêt à l'emploi (`BashOperator`, opérateurs SQL…) | support de cours |
+| **TaskFlow API** | Écriture des DAG avec les décorateurs `@dag` et `@task` : une fonction Python devient une tâche, et ses arguments et valeurs de retour créent les dépendances et les XCom | *à venir (10)* |
+| **Scheduler** | Composant qui décide *quand* créer les DAG Runs et soumet les tâches prêtes à l'exécuteur | 3 |
+| **DAG processor** | Composant qui lit et parse les fichiers de `dags/`, puis enregistre les DAG dans la base de métadonnées. Si un fichier lève une exception, on obtient une *import error* | 3 |
+| **API server** | Sert l'interface web et l'API REST d'Airflow (port 8080). En Airflow 3, il remplace l'ancien *webserver* | 3 |
+| **Executor / CeleryExecutor** | Stratégie d'exécution des tâches. Avec Celery, les tâches passent par une file (Redis) et sont exécutées par un ou plusieurs *workers* | 3 |
+| **Worker** | Processus qui exécute réellement le code des tâches (`airflow-worker`) | 3 |
+| **Triggerer** | Gère les tâches *différées* (asynchrones) sans occuper un worker. Il n'est pas utilisé directement dans le TP | 3 |
+| **Base de métadonnées** | Base (ici PostgreSQL) où Airflow stocke les DAG, les DAG Runs, les états, les XCom et les utilisateurs. Ce n'est **pas** la base métier | 3 |
+| **airflow-init** | Service lancé une seule fois avant les autres : il crée ou migre le schéma de la base de métadonnées, crée le compte administrateur et règle les droits des dossiers montés | 3 |
+| **Pause** | Un DAG en pause n'est pas planifié. Dans ce compose, un nouveau DAG est créé en pause (`DAGS_ARE_PAUSED_AT_CREATION`) | 3 |
+| **schedule** | Fréquence de déclenchement : `None` (manuel) ou une expression cron | *à venir (10, 23)* |
+| **start_date / catchup** | Date de début logique du DAG. Avec `catchup=True`, il rattrape tous les intervalles passés depuis cette date | *à venir (13)* |
+| **Data interval / logical date** | Période de données traitée par un DAG Run, distincte du moment où il s'exécute | *à venir (23)* |
+| **Retry** | Nouvelle tentative automatique d'une tâche en échec (`retries`, `retry_delay`) | *à venir (24)* |
+| **Sensor** | Tâche qui attend un événement (fichier présent, table disponible…) | support de cours |
+
+## Concepts Docker
+
+| Terme | Définition | Vu en |
+|---|---|---|
+| **Image** | Modèle figé en lecture seule (système, Python, paquets). Exemple : `apache/airflow:3.3.2`, 3,18 Go | 1 |
+| **Tag** | Étiquette de version d'une image (`3.3.2`). `latest` ou `stable` désignent une cible mouvante | 1, 3 |
+| **Conteneur** | Instance en cours d'exécution d'une image, isolée du poste | 1 |
+| **Docker Compose** | Outil qui décrit plusieurs conteneurs dans un fichier YAML et les démarre ensemble (`docker compose up`) | 3 |
+| **Service** | Entrée de `docker-compose.yaml` (`postgres`, `airflow-scheduler`…) qui donne un ou plusieurs conteneurs | 3 |
+| **Volume lié** (*bind mount*) | Dossier du poste monté dans le conteneur (`./dags:/opt/airflow/dags`). Les deux côtés voient les mêmes fichiers | 3 |
+| **Volume nommé** | Stockage géré par Docker (`postgres-db-volume`). Il survit à `down` et est supprimé par `down -v` | 3 |
+| **Healthcheck** | Commande périodique qui déclare un conteneur `healthy` ou `unhealthy` | 3 |
+| **Profil** | Service démarré seulement à la demande (`flower`, `airflow-cli`) | 3 |
+| **`.env`** | Fichier de variables lu automatiquement par Compose pour remplacer les `${...}` du YAML. Il n'est pas versionné | 4 |
+
+## Concepts données et pipeline
+
+| Terme | Définition | Vu en |
+|---|---|---|
+| **Grain** | Ce que représente *une ligne* d'une table (« un service dans une gare », « une gare »…) | *à venir (12)* |
+| **Table de faits / agrégat** | Table détaillée (`fact_services_gare`) et tables résumées calculées à partir d'elle (`agg_*`) | *à venir (12)* |
+| **Clé métier** | Colonnes qui identifient une ligne du point de vue métier, et qui servent à dédoublonner | *à venir (16)* |
+| **Pagination** | Lecture d'une API par pages successives (`limit`, `offset`) | *à venir (15)* |
+| **Tri stable** | Ordre déterministe (`order_by`) qui garantit que deux pages ne se chevauchent pas | *à venir (15)* |
+| **Snapshot** (photographie) | État des données à une date (`snapshot_date`) | *à venir (16)* |
+| **Contrôle qualité** | Règles bloquantes vérifiées avant chargement (non vide, non nul, format, unicité) | *à venir (17)* |
+| **Full refresh** | Rechargement complet qui remplace la table (`if_exists="replace"`) | *à venir (18)* |
+| **Idempotence** | Rejouer une tâche ou un DAG avec la même entrée produit le même état final, sans doublons | énoncé |
+| **Parquet** | Format de fichier colonne, compressé et typé, adapté à l'analytique | *à venir (16)* |
+| **SQLite** | Base SQL contenue dans un seul fichier, sans serveur | *à venir (18)* |
+
+## Topographie des données
+
+Où vivent les données, de la source à la base métier, et sous quel chemin
+on les voit depuis le poste ou depuis les conteneurs.
+
+```mermaid
+flowchart LR
+    API[(API SNCF<br/>Explore v2.1)] -->|extract_services| RAW[data/services_gare_raw.json]
+    RAW -->|transform_services| PQ[data/services_gare_clean.parquet]
+    PQ -->|check_quality| PQ
+    PQ -->|load_sqlite| DB[(data/sncf_services_gare.db)]
+    DB -->|validate_business_result| LOG[logs/]
+```
+
+### Données métier (le pipeline)
+
+| Donnée | Chemin poste | Chemin conteneur | Produite par | Versionnée | État |
+|---|---|---|---|---|---|
+| Services d'attente en gare | API `ressources.data.sncf.com` | — | SNCF Open Data | — | *à venir (11)* |
+| Brut | `data/services_gare_raw.json` | `/opt/airflow/data/services_gare_raw.json` | `extract_services` | non | *à venir* |
+| Nettoyé | `data/services_gare_clean.parquet` | `/opt/airflow/data/services_gare_clean.parquet` | `transform_services` | non | *à venir* |
+| Base analytique | `data/sncf_services_gare.db` | `/opt/airflow/data/sncf_services_gare.db` | `load_sqlite` | **oui** (livrable) | *à venir* |
+
+Tables de la base analytique (grain défini en section 12) :
+
+| Table | Grain | État |
+|---|---|---|
+| `fact_services_gare` | un service disponible dans une gare | *à venir* |
+| `agg_services_par_gare` | une gare | *à venir* |
+| `agg_services_par_type` | un type de service | *à venir* |
+
+### Données techniques d'Airflow
+
+| Donnée | Emplacement | Contenu |
+|---|---|---|
+| Code des DAG | `dags/` ↔ `/opt/airflow/dags` | Fichiers Python lus par le DAG processor |
+| Journaux | `logs/` ↔ `/opt/airflow/logs` | Un fichier de log par tentative de task instance |
+| Configuration | `config/` ↔ `/opt/airflow/config` | `airflow.cfg` généré par `airflow-init` (non versionné) |
+| Base de métadonnées | volume nommé `postgres-db-volume` (PostgreSQL 16) | DAG, DAG Runs, états, **XCom**, utilisateurs |
+| File de tâches | conteneur `redis` (non persisté) | Messages Celery entre scheduler et worker |
+| Variables d'environnement | `.env` (poste uniquement) | UID, image, paquets supplémentaires |

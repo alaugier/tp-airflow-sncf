@@ -101,6 +101,10 @@ rapport court `docs/latex/rapport.tex` compilé en PDF.
 - [docs/script/](script/) : une page par fichier de code, qui explique
   pédagogiquement les blocs (fonctions, classes, conditions, boucles,
   `try`/`except`, assignations…) sans répéter les docstrings.
+- [docs/glossaire.md](glossaire.md) : sigles, concepts et topographie des
+  données, enrichi à chaque section et repris en annexe du rapport LaTeX.
+- Rapport LaTeX : schémas TikZ pour les concepts (architecture des
+  conteneurs, flux du pipeline…), complété à chaque partie.
 - [README.md](../README.md) : enrichi à chaque partie (avancement,
   livrables, démarrage).
 
@@ -113,6 +117,7 @@ rapport court `docs/latex/rapport.tex` compilé en PDF.
 | 15/12/2026 | 1 | Pas de `Dockerfile` | L'énoncé se contente de l'image officielle et de `_PIP_ADDITIONAL_REQUIREMENTS` ; une image personnalisée serait préférable pour un projet durable (Q35) |
 | 15/12/2026 | 1 | `_PIP_ADDITIONAL_REQUIREMENTS` conservée comme le demande l'énoncé, avec son effet mesuré en section 4 | pandas, pyarrow et requests sont déjà dans l'image : la variable est redondante, et c'est l'occasion de la constater |
 | 15/12/2026 | 3 | Compose téléchargé depuis l'URL versionnée `.../3.3.2/docker-compose.yaml` et non `stable` | `stable` sert la 3.4.1 (image par défaut 3.4.1, pilote psycopg 3) ; fichier officiel aligné sur l'image imposée et reproductible |
+| 15/12/2026 | 4 | `.env.example` versionné, `.env` ignoré | Convention : noms de variables versionnés, valeurs propres au poste hors du dépôt |
 
 ## Découpage
 
