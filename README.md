@@ -27,7 +27,7 @@ flowchart LR
 | Partie | Sections | État |
 |---|---|---|
 | Amorçage du dépôt (CI, plan, documentation) | — | ✅ terminé ([#1](https://github.com/alaugier/tp-airflow-sncf/issues/1)) |
-| 1. Installation et démarrage d'Airflow | 1 à 6 | 🔄 en cours : sections 1 à 5 faites ([#2](https://github.com/alaugier/tp-airflow-sncf/issues/2)) |
+| 1. Installation et démarrage d'Airflow | 1 à 6 | 🔄 en cours : sections 1 à 6 faites, en relecture ([#2](https://github.com/alaugier/tp-airflow-sncf/issues/2)) |
 | 2. Prise en main de l'interface | 7 à 10 | ⏳ à faire ([#3](https://github.com/alaugier/tp-airflow-sncf/issues/3)) |
 | 3. Découverte de la source SNCF | 11 et 12 | ⏳ à faire ([#4](https://github.com/alaugier/tp-airflow-sncf/issues/4)) |
 | 4. Construction du DAG SNCF | 13 à 22 | ⏳ à faire ([#5](https://github.com/alaugier/tp-airflow-sncf/issues/5)) |
@@ -44,7 +44,7 @@ Suivi détaillé : [tableau Kanban](https://github.com/users/alaugier/projects/6
 | DAG du pipeline | `dags/sncf_services_gare.py` | ⏳ |
 | Base SQLite | `data/sncf_services_gare.db` | ⏳ |
 | Capture de la Graph View après exécution réussie | `docs/captures/` | ⏳ |
-| Réponses aux questions Q1 à Q35 | [docs/reponses_questions.md](docs/reponses_questions.md) | 🔄 Q1, Q2 |
+| Réponses aux questions Q1 à Q35 | [docs/reponses_questions.md](docs/reponses_questions.md) | 🔄 Q1 à Q3 |
 
 ## Structure du dépôt
 
@@ -68,17 +68,28 @@ tp_airflow_sncf/
 
 ## Démarrage
 
-Prérequis : Docker et Docker Compose v2 (`docker compose`, avec un espace).
+Prérequis : Docker et Docker Compose v2 (`docker compose`, avec un espace),
+environ **2 Go de mémoire libre** (mesuré : 1,95 Gio pour les 7 services),
+et le port **8080** libre.
 
 ```bash
 # 1. Fichier d'environnement (modèle : .env.example)
 echo -e "AIRFLOW_UID=$(id -u)" > .env
 echo "AIRFLOW_IMAGE_NAME=apache/airflow:3.3.2" >> .env
 echo "_PIP_ADDITIONAL_REQUIREMENTS=pandas requests pyarrow" >> .env
+
+# 2. Initialisation (base de métadonnées, compte airflow/airflow, droits)
+docker compose up airflow-init          # doit finir par « exited with code 0 »
+
+# 3. Démarrage de la pile, puis vérification (tous les services « healthy »)
+docker compose up -d
+docker compose ps
+curl -s http://localhost:8080/api/v2/monitor/health
 ```
 
-La suite (initialisation, démarrage, connexion) sera ajoutée à la fin de
-la partie 1.
+Interface : <http://localhost:8080> (identifiants vérifiés en partie 2).
+Arrêt sans perte de données : `docker compose down`. Ajouter `-v`
+supprime aussi la base de métadonnées.
 
 ## Qualité
 

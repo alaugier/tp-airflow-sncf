@@ -30,6 +30,7 @@ une notion annoncée mais pas encore pratiquée.
 | **GID / UID** | *Group / User IDentifier* : numéros d'utilisateur et de groupe sous Linux | `AIRFLOW_UID=1000` : les conteneurs écrivent sous l'identité de l'utilisateur du poste | 4 |
 | **HTTP** | *HyperText Transfer Protocol* | Protocole des appels à l'API SNCF et à l'interface d'Airflow | *à venir (11)* |
 | **JSON** | *JavaScript Object Notation* : format texte de données structurées | Réponses de l'API, fichier brut `services_gare_raw.json` | *à venir (11)* |
+| **ORM** | *Object-Relational Mapping* : correspondance entre classes Python et tables SQL | Airflow crée les tables de sa base de métadonnées à partir de son ORM (SQLAlchemy) : `Creating Airflow database tables from the ORM` | 6 |
 | **PEP 8** | *Python Enhancement Proposal* n° 8 : guide de style Python | Vérifié par ruff | amorçage |
 | **PR** | *Pull Request* : demande de fusion d'une branche, relue avant intégration | Une PR par partie du TP, vers `dev` | amorçage |
 | **RAM** | *Random Access Memory* : mémoire vive | 7,6 Go dans WSL, contrainte principale du TP | 1 |
@@ -59,8 +60,8 @@ une notion annoncée mais pas encore pratiquée.
 | **Worker** | Processus qui exécute réellement le code des tâches (`airflow-worker`) | 3 |
 | **Triggerer** | Gère les tâches *différées* (asynchrones) sans occuper un worker. Il n'est pas utilisé directement dans le TP | 3 |
 | **Base de métadonnées** | Base (ici PostgreSQL) où Airflow stocke les DAG, les DAG Runs, les états, les XCom et les utilisateurs. Ce n'est **pas** la base métier | 3 |
-| **airflow-init** | Service lancé une seule fois avant les autres : il crée ou migre le schéma de la base de métadonnées, crée le compte administrateur et règle les droits des dossiers montés | 3 |
-| **Pause** | Un DAG en pause n'est pas planifié. Dans ce compose, un nouveau DAG est créé en pause (`DAGS_ARE_PAUSED_AT_CREATION`) | 3 |
+| **airflow-init** | Service lancé avant les autres : il crée ou migre le schéma de la base de métadonnées, crée le compte administrateur et règle les droits des dossiers montés. Il est **idempotent** : relancé à chaque `up -d`, il constate que tout existe déjà (`airflow already exists in the db`) | 3, 6 |
+| **Pause** | Un DAG en pause n'est pas planifié. Dans ce compose, un nouveau DAG est créé en pause (`DAGS_ARE_PAUSED_AT_CREATION`) : les 116 DAG d'exemple l'étaient au démarrage | 3, 6 |
 | **schedule** | Fréquence de déclenchement : `None` (manuel) ou une expression cron | *à venir (10, 23)* |
 | **start_date / catchup** | Date de début logique du DAG. Avec `catchup=True`, il rattrape tous les intervalles passés depuis cette date | *à venir (13)* |
 | **Data interval / logical date** | Période de données traitée par un DAG Run, distincte du moment où il s'exécute | *à venir (23)* |
@@ -77,8 +78,8 @@ une notion annoncée mais pas encore pratiquée.
 | **Docker Compose** | Outil qui décrit plusieurs conteneurs dans un fichier YAML et les démarre ensemble (`docker compose up`) | 3 |
 | **Service** | Entrée de `docker-compose.yaml` (`postgres`, `airflow-scheduler`…) qui donne un ou plusieurs conteneurs | 3 |
 | **Volume lié** (*bind mount*) | Dossier du poste monté dans le conteneur (`./dags:/opt/airflow/dags`). Les deux côtés voient les mêmes fichiers, qui survivent à la suppression du conteneur (expérience de la section 5) | 3, 5 |
-| **Volume nommé** | Stockage géré par Docker (`postgres-db-volume`). Il survit à `down` et est supprimé par `down -v` | 3 |
-| **Healthcheck** | Commande périodique qui déclare un conteneur `healthy` ou `unhealthy` | 3 |
+| **Volume nommé** | Stockage géré par Docker (`tp_airflow_sncf_postgres-db-volume`). Il survit à `down` et est supprimé par `down -v` | 3, 6 |
+| **Healthcheck** | Commande périodique qui déclare un conteneur `healthy` ou `unhealthy`, état affiché par `docker compose ps`. Les 7 services étaient `healthy` en 78 s | 3, 6 |
 | **Profil** | Service démarré seulement à la demande (`flower`, `airflow-cli`) | 3 |
 | **`.env`** | Fichier de variables lu automatiquement par Compose pour remplacer les `${...}` du YAML. Il n'est pas versionné | 4 |
 

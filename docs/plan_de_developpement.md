@@ -119,6 +119,7 @@ rapport court `docs/latex/rapport.tex` compilé en PDF.
 | 15/12/2026 | 3 | Compose téléchargé depuis l'URL versionnée `.../3.3.2/docker-compose.yaml` et non `stable` | `stable` sert la 3.4.1 (image par défaut 3.4.1, pilote psycopg 3) ; fichier officiel aligné sur l'image imposée et reproductible |
 | 15/12/2026 | 4 | `.env.example` versionné, `.env` ignoré | Convention : noms de variables versionnés, valeurs propres au poste hors du dépôt |
 | 15/12/2026 | 5 | pip (et non uv) pour les paquets Python | Choix du TP : l'image officielle et `_PIP_ADDITIONAL_REQUIREMENTS` utilisent pip, la CI aussi, avec les contraintes officielles d'Airflow. uv serait plus rapide, mais il n'apporte rien à ce TP et ne fait pas partie des choix de l'énoncé |
+| 15/12/2026 | 6 | Pile DATA CORE arrêtée (`docker stop`, pas supprimée), avec l'accord de l'apprenant | Libère 1315 Mo et le port 8080. Relance : `docker start` des 9 conteneurs `datacore-*` |
 
 ## Découpage
 

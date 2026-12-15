@@ -39,7 +39,7 @@ pas un dossier vide. Sans lui, un clone du dépôt n'aurait pas `dags/` ni
 
 | Compétence (énoncé) | Où la trouver |
 |---|---|
-| Installer et démarrer Airflow avec Docker Compose | [docker-compose.yaml](../docker-compose.yaml) ([explication](script/docker_compose.md)) ; [.env.example](../.env.example) |
+| Installer et démarrer Airflow avec Docker Compose | [docker-compose.yaml](../docker-compose.yaml) ([explication](script/docker_compose.md)) ; [.env.example](../.env.example) ; commandes dans le [README](../README.md#démarrage) ; démarrage observé : [réponses, section 6](reponses_questions.md#section-6--initialiser-puis-démarrer-airflow) |
 | Naviguer dans l'interface, interpréter les états | *à venir (partie 2)* |
 | Définir un DAG avec la TaskFlow API | *à venir (parties 2 et 4)* |
 | Dépendances et petites informations via XCom | *à venir (partie 4)* |

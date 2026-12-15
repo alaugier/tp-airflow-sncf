@@ -97,6 +97,31 @@ conduit à trois ajustements :
     démarrage de conteneur (mesuré).
 \end{itemize}
 
+\subsection{Démarrage mesuré}
+La pile DATA CORE, déjà présente sur le poste, a été arrêtée sans être
+supprimée pour libérer la mémoire et le port 8080. Le
+tableau~\ref{tab:memoire} donne les mesures faites avec \texttt{free -m}
+et \texttt{docker stats}. \texttt{airflow-init} s'est terminé avec le
+code 0 en 37~s, puis les sept services longs sont devenus
+\texttt{healthy} en 78~s. Le contrôle de mémoire d'\texttt{airflow-init}
+n'a émis aucun avertissement : il mesure la mémoire physique totale
+(7767~Mo), pas la mémoire disponible.
+
+\begin{table}[ht]
+\centering
+\begin{tabular}{lrr}
+\toprule
+Situation & Mémoire utilisée & Disponible \\
+\midrule
+DATA CORE active (9 conteneurs, 1556 Mio) & 5309 Mo & 2458 Mo \\
+DATA CORE arrêtée & 3994 Mo & 3773 Mo \\
+Pile Airflow démarrée (7 services, $\approx$ 1,95 Gio) & 5537 Mo & 2230 Mo \\
+\bottomrule
+\end{tabular}
+\caption{Mémoire du poste (7,6 Go dans WSL) aux étapes du démarrage.}
+\label{tab:memoire}
+\end{table}
+
 \subsection{Architecture des conteneurs}
 La figure~\ref{fig:archi} montre les huit conteneurs du compose
 officiel et les dossiers du poste qu'ils partagent. L'exécuteur Celery

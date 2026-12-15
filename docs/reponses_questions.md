@@ -327,3 +327,148 @@ Observation annexe : le conteneur date le fichier à 11:09, le poste à
 12:09. Le conteneur est en **UTC**, le poste en heure de Paris (UTC+1).
 C'est à garder en tête pour `snapshot_date` (section 16) et pour la
 planification à 7 h, heure de Paris (section 23).
+
+## Section 6 — Initialiser puis démarrer Airflow
+
+### Libération de la mémoire (pile DATA CORE)
+
+Avec l'accord de l'apprenant, les 9 conteneurs DATA CORE ont été
+**arrêtés, pas supprimés** (`docker stop`). Leur politique
+`restart=unless-stopped` les laisse arrêtés même après un redémarrage de
+Docker. Pour les relancer : `docker start <noms>`.
+
+```
+                                 used    available
+avant l'arrêt de DATA CORE     5309 Mo    2458 Mo     (DATA CORE : 1556 Mio, 9 conteneurs)
+après l'arrêt                  3994 Mo    3773 Mo     (+1315 Mo ; port 8080 libéré)
+pile Airflow démarrée          5537 Mo    2230 Mo
+```
+
+### `docker compose up airflow-init`
+
+Terminé avec le code 0 en 37 s (dont le téléchargement de
+`redis:7.2-bookworm`). Extraits des 568 lignes de log, qui montrent les
+actions décrites dans [docs/script/docker_compose.md](script/docker_compose.md) :
+
+```
+[info] Performing upgrade to the metadata database  url=postgresql+psycopg2://airflow:***@postgres/airflow
+[info] Creating Airflow database tables from the ORM
+[info] Airflow database tables created
+[info] Database migration done!                        ← 1. schéma de la base de métadonnées
+[info] Inserted Role: Admin
+[info] Added user airflow
+User "airflow" created with role "Admin"               ← 2. compte de l'interface
+3.3.2                                                  ← airflow version
+-rw------- 1 root root 176300 airflow.cfg              ← 4. config générée… par root
+Change ownership of files in /opt/airflow to 1000:0
+Change ownership of files in shared volumes to 1000:0   ← 3. chown
+-rw------- 1 1000 root 176300 airflow.cfg              …puis rendue à l'UID du poste
+airflow-init-1 exited with code 0
+```
+
+Aucune ligne `WARNING!!!: Not enough memory`, comme prévu en section 3 :
+le contrôle mesure la mémoire totale (7767 Mo), pas la mémoire
+disponible (3773 Mo à ce moment-là).
+
+### `docker compose up -d` puis `docker compose ps`
+
+Tous les services sont `healthy` en 78 s :
+
+```
+SERVICE                 STATUS                    PORTS
+airflow-apiserver       Up 59 seconds (healthy)   0.0.0.0:8080->8080/tcp
+airflow-dag-processor   Up 59 seconds (healthy)   8080/tcp
+airflow-scheduler       Up 59 seconds (healthy)   8080/tcp
+airflow-triggerer       Up 59 seconds (healthy)   8080/tcp
+airflow-worker          Up 32 seconds (healthy)   8080/tcp
+postgres                Up 2 minutes (healthy)    5432/tcp      ← non publié sur le poste
+redis                   Up 2 minutes (healthy)    6379/tcp      ← non publié sur le poste
+```
+
+Contrôles complémentaires :
+
+```
+$ curl -s http://localhost:8080/api/v2/monitor/health
+metadatabase, scheduler, triggerer, dag_processor : "status": "healthy"
+
+$ docker stats --no-stream            # ≈ 1,95 Gio pour la pile
+airflow-worker 694 Mio · dag-processor 396 · apiserver 271 · scheduler 270
+triggerer 255 · postgres 91 · redis 17
+
+$ docker compose logs ... | grep -ciE "PermissionError|Permission denied|Traceback|\[error"
+0
+$ airflow dags list -o json      → 116 DAG d'exemple, 116 en pause
+$ airflow dags list-import-errors → No data found
+$ ls -la logs/                    → dag_processor/ appartient à alaugier (UID 1000)
+```
+
+Le `_PIP_ADDITIONAL_REQUIREMENTS` s'exécute bien au démarrage de chaque
+service (`Installing additional requirements: 'pandas requests pyarrow'`
+dans les logs du scheduler), avec l'effet mesuré en section 4.
+
+**Observation : `up -d` relance `airflow-init`.** Le service fait partie
+du compose, donc `docker compose up -d` l'exécute une seconde fois avant
+les autres services :
+
+```
+$ docker compose logs airflow-init | grep -c "Database migration done"
+2
+airflow already exists in the db                       ← 2e passage : rien à créer
+```
+
+Le second passage ne casse rien : la migration constate que le schéma
+est à jour, et la création du compte détecte qu'il existe déjà.
+`airflow-init` est donc **idempotent**, ce qui est indispensable puisqu'il
+s'exécute à chaque `up`.
+
+### Q3. Pourquoi faut-il exécuter airflow-init avant de lancer l'ensemble des services ?
+
+Parce que les autres services supposent que tout ce qu'il prépare
+**existe déjà**. Au premier lancement, rien n'existe, et les logs
+montrent ce qu'il crée :
+
+1. **Le schéma de la base de métadonnées** (`Creating Airflow database
+   tables from the ORM` … `Database migration done!`). Le scheduler,
+   l'apiserver et le dag-processor lisent et écrivent dans ces tables
+   (DAG, DAG Runs, task instances, XCom) dès leur démarrage. Sans elles,
+   ils échoueraient sur des tables absentes.
+2. **Le compte `airflow` avec le rôle Admin** (`User "airflow" created
+   with role "Admin"`). Sans lui, impossible de se connecter à
+   l'interface (section 7).
+3. **Les bons propriétaires des dossiers montés** (`Change ownership …
+   to 1000:0`). `airflow.cfg` a été créé par root puis rendu à l'UID
+   1000. Sans cela, les services, qui tournent sous l'UID 1000 et non
+   en root, ne pourraient pas écrire dans `logs/`. C'est précisément la
+   panne « aucun DAG dans l'interface » rencontrée sur un autre projet.
+4. **La configuration** `config/airflow.cfg`.
+
+Pourquoi un service **séparé et exécuté avant** les autres, plutôt que
+de laisser chaque service s'initialiser :
+
+- **Éviter les accès concurrents** : six services qui migreraient la
+  même base en même temps se gêneraient. Une seule migration, faite par
+  un seul conteneur, est sûre.
+- **Garantir l'ordre** : le compose l'impose par
+  `depends_on: airflow-init: condition: service_completed_successfully`.
+  Les autres services ne démarrent que si l'init s'est terminé avec le
+  code 0. Horodatages réels (`docker inspect … .State.StartedAt`) :
+
+  ```
+  11:24:15.43  redis, postgres
+  11:24:59.56  airflow-init        (démarre quand postgres et redis sont healthy)
+  11:25:17.16  airflow-init        FIN, code 0
+  11:25:17.35  dag-processor, apiserver, scheduler, triggerer   (0,2 s plus tard)
+  11:25:44.07  airflow-worker      (attend en plus que l'apiserver soit healthy)
+  ```
+- **Séparer les responsabilités** : l'init tourne en root (`user:
+  "0:0"`) pour pouvoir faire les `chown`, alors que les services
+  tournent avec des droits limités (`1000:0`). Donner les droits root à
+  tous les services pour une action ponctuelle serait un risque inutile.
+
+L'énoncé fait lancer `airflow-init` **seul d'abord**
+(`docker compose up airflow-init`). On peut ainsi lire ses logs et
+vérifier qu'il s'est bien terminé avant de démarrer le reste. C'est
+important parce que la migration est appelée avec `|| true` dans
+l'entrypoint : le code de sortie ne suffit pas, il faut lire
+`Database migration done!`. Comme l'init est idempotent, le relancer à
+chaque `up -d` (observé : 2 passages) ne pose pas de problème.
