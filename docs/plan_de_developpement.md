@@ -125,6 +125,7 @@ rapport court `docs/latex/rapport.tex` compilé en PDF.
 | 15/12/2026 | fin partie 1 | Release `dev` → `main` à la fin de chaque partie (v0.1.0 = partie 1), v1.0.0 réservée à la clôture du TP | Un état stable et étiqueté par partie. Le prompt de démarrage est déplacé hors du dépôt (`~/projets/data_eng/prompts_demarrage/`), pour alimenter memoire-projets |
 | 15/12/2026 | 8 | Clé JWT par défaut du compose (`airflow_jwt_secret`) conservée | Constat : elle permet de forger un jeton admin. TP local non exposé, décision de l'apprenant ; remplacement par `openssl rand -hex 32` documenté dans le rapport (annexe B) |
 | 15/12/2026 | 9 | `docker compose restart` après un changement de branche qui recrée un dossier monté | Volumes liés accrochés aux anciens inodes de `dags/`, `data/`, `plugins/` : Airflow ne voyait plus le dossier du poste |
+| 15/12/2026 | 9 | Markdown exclu de `ruff format` (`[tool.ruff.format] exclude = ["*.md"]`) | ruff 0.17 formate aussi les blocs Python des `.md` ; les extraits cités dans `docs/script/` (dont du code tiers) doivent rester fidèles à la source. Le lint `ruff check` reste appliqué au code |
 
 ## Découpage
 
