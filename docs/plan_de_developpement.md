@@ -76,9 +76,42 @@ rapport court `docs/latex/rapport.tex` compilé en PDF.
 - CI (`.github/workflows/ci.yml`) : ruff (lint + format), mypy sur `dags/`,
   pytest (import des DAG via `DagBag`). Runner GitHub hébergé (dépôt
   public : jamais de runner auto-hébergé).
-- Allègements assumés pour un TP d'une journée : pas de tableau Kanban
-  GitHub Projects (le milestone suffit), pas de registre RGPD (aucune
-  donnée personnelle : inventaire d'équipements en gare).
+- Suivi : tableau [GitHub Projects « TP Airflow SNCF »](https://github.com/users/alaugier/projects/6),
+  lié au dépôt, aux 6 états de la convention (Backlog, À faire (sprint),
+  En cours, En revue (PR), Bloqué, Terminé). Vue « Kanban » en colonnes par
+  état, à regrouper par milestone dans l'interface (l'API
+  n'expose pas le regroupement des vues). Les PR n'y sont pas des cartes à
+  part : elles sont liées à leur issue par `Closes #n` (champ « Linked pull
+  requests »). Les workflows automatiques du projet sont désactivés, et les
+  changements d'état sont faits à la main à chaque étape.
+- Labels : `partie-1` à `partie-5` (partie de l'énoncé), et `infra`, `ci`,
+  `dag`, `documentation`, `questions-tp`, `rapport` (nature du travail).
+  Ils sont posés sur chaque issue et chaque PR.
+- PR d'une partie ouverte en **brouillon** dès sa première section, puis
+  complétée section par section. Elle passe en « prête » une fois toutes
+  ses sections validées.
+- Allègement assumé : pas de registre RGPD, car le TP ne manipule aucune
+  donnée personnelle (inventaire d'équipements en gare).
+
+## Documentation du code
+
+- [docs/guide_du_code.md](guide_du_code.md) : fichier de navigation, avec
+  des liens vers chaque fichier et la correspondance avec les compétences
+  du TP.
+- [docs/script/](script/) : une page par fichier de code, qui explique
+  pédagogiquement les blocs (fonctions, classes, conditions, boucles,
+  `try`/`except`, assignations…) sans répéter les docstrings.
+- [README.md](../README.md) : enrichi à chaque partie (avancement,
+  livrables, démarrage).
+
+## Décisions prises en cours de TP
+
+| Date | Section | Décision | Justification |
+|---|---|---|---|
+| 15/12/2026 | 1 | CI en Python 3.13 et non 3.12 | Python de l'image `apache/airflow:3.3.2` vérifié : 3.13.15 |
+| 15/12/2026 | 1 | Prompt de démarrage retiré du dépôt public | Notes de travail personnelles (chemins locaux, dépôts privés) |
+| 15/12/2026 | 1 | Pas de `Dockerfile` | L'énoncé se contente de l'image officielle et de `_PIP_ADDITIONAL_REQUIREMENTS` ; une image personnalisée serait préférable pour un projet durable (Q35) |
+| 15/12/2026 | 1 | `_PIP_ADDITIONAL_REQUIREMENTS` conservée comme le demande l'énoncé, avec son effet mesuré en section 4 | pandas, pyarrow et requests sont déjà dans l'image : la variable est redondante, et c'est l'occasion de la constater |
 
 ## Découpage
 

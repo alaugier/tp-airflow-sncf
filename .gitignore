@@ -1,6 +1,9 @@
 # Supports de formation : non versionnés (droits du formateur)
 docs/brief/
 
+# Prompt de démarrage Claude Code : notes de travail personnelles
+docs/prompt_demarrage_claude_code.md
+
 # Secrets et configuration locale
 .env
 

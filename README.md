@@ -1,21 +1,83 @@
 # TP Airflow — services d'attente en gare SNCF
 
-TP de formation Simplon (Data Engineer) : pipeline Apache Airflow 3
-quotidien (TaskFlow API) qui extrait les services d'attente en gare depuis
-l'API Explore v2.1 de [SNCF Open Data](https://ressources.data.sncf.com/),
-les transforme, contrôle leur qualité et alimente une base SQLite.
+[![ci](https://github.com/alaugier/tp-airflow-sncf/actions/workflows/ci.yml/badge.svg?branch=dev)](https://github.com/alaugier/tp-airflow-sncf/actions/workflows/ci.yml)
+![Airflow](https://img.shields.io/badge/Airflow-3.3.2-017CEE?logo=apacheairflow&logoColor=white)
+![Python](https://img.shields.io/badge/Python-3.13-3776AB?logo=python&logoColor=white)
+![Docker Compose](https://img.shields.io/badge/Docker%20Compose-v2-2496ED?logo=docker&logoColor=white)
+
+TP de formation Simplon (Data Engineer). Il s'agit de construire un
+pipeline **Apache Airflow 3** quotidien, écrit avec la **TaskFlow API**.
+Le pipeline récupère les services d'attente proposés en gare (pianos,
+baby-foot, recharge de téléphones…) depuis l'API Explore v2.1 de
+[SNCF Open Data](https://ressources.data.sncf.com/), les transforme,
+contrôle leur qualité et alimente une base **SQLite** destinée aux
+analystes.
+
+```mermaid
+flowchart LR
+    A[check_api] --> B[extract_services]
+    B --> C[transform_services]
+    C --> D[check_quality]
+    D --> E[load_sqlite]
+    E --> F[validate_business_result]
+```
+
+## Avancement
+
+| Partie | Sections | État |
+|---|---|---|
+| Amorçage du dépôt (CI, plan, documentation) | — | ✅ terminé ([#1](https://github.com/alaugier/tp-airflow-sncf/issues/1)) |
+| 1. Installation et démarrage d'Airflow | 1 à 6 | 🔄 en cours : sections 1 et 2 faites ([#2](https://github.com/alaugier/tp-airflow-sncf/issues/2)) |
+| 2. Prise en main de l'interface | 7 à 10 | ⏳ à faire ([#3](https://github.com/alaugier/tp-airflow-sncf/issues/3)) |
+| 3. Découverte de la source SNCF | 11 et 12 | ⏳ à faire ([#4](https://github.com/alaugier/tp-airflow-sncf/issues/4)) |
+| 4. Construction du DAG SNCF | 13 à 22 | ⏳ à faire ([#5](https://github.com/alaugier/tp-airflow-sncf/issues/5)) |
+| 5. Planification, retries, analyse et bilan | 23 à 26 | ⏳ à faire ([#6](https://github.com/alaugier/tp-airflow-sncf/issues/6)) |
+| Rapport LaTeX et release | — | ⏳ à faire ([#7](https://github.com/alaugier/tp-airflow-sncf/issues/7)) |
+
+Suivi détaillé : [tableau Kanban](https://github.com/users/alaugier/projects/6) ·
+[milestone](https://github.com/alaugier/tp-airflow-sncf/milestone/1)
+
+## Livrables
+
+| Livrable | Emplacement | État |
+|---|---|---|
+| DAG du pipeline | `dags/sncf_services_gare.py` | ⏳ |
+| Base SQLite | `data/sncf_services_gare.db` | ⏳ |
+| Capture de la Graph View après exécution réussie | `docs/captures/` | ⏳ |
+| Réponses aux questions Q1 à Q35 | [docs/reponses_questions.md](docs/reponses_questions.md) | 🔄 Q1 |
+
+## Structure du dépôt
 
 ```
-check_api → extract_services → transform_services → check_quality → load_sqlite → validate_business_result
+tp_airflow_sncf/
+├── .github/workflows/ci.yml   CI : ruff, mypy, import des DAG
+├── dags/                      DAG Airflow (monté dans /opt/airflow/dags)
+├── data/                      données du pipeline (monté dans /opt/airflow/data)
+├── config/  plugins/          dossiers attendus par le compose officiel
+├── tests/                     tests pytest
+└── docs/                      plan, guide du code, réponses, rapport LaTeX
 ```
 
 ## Documentation
 
-- [Plan de développement](docs/plan_de_developpement.md) : périmètre, mode de travail, découpage
-- [Guide du code](docs/guide_du_code.md) : navigation dans le code, explication de chaque fichier
+- [Guide du code](docs/guide_du_code.md) : navigation dans le dépôt, rôle de chaque fichier, avec ses [explications pédagogiques](docs/script/)
+- [Plan de développement](docs/plan_de_developpement.md) : périmètre, mode de travail, découpage, calendrier
 - [Réponses aux questions du TP](docs/reponses_questions.md)
 
 ## Démarrage
 
-Les instructions de démarrage (Docker Compose, image `apache/airflow:3.3.2`)
-sont ajoutées à la fin de la partie 1 du TP.
+Prérequis : Docker et Docker Compose v2 (`docker compose`, avec un espace).
+Les commandes de démarrage (`docker-compose.yaml` officiel, `.env`,
+`airflow-init`) seront ajoutées ici à la fin de la partie 1.
+
+## Qualité
+
+```bash
+ruff check . && ruff format --check .
+mypy dags/
+pytest -v
+```
+
+Ces vérifications tournent en CI à chaque pull request. La protection de
+branche exige qu'elles réussissent avant toute fusion dans `dev` ou
+`main`.
