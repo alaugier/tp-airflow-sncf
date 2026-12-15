@@ -122,6 +122,7 @@ rapport court `docs/latex/rapport.tex` compilé en PDF.
 | 15/12/2026 | 4 | `.env.example` versionné, `.env` ignoré | Convention : noms de variables versionnés, valeurs propres au poste hors du dépôt |
 | 15/12/2026 | 5 | pip (et non uv) pour les paquets Python | Choix du TP : l'image officielle et `_PIP_ADDITIONAL_REQUIREMENTS` utilisent pip, la CI aussi, avec les contraintes officielles d'Airflow. uv serait plus rapide, mais il n'apporte rien à ce TP et ne fait pas partie des choix de l'énoncé |
 | 15/12/2026 | 6 | Pile DATA CORE arrêtée (`docker stop`, pas supprimée), avec l'accord de l'apprenant | Libère 1315 Mo et le port 8080. Relance : `docker start` des 9 conteneurs `datacore-*` |
+| 15/12/2026 | fin partie 1 | Release `dev` → `main` à la fin de chaque partie (v0.1.0 = partie 1), v1.0.0 réservée à la clôture du TP | Un état stable et étiqueté par partie. Le prompt de démarrage est déplacé hors du dépôt (`~/projets/data_eng/prompts_demarrage/`), pour alimenter memoire-projets |
 
 ## Découpage
 

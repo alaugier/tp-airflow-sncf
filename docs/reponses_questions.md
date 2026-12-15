@@ -472,3 +472,69 @@ important parce que la migration est appelée avec `|| true` dans
 l'entrypoint : le code de sortie ne suffit pas, il faut lire
 `Database migration done!`. Comme l'init est idempotent, le relancer à
 chaque `up -d` (observé : 2 passages) ne pose pas de problème.
+
+## Section 7 — Se connecter
+
+Pas de question dans cette section. La connexion avec `airflow` /
+`airflow`, le compte créé par `airflow-init` en section 6, a été vérifiée
+de trois façons.
+
+### 1. Le compte existe, avec le rôle Admin
+
+```
+$ docker compose exec airflow-scheduler airflow users list
+id | username | email                    | first_name | last_name | roles
+===+==========+==========================+============+===========+======
+1  | airflow  | airflowadmin@example.com | Airflow    | Admin     | Admin
+```
+
+Ce compte vient du gestionnaire d'authentification FAB
+(`FabAuthManager`), celui que configure le compose officiel. Le
+gestionnaire par défaut d'Airflow 3, `SimpleAuthManager`, fonctionne
+autrement : il génère un mot de passe au démarrage (constaté sur DATA
+CORE, note `airflow3-simple-auth-manager-identifiants` de
+memoire-projets). Les identifiants `airflow`/`airflow` de l'énoncé
+supposent donc FAB.
+
+### 2. La page de connexion répond
+
+```
+$ curl -s -o /dev/null -w "%{http_code}\n" http://localhost:8080/auth/login/
+200
+```
+
+Le formulaire contient les champs `username`, `password` et un champ
+caché `csrf_token`. Ce jeton anti-CSRF empêche un autre site de
+soumettre le formulaire à la place de l'utilisateur.
+
+### 3. Les identifiants sont acceptés, et eux seuls
+
+L'interface d'Airflow 3 est une application web qui appelle l'API REST.
+Se connecter revient à obtenir un **jeton d'accès** (JWT) :
+
+```
+$ curl -s -X POST http://localhost:8080/auth/token \
+    -H 'Content-Type: application/json' \
+    -d '{"username":"airflow","password":"airflow"}'
+{"access_token":"<jeton tronqué>"}          # HTTP 201
+$ ... -d '{"username":"airflow","password":"faux"}'
+{"detail":"Invalid credentials"}           # HTTP 401
+```
+
+| Appel de `GET /api/v2/dags` | Réponse |
+|---|---|
+| sans jeton | HTTP 401 (refusé) |
+| avec `Authorization: Bearer <jeton>` | `total_entries = 116` : les DAG d'exemple |
+
+Le jeton décodé contient les champs `aud`, `exp`, `iat`, `iss`, `jti`,
+`nbf` et `sub`. Il est valable **24 heures** (`exp − iat`). Ensuite il
+faut se reconnecter.
+
+**Limite connue :** `airflow`/`airflow` est un identifiant public, écrit
+dans la documentation officielle, et l'interface est servie en HTTP sans
+TLS. Cela convient à un poste de développement local, jamais à un
+serveur exposé. Il faudrait au minimum changer le mot de passe via
+`_AIRFLOW_WWW_USER_PASSWORD` dans le `.env`, et passer en HTTPS.
+
+Dans le navigateur, la connexion à http://localhost:8080 avec
+`airflow`/`airflow` ouvre la page d'accueil d'Airflow 3.

@@ -31,19 +31,24 @@ ne fonctionnent que dans la copie locale, pas sur GitHub.
 | **CI** | *Continuous Integration* : vérifications automatiques à chaque modification du code | GitHub Actions ([`ci.yml`](../.github/workflows/ci.yml)) : ruff, mypy, pytest | amorçage |
 | **CLI** | *Command Line Interface* : interface en ligne de commande | `airflow dags list`, `docker compose ps`, `gh` | 1 |
 | **CPU** | *Central Processing Unit* : processeur | `airflow-init` vérifie qu'il y en a au moins 2 | 3 |
+| **CSRF** | *Cross-Site Request Forgery* : attaque où un autre site fait soumettre un formulaire à l'insu de l'utilisateur | Champ caché `csrf_token` du formulaire de connexion d'Airflow | 7 |
 | **DAG** | *Directed Acyclic Graph* : graphe orienté sans cycle | Le workflow Airflow, des tâches reliées par des dépendances à sens unique, sans boucle | énoncé |
 | **ETL** | *Extract, Transform, Load* : extraire, transformer, charger | Le pipeline : API → JSON → Parquet → SQLite | énoncé |
 | **FAB** | *Flask AppBuilder* : bibliothèque d'authentification et de gestion des utilisateurs | Gestionnaire d'authentification du compose officiel (`FabAuthManager`), compte `airflow/airflow` | 3 |
 | **GID / UID** | *Group / User IDentifier* : numéros d'utilisateur et de groupe sous Linux | `AIRFLOW_UID=1000` : les conteneurs écrivent sous l'identité de l'utilisateur du poste | 4 |
 | **HTTP** | *HyperText Transfer Protocol* | Protocole des appels à l'API SNCF et à l'interface d'Airflow | *à venir (11)* |
 | **JSON** | *JavaScript Object Notation* : format texte de données structurées | Réponses de l'API, fichier brut `services_gare_raw.json` | *à venir (11)* |
+| **JWT** | *JSON Web Token* : jeton signé qui prouve l'identité de l'utilisateur à chaque appel d'API | Renvoyé par `POST /auth/token`, transmis dans l'en-tête `Authorization: Bearer`, valable 24 h | 7 |
 | **ORM** | *Object-Relational Mapping* : correspondance entre classes Python et tables SQL | Airflow crée les tables de sa base de métadonnées à partir de son ORM (SQLAlchemy) : `Creating Airflow database tables from the ORM` | 6 |
 | **PEP 8** | *Python Enhancement Proposal* n° 8 : guide de style Python | Vérifié par ruff, réglé dans [`pyproject.toml`](../pyproject.toml) | amorçage |
 | **PR** | *Pull Request* : demande de fusion d'une branche, relue avant intégration | Une PR par partie du TP, vers `dev` | amorçage |
 | **RAM** | *Random Access Memory* : mémoire vive | 7,6 Go dans WSL, contrainte principale du TP | 1 |
+| **REST** | *REpresentational State Transfer* : style d'API web où chaque ressource a une URL (`/api/v2/dags`) manipulée par les verbes HTTP (GET, POST…) | API d'Airflow appelée par l'interface | 7 |
 | **SDK** | *Software Development Kit* | `airflow.sdk` : le module d'où l'on importe `dag` et `task` en Airflow 3 | *à venir (10)* |
+| **SemVer** | *Semantic Versioning* : numéro `MAJEUR.MINEUR.CORRECTIF` | Release v0.1.0 à la fin de la partie 1, v1.0.0 à la clôture du TP | fin partie 1 |
 | **SQL** | *Structured Query Language* | Requêtes sur la base SQLite (sections 19 et 25) | *à venir* |
-| **UI** | *User Interface* : interface graphique | L'interface web d'Airflow sur `http://localhost:8080` | *à venir (7)* |
+| **TLS** | *Transport Layer Security* : chiffrement des échanges, le « S » de HTTPS | Absent ici (HTTP sur `localhost`) : limite connue, acceptable en local seulement | 7 |
+| **UI** | *User Interface* : interface graphique | L'interface web d'Airflow sur `http://localhost:8080` | 7 |
 | **URL** | *Uniform Resource Locator* : adresse web | `API_URL`, rendue invalide en section 24 pour tester les retries | *à venir* |
 | **UTC** | *Coordinated Universal Time* : temps universel | Fuseau des conteneurs (observé : un fichier daté 11:09 dans le conteneur, 12:09 sur le poste), fuseau du DAG de prise en main ; le DAG SNCF utilise `Europe/Paris` | 5 |
 | **WSL** | *Windows Subsystem for Linux* | Le Linux (Ubuntu) dans lequel tournent Docker et le projet | 1 |
@@ -68,6 +73,7 @@ ne fonctionnent que dans la copie locale, pas sur GitHub.
 | **Triggerer** | Gère les tâches *différées* (asynchrones) sans occuper un worker. Il n'est pas utilisé directement dans le TP | 3 |
 | **Base de métadonnées** | Base (ici PostgreSQL) où Airflow stocke les DAG, les DAG Runs, les états, les XCom et les utilisateurs. Ce n'est **pas** la base métier | 3 |
 | **airflow-init** | Service lancé avant les autres : il crée ou migre le schéma de la base de métadonnées, crée le compte administrateur et règle les droits des dossiers montés. Il est **idempotent** : relancé à chaque `up -d`, il constate que tout existe déjà (`airflow already exists in the db`) | 3, 6 |
+| **Auth manager** | Composant qui gère la connexion et les droits. Le compose officiel utilise `FabAuthManager` (compte `airflow`, rôle Admin) ; le défaut d'Airflow 3, `SimpleAuthManager`, génère le mot de passe au démarrage | 3, 7 |
 | **Pause** | Un DAG en pause n'est pas planifié. Dans ce compose, un nouveau DAG est créé en pause (`DAGS_ARE_PAUSED_AT_CREATION`) : les 116 DAG d'exemple l'étaient au démarrage | 3, 6 |
 | **schedule** | Fréquence de déclenchement : `None` (manuel) ou une expression cron | *à venir (10, 23)* |
 | **start_date / catchup** | Date de début logique du DAG. Avec `catchup=True`, il rattrape tous les intervalles passés depuis cette date | *à venir (13)* |

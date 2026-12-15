@@ -18,6 +18,8 @@ est complété à chaque partie.
 - [Qualité du code : lint, typage, tests](#qualité-du-code--lint-typage-tests)
 - [Git : versionner en local](#git--versionner-en-local)
 - [GitHub CLI : issues, PR, CI, release](#github-cli--issues-pr-ci-release)
+- [Publier une release](#publier-une-release)
+- [Interroger l'API d'Airflow](#interroger-lapi-dairflow)
 - [Rapport LaTeX](#rapport-latex)
 
 ## Lire les signes de la ligne de commande
@@ -115,6 +117,7 @@ installé que dans les conteneurs.
 | `airflow dags trigger <dag_id>` | Déclenche un DAG Run manuel *(à venir : partie 2)* |
 | `airflow tasks test <dag_id> <task_id>` | Exécute une seule tâche sans l'enregistrer en base, pour la mise au point *(à venir)* |
 | `airflow config get-value core executor` | Lit une valeur de configuration effective (`CeleryExecutor`) |
+| `airflow users list` | Comptes de l'interface et leurs rôles (`airflow`, Admin) |
 
 ## Qualité du code : lint, typage, tests
 
@@ -165,6 +168,59 @@ Les mêmes vérifications que la CI ([ci.yml](../.github/workflows/ci.yml)),
 | `gh release create v0.1.0 --title ... --notes ...` | Publie une release GitHub à partir d'un tag |
 | `gh project item-edit ...` | Change le statut d'une carte du Kanban |
 | `gh api ...` | Appelle directement l'API GitHub : protection de branche, milestones, GraphQL pour le projet |
+
+## Publier une release
+
+Séquence suivie pour v0.1.0 à la fin de la partie 1. Chaque étape
+dépend de la précédente.
+
+```bash
+git switch dev && git pull                       # 1. dev local à jour
+gh pr create --base main --head dev --title "Release v0.1.0 : ..."   # 2. PR dev → main
+gh pr checks 10 --watch                          # 3. CI verte avant de fusionner
+gh pr merge 10 --merge                           # 4. merge commit
+git fetch                                        # 5. récupère le nouveau main
+git tag -a v0.1.0 origin/main -m "v0.1.0 : ..."  # 6. tag annoté sur le commit de main
+git push origin v0.1.0                           # 7. un tag ne part pas avec un simple push
+gh release create v0.1.0 --verify-tag --title "..." --notes-file notes.md
+git merge-base --is-ancestor origin/dev origin/main && echo "avance rapide possible"
+git push origin origin/main:dev                  # 8. réaligne dev sur main
+```
+
+| Élément de syntaxe | Signification |
+|---|---|
+| `--base main --head dev` | La PR fusionnera `dev` (source) **dans** `main` (cible) |
+| `git tag -a` | Tag *annoté* : il porte un auteur, une date et un message, contrairement au tag léger (sans `-a`) |
+| `origin/main` | Copie locale de la branche `main` de GitHub, mise à jour par `git fetch` |
+| `--verify-tag` | Refuse de créer la release si le tag n'existe pas déjà sur GitHub, au lieu d'en créer un nouveau |
+| `git merge-base --is-ancestor A B` | Code de sortie 0 si A est un ancêtre de B, c'est-à-dire si B contient tous les commits de A |
+| `git push origin <source>:<cible>` | Pousse le commit `<source>` sur la branche distante `<cible>`. Git refuse si ce n'est pas une avance rapide : aucun commit n'est écrasé, contrairement à `--force` |
+
+## Interroger l'API d'Airflow
+
+Vérification de la connexion en section 7. L'interface d'Airflow 3
+appelle elle-même cette API.
+
+```bash
+# Obtenir un jeton d'accès (JWT) avec les identifiants
+T=$(curl -s -X POST http://localhost:8080/auth/token \
+      -H 'Content-Type: application/json' \
+      -d '{"username":"airflow","password":"airflow"}' \
+    | python3 -c "import json,sys; print(json.load(sys.stdin)['access_token'])")
+# L'utiliser pour appeler l'API
+curl -s -H "Authorization: Bearer $T" 'http://localhost:8080/api/v2/dags?limit=1'
+```
+
+| Élément de syntaxe | Signification |
+|---|---|
+| `-X POST` | Méthode HTTP : `POST` envoie des données (GET par défaut) |
+| `-H 'Nom: valeur'` | Ajoute un en-tête HTTP : type du contenu envoyé, ou jeton d'autorisation |
+| `-d '{...}'` | Corps de la requête, ici du JSON |
+| `\` en fin de ligne | Continue la commande sur la ligne suivante |
+| `python3 -c "..."` | Exécute un court programme Python : ici, extrait `access_token` du JSON reçu |
+| `T=$(...)` | Garde le jeton dans une variable du shell sans l'afficher |
+| `-w "%{http_code}"` / `-o /dev/null` | Affiche le code HTTP / jette le contenu de la réponse |
+| `?limit=1` | Paramètre de requête : un seul DAG renvoyé (mais `total_entries` donne le total) |
 
 ## Rapport LaTeX
 
