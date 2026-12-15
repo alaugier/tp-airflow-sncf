@@ -103,6 +103,8 @@ rapport court `docs/latex/rapport.tex` compilé en PDF.
   `try`/`except`, assignations…) sans répéter les docstrings.
 - [docs/glossaire.md](glossaire.md) : sigles, concepts et topographie des
   données, enrichi à chaque section et repris en annexe du rapport LaTeX.
+- [docs/commandes.md](commandes.md) : mémento des commandes récurrentes
+  ou qui ont servi à décider (mesures), complété à chaque partie.
 - Rapport LaTeX : schémas TikZ pour les concepts (architecture des
   conteneurs, flux du pipeline…), complété à chaque partie.
 - [README.md](../README.md) : enrichi à chaque partie (avancement,

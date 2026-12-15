@@ -63,6 +63,7 @@ tp_airflow_sncf/
 
 - [Guide du code](docs/guide_du_code.md) : navigation dans le dépôt, rôle de chaque fichier, avec ses [explications pédagogiques](docs/script/)
 - [Glossaire et topographie des données](docs/glossaire.md) : sigles, concepts Airflow, Docker et données, emplacement des données
+- [Mémento des commandes](docs/commandes.md) : commandes récurrentes et commandes de mesure qui ont guidé les décisions
 - [Plan de développement](docs/plan_de_developpement.md) : périmètre, mode de travail, découpage, calendrier
 - [Réponses aux questions du TP](docs/reponses_questions.md)
 

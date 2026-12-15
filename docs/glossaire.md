@@ -1,12 +1,19 @@
 # Glossaire et topographie des données — TP Airflow SNCF
 
-[← Guide du code](guide_du_code.md) · [README](../README.md) · [Réponses aux questions](reponses_questions.md)
+[← Guide du code](guide_du_code.md) · [README](../README.md) · [Réponses aux questions](reponses_questions.md) · [Mémento des commandes](commandes.md)
 
 Sigles, vocabulaire et concepts utilisés dans le TP, et carte des
 emplacements où vivent les données. Le document est enrichi à chaque
 section. La colonne « Vu en » renvoie à la section de l'énoncé où la
 notion apparaît pour la première fois dans le dépôt ; *à venir* signale
 une notion annoncée mais pas encore pratiquée.
+
+Les chemins du poste sont cliquables. Les chemins des conteneurs
+(`/opt/airflow/...`) ne le sont pas : ils n'existent qu'à l'intérieur des
+conteneurs. Les fichiers de données pas encore produits seront liés quand
+le DAG les aura créés. [`.env`](../.env), [`logs/`](../logs/) et
+[`airflow.cfg`](../config/airflow.cfg) ne sont pas versionnés : leurs liens
+ne fonctionnent que dans la copie locale, pas sur GitHub.
 
 ## Sommaire
 
@@ -21,7 +28,7 @@ une notion annoncée mais pas encore pratiquée.
 | Sigle | Signification | Dans ce TP | Vu en |
 |---|---|---|---|
 | **API** | *Application Programming Interface* : interface d'échange entre programmes, ici par requêtes HTTP renvoyant du JSON | API Explore v2.1 de SNCF Open Data (la source), et API REST d'Airflow servie par `airflow-apiserver` | énoncé |
-| **CI** | *Continuous Integration* : vérifications automatiques à chaque modification du code | GitHub Actions : ruff, mypy, pytest | amorçage |
+| **CI** | *Continuous Integration* : vérifications automatiques à chaque modification du code | GitHub Actions ([`ci.yml`](../.github/workflows/ci.yml)) : ruff, mypy, pytest | amorçage |
 | **CLI** | *Command Line Interface* : interface en ligne de commande | `airflow dags list`, `docker compose ps`, `gh` | 1 |
 | **CPU** | *Central Processing Unit* : processeur | `airflow-init` vérifie qu'il y en a au moins 2 | 3 |
 | **DAG** | *Directed Acyclic Graph* : graphe orienté sans cycle | Le workflow Airflow, des tâches reliées par des dépendances à sens unique, sans boucle | énoncé |
@@ -31,7 +38,7 @@ une notion annoncée mais pas encore pratiquée.
 | **HTTP** | *HyperText Transfer Protocol* | Protocole des appels à l'API SNCF et à l'interface d'Airflow | *à venir (11)* |
 | **JSON** | *JavaScript Object Notation* : format texte de données structurées | Réponses de l'API, fichier brut `services_gare_raw.json` | *à venir (11)* |
 | **ORM** | *Object-Relational Mapping* : correspondance entre classes Python et tables SQL | Airflow crée les tables de sa base de métadonnées à partir de son ORM (SQLAlchemy) : `Creating Airflow database tables from the ORM` | 6 |
-| **PEP 8** | *Python Enhancement Proposal* n° 8 : guide de style Python | Vérifié par ruff | amorçage |
+| **PEP 8** | *Python Enhancement Proposal* n° 8 : guide de style Python | Vérifié par ruff, réglé dans [`pyproject.toml`](../pyproject.toml) | amorçage |
 | **PR** | *Pull Request* : demande de fusion d'une branche, relue avant intégration | Une PR par partie du TP, vers `dev` | amorçage |
 | **RAM** | *Random Access Memory* : mémoire vive | 7,6 Go dans WSL, contrainte principale du TP | 1 |
 | **SDK** | *Software Development Kit* | `airflow.sdk` : le module d'où l'on importe `dag` et `task` en Airflow 3 | *à venir (10)* |
@@ -41,13 +48,13 @@ une notion annoncée mais pas encore pratiquée.
 | **UTC** | *Coordinated Universal Time* : temps universel | Fuseau des conteneurs (observé : un fichier daté 11:09 dans le conteneur, 12:09 sur le poste), fuseau du DAG de prise en main ; le DAG SNCF utilise `Europe/Paris` | 5 |
 | **WSL** | *Windows Subsystem for Linux* | Le Linux (Ubuntu) dans lequel tournent Docker et le projet | 1 |
 | **XCom** | *cross-communication* : petites valeurs échangées entre tâches, stockées dans la base de métadonnées | Les chemins de fichiers renvoyés par les tâches | *à venir (14)* |
-| **YAML** | *YAML Ain't Markup Language* : format de configuration fondé sur l'indentation | `docker-compose.yaml`, `ci.yml` | amorçage |
+| **YAML** | *YAML Ain't Markup Language* : format de configuration fondé sur l'indentation | [`docker-compose.yaml`](../docker-compose.yaml), [`ci.yml`](../.github/workflows/ci.yml) | amorçage |
 
 ## Concepts Airflow
 
 | Terme | Définition | Vu en |
 |---|---|---|
-| **DAG** | Définition d'un workflow : des tâches et leurs dépendances. C'est un fichier Python dans `dags/` | énoncé |
+| **DAG** | Définition d'un workflow : des tâches et leurs dépendances. C'est un fichier Python dans [`dags/`](../dags/) | énoncé |
 | **DAG Run** | *Une* exécution d'un DAG, pour une date logique donnée. Un même DAG a autant de DAG Runs que d'exécutions | *à venir (8)* |
 | **Task** (tâche) | Unité de travail déclarée dans le DAG (par exemple `extract_services`) | *à venir (10)* |
 | **Task Instance** | Une tâche *dans un DAG Run précis*. C'est elle qui porte un état (`success`, `failed`…), des logs et des tentatives | *à venir (8)* |
@@ -75,13 +82,13 @@ une notion annoncée mais pas encore pratiquée.
 | **Image** | Modèle figé en lecture seule (système, Python, paquets). Exemple : `apache/airflow:3.3.2`, 3,18 Go | 1 |
 | **Tag** | Étiquette de version d'une image (`3.3.2`). `latest` ou `stable` désignent une cible mouvante | 1, 3 |
 | **Conteneur** | Instance en cours d'exécution d'une image, isolée du poste. Ce qu'il écrit hors d'un volume disparaît avec lui (observé en section 5) | 1, 5 |
-| **Docker Compose** | Outil qui décrit plusieurs conteneurs dans un fichier YAML et les démarre ensemble (`docker compose up`) | 3 |
+| **Docker Compose** | Outil qui décrit plusieurs conteneurs dans un fichier YAML ([`docker-compose.yaml`](../docker-compose.yaml)) et les démarre ensemble (`docker compose up`) | 3 |
 | **Service** | Entrée de `docker-compose.yaml` (`postgres`, `airflow-scheduler`…) qui donne un ou plusieurs conteneurs | 3 |
 | **Volume lié** (*bind mount*) | Dossier du poste monté dans le conteneur (`./dags:/opt/airflow/dags`). Les deux côtés voient les mêmes fichiers, qui survivent à la suppression du conteneur (expérience de la section 5) | 3, 5 |
 | **Volume nommé** | Stockage géré par Docker (`tp_airflow_sncf_postgres-db-volume`). Il survit à `down` et est supprimé par `down -v` | 3, 6 |
 | **Healthcheck** | Commande périodique qui déclare un conteneur `healthy` ou `unhealthy`, état affiché par `docker compose ps`. Les 7 services étaient `healthy` en 78 s | 3, 6 |
 | **Profil** | Service démarré seulement à la demande (`flower`, `airflow-cli`) | 3 |
-| **`.env`** | Fichier de variables lu automatiquement par Compose pour remplacer les `${...}` du YAML. Il n'est pas versionné | 4 |
+| **[`.env`](../.env)** | Fichier de variables lu automatiquement par Compose pour remplacer les `${...}` du YAML. Il n'est pas versionné ; son modèle [`.env.example`](../.env.example) l'est | 4 |
 
 ## Concepts données et pipeline
 
@@ -134,10 +141,10 @@ Tables de la base analytique (grain défini en section 12) :
 
 | Donnée | Emplacement | Contenu |
 |---|---|---|
-| Données métier | `data/` ↔ `/opt/airflow/data` | Volume ajouté en section 5, monté dans les 8 services Airflow. Les fichiers persistent sur le poste et appartiennent à l'UID 1000 |
-| Code des DAG | `dags/` ↔ `/opt/airflow/dags` | Fichiers Python lus par le DAG processor |
-| Journaux | `logs/` ↔ `/opt/airflow/logs` | Un fichier de log par tentative de task instance |
-| Configuration | `config/` ↔ `/opt/airflow/config` | `airflow.cfg` généré par `airflow-init` (non versionné) |
+| Données métier | [`data/`](../data/) ↔ `/opt/airflow/data` | Volume ajouté en section 5, monté dans les 8 services Airflow. Les fichiers persistent sur le poste et appartiennent à l'UID 1000 |
+| Code des DAG | [`dags/`](../dags/) ↔ `/opt/airflow/dags` | Fichiers Python lus par le DAG processor |
+| Journaux | [`logs/`](../logs/) ↔ `/opt/airflow/logs` | Un fichier de log par tentative de task instance |
+| Configuration | [`config/`](../config/) ↔ `/opt/airflow/config` | [`airflow.cfg`](../config/airflow.cfg) généré par `airflow-init` (non versionné) |
 | Base de métadonnées | volume nommé `postgres-db-volume` (PostgreSQL 16) | DAG, DAG Runs, états, **XCom**, utilisateurs |
 | File de tâches | conteneur `redis` (non persisté) | Messages Celery entre scheduler et worker |
-| Variables d'environnement | `.env` (poste uniquement) | UID, image, paquets supplémentaires |
+| Variables d'environnement | [`.env`](../.env) (poste uniquement ; modèle versionné : [`.env.example`](../.env.example)) | UID, image, paquets supplémentaires |

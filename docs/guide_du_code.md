@@ -5,7 +5,7 @@ un lien vers la source et, pour le code, un lien vers son explication
 pédagogique bloc par bloc dans [docs/script/](script/). Il est complété à
 chaque section du TP qui produit du code.
 
-[README](../README.md) · [Plan de développement](plan_de_developpement.md) · [Réponses aux questions](reponses_questions.md) · [Glossaire et topographie des données](glossaire.md)
+[README](../README.md) · [Plan de développement](plan_de_developpement.md) · [Réponses aux questions](reponses_questions.md) · [Glossaire et topographie des données](glossaire.md) · [Mémento des commandes](commandes.md)
 
 ## Sommaire
 
@@ -136,6 +136,7 @@ assignations, décorateurs…) sans répéter les docstrings.
 | Fichier | Contenu |
 |---|---|
 | [glossaire.md](glossaire.md) | Sigles, vocabulaire Airflow, Docker et données, topographie des données |
+| [commandes.md](commandes.md) | Mémento des commandes utilisées (shell, Docker, Airflow, qualité, Git, GitHub, LaTeX), dont celles qui ont servi à décider |
 | [plan_de_developpement.md](plan_de_developpement.md) | Périmètre, mode de travail, découpage en issues, calendrier |
 | [reponses_questions.md](reponses_questions.md) | Réponses Q1 à Q35, appuyées sur des observations réelles |
 | [latex/rapport.tex](latex/rapport.tex) | Rapport technique court avec schémas TikZ et glossaire (compilé en PDF à la clôture) |
