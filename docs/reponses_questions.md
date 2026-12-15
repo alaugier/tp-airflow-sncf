@@ -742,3 +742,118 @@ découvrir les **nouveaux** fichiers. Il ré-analyse les fichiers déjà
 connus au plus toutes les 30 s (`min_file_process_interval`). Un nouveau
 DAG peut donc mettre jusqu'à 5 minutes à apparaître : ce délai sera
 mesuré en section 10.
+
+## Section 10 — Créer un premier DAG minimal
+
+Fichier : [dags/00_prise_en_main.py](../dags/00_prise_en_main.py),
+expliqué dans [docs/script/00_prise_en_main.md](script/00_prise_en_main.md).
+Les zones TODO sont complétées ainsi :
+
+| TODO | Choix |
+|---|---|
+| afficher un message dans les logs | `logger.info("Bonjour depuis Airflow : …")`. Un logger plutôt que `print` : le message porte un niveau (`info`) dans le log structuré |
+| afficher le nom du jeu de données | `logger.info("Jeu de données du TP : %s …", DATASET_ID)`, avec la constante `DATASET_ID = "service-d-attente-en-gare-api"` |
+| créer les deux tâches et leur ordre | `dire_bonjour() >> afficher_contexte()` |
+
+Avant le push, les vérifications de la CI ont été lancées dans le
+`.venv` local : `ruff check` et `ruff format --check` OK, `mypy dags/`
+sans erreur, `pytest` : 1 test réussi (le DAG s'importe).
+
+### Apparition dans l'interface
+
+| Étape | Heure (UTC) |
+|---|---|
+| Fichier enregistré dans `dags/` | 14:22:35 |
+| Premier passage du DAG processor (`Filling up the DagBag from /opt/airflow/dags/00_prise_en_main.py`) | 14:23:38 |
+| DAG visible dans `airflow dags list` | 14:23:49 |
+
+Le DAG est apparu au bout de **74 s**, sans erreur d'import
+(`list-import-errors` : *No data found*). Ce délai dépend du moment où
+le DAG processor re-liste le dossier, au plus toutes les 300 s. Le DAG
+est arrivé **en pause** (`DAGS_ARE_PAUSED_AT_CREATION`), dans le bundle
+`dags-folder`, avec l'étiquette `formation`.
+
+### Exécution
+
+```
+$ airflow dags unpause 00_prise_en_main      # 15 s plus tard : 0 run créé
+$ airflow dags trigger 00_prise_en_main
+$ airflow dags list-runs 00_prise_en_main
+manual__2026-12-15T14:24:25.348030+00:00 | success
+```
+
+| Tâche | État | Début | Fin | Exécutée sur |
+|---|---|---|---|---|
+| `dire_bonjour` | success | 14:24:27.892 | 14:24:34.154 | `5dfb3ee1bafd` |
+| `afficher_contexte` | success | 14:24:34.252 | 14:24:34.322 | `5dfb3ee1bafd` |
+
+`afficher_contexte` démarre 0,1 s après la fin de `dire_bonjour`,
+conformément à la dépendance (`dire_bonjour -> ['afficher_contexte']`
+d'après l'API). `5dfb3ee1bafd` est le nom d'hôte du conteneur
+`airflow-worker`. Extraits des logs :
+
+```
+dire_bonjour      | Bonjour depuis Airflow : premier DAG TaskFlow du TP SNCF.
+dire_bonjour      | Done. Returned value was: None
+afficher_contexte | Jeu de données du TP : service-d-attente-en-gare-api (SNCF Open Data)
+afficher_contexte | Done. Returned value was: None
+```
+
+Le logger s'appelle `unusual_prefix_e42c2d…_00_prise_en_main`. Airflow
+importe chaque fichier de DAG sous un nom de module unique, préfixé
+d'une empreinte : `__name__` vaut donc ce nom, et non
+`00_prise_en_main`.
+
+La Graph View et les logs de chaque tâche sont à ouvrir dans
+l'interface. La capture du DAG terminé sera enregistrée dans
+`docs/captures/`.
+
+### Q6 — Pourquoi `schedule=None` est-il pratique pendant les premiers tests ?
+
+Avec `schedule=None`, le DAG ne s'exécute **que si on le déclenche**.
+C'est observé ici : la réactivation du DAG n'a créé **aucun** run (0
+après 15 s). À l'inverse, réactiver `example_bash_operator`, planifié
+avec `0 0 * * *`, avait aussitôt créé un run `scheduled__…` en
+section 8. Pendant la mise au point, cela apporte trois avantages :
+
+- **On choisit le moment** de chaque exécution. On peut modifier le
+  code, attendre que le DAG processor l'ait relu, puis déclencher.
+  Aucun run ne part avec une version à moitié écrite.
+- **Pas de rattrapage** à craindre. Un DAG planifié avec un `start_date`
+  ancien et `catchup=True` créerait un run par intervalle écoulé. Avec le
+  `start_date` du 1er janvier 2026, cela ferait près de 350 runs
+  quotidiens.
+- **Un historique lisible** : chaque run de la grille correspond à un
+  essai volontaire, de type `manual`.
+
+Une fois le DAG au point, on lui donne une planification. Ce sera
+`@daily` pour le DAG SNCF, en section 23.
+
+### Q7 — Quand les fonctions décorées avec `@task` sont-elles réellement exécutées ?
+
+Uniquement **à l'exécution de la task instance, par un worker**. Jamais
+quand le fichier est lu.
+
+Le fichier de DAG est exécuté comme un module Python à chaque analyse
+par le DAG processor : 3 fois entre 14:23:38 et 14:24:39 d'après
+`logs/dag_processor/…/00_prise_en_main.py.log`. À chaque fois,
+`prise_en_main()` est appelée, et donc aussi `dire_bonjour()` et
+`afficher_contexte()`. Mais le décorateur `@task` a remplacé ces
+fonctions : les appeler ne lance pas leur corps, cela **déclare** une
+tâche et renvoie une référence vers son futur résultat (un `XComArg`).
+C'est sur ces références que `>>` construit la dépendance.
+
+Preuves observées :
+
+- le message « Bonjour » apparaît dans le log de la task instance, et
+  dans **aucun** fichier de log du DAG processor (`grep -rl Bonjour
+  logs/dag_processor` : 0 fichier) ;
+- il n'apparaît qu'**une** fois, à 14:24:34, alors que le fichier a été
+  analysé 3 fois ;
+- la tâche a tourné sur `5dfb3ee1bafd`, le conteneur `airflow-worker`,
+  pas sur le DAG processor.
+
+Conséquence pratique pour la suite : tout code placé **hors** des
+fonctions `@task` est exécuté à chaque analyse, soit environ toutes les
+30 s. On n'y met donc jamais d'appel à l'API SNCF ni de lecture de
+fichier volumineux. Ce travail va dans les tâches.

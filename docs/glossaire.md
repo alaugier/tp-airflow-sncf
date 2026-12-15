@@ -45,7 +45,7 @@ ne fonctionnent que dans la copie locale, pas sur GitHub.
 | **PR** | *Pull Request* : demande de fusion d'une branche, relue avant intégration | Une PR par partie du TP, vers `dev` | amorçage |
 | **RAM** | *Random Access Memory* : mémoire vive | 7,6 Go dans WSL, contrainte principale du TP | 1 |
 | **REST** | *REpresentational State Transfer* : style d'API web où chaque ressource a une URL (`/api/v2/dags`) manipulée par les verbes HTTP (GET, POST…) | API d'Airflow appelée par l'interface | 7 |
-| **SDK** | *Software Development Kit* | `airflow.sdk` : le module d'où l'on importe `dag` et `task` en Airflow 3 | *à venir (10)* |
+| **SDK** | *Software Development Kit* | `airflow.sdk` : le module d'où l'on importe `dag` et `task` en Airflow 3 (paquet `apache-airflow-task-sdk` 1.3.2) | 10 |
 | **SemVer** | *Semantic Versioning* : numéro `MAJEUR.MINEUR.CORRECTIF` | Release v0.1.0 à la fin de la partie 1, v1.0.0 à la clôture du TP | fin partie 1 |
 | **SQL** | *Structured Query Language* | Requêtes sur la base SQLite (sections 19 et 25) | *à venir* |
 | **TLS** | *Transport Layer Security* : chiffrement des échanges, le « S » de HTTPS | Absent ici (HTTP sur `localhost`) : limite connue, acceptable en local seulement | 7 |
@@ -67,7 +67,9 @@ ne fonctionnent que dans la copie locale, pas sur GitHub.
 | **Trigger rule** | Condition de démarrage d'une tâche selon l'état des tâches en amont. Par défaut `all_success` : une tâche en amont sautée suffit à sauter la suivante | 8 |
 | **Grid View / Graph View** | Vues de la page d'un DAG : la grille croise les runs (colonnes) et les tâches (lignes) pour l'historique ; le graphe dessine les dépendances | 8 |
 | **Operator** | Modèle de tâche prêt à l'emploi (`BashOperator`, opérateurs SQL…) | support de cours |
-| **TaskFlow API** | Écriture des DAG avec les décorateurs `@dag` et `@task` : une fonction Python devient une tâche, et ses arguments et valeurs de retour créent les dépendances et les XCom | *à venir (10)* |
+| **TaskFlow API** | Écriture des DAG avec les décorateurs `@dag` et `@task` : une fonction Python devient une tâche, et ses arguments et valeurs de retour créent les dépendances et les XCom. Appeler une fonction `@task` dans le DAG ne l'exécute pas : cela déclare la tâche et renvoie un `XComArg` | 10 |
+| **Décorateur** | Fonction qui en enveloppe une autre, écrite `@nom` au-dessus d'un `def`. `@dag` et `@task` transforment des fonctions Python en DAG et en tâches | 10 |
+| **Parsing (analyse)** | Le DAG processor importe chaque fichier de `dags/` pour (re)construire les DAG : environ toutes les 30 s par fichier. Le code de premier niveau est donc réexécuté à chaque fois ; le corps des tâches, jamais | 10 |
 | **Scheduler** | Composant qui décide *quand* créer les DAG Runs et soumet les tâches prêtes à l'exécuteur | 3 |
 | **DAG processor** | Composant qui lit et parse les fichiers de `dags/`, puis enregistre les DAG dans la base de métadonnées. Si un fichier lève une exception, on obtient une *import error* | 3 |
 | **API server** | Sert l'interface web et l'API REST d'Airflow (port 8080). En Airflow 3, il remplace l'ancien *webserver* | 3 |
@@ -79,7 +81,7 @@ ne fonctionnent que dans la copie locale, pas sur GitHub.
 | **Auth manager** | Composant qui gère la connexion et les droits. Le compose officiel utilise `FabAuthManager` (compte `airflow`, rôle Admin) ; le défaut d'Airflow 3, `SimpleAuthManager`, génère le mot de passe au démarrage | 3, 7 |
 | **Cookie `_token` (`HttpOnly`)** | Après connexion par le formulaire, le navigateur reçoit son JWT dans un cookie `_token` qu'il renvoie à chaque appel d'API. `HttpOnly` interdit au JavaScript de la page de le lire, ce qui limite le vol de jeton | 7 |
 | **Pause** | Un DAG en pause n'est pas planifié. Le réactiver crée immédiatement le run de la dernière échéance (observé en section 8). Dans ce compose, un nouveau DAG est créé en pause (`DAGS_ARE_PAUSED_AT_CREATION`) : les 116 DAG d'exemple l'étaient au démarrage | 3, 6 |
-| **schedule** | Fréquence de déclenchement : `None` (manuel) ou une expression cron | *à venir (10, 23)* |
+| **schedule** | Fréquence de déclenchement : `None` (manuel uniquement : la réactivation du DAG ne crée aucun run) ou une expression cron | 10, *à venir (23)* |
 | **start_date / catchup** | Date de début logique du DAG. Avec `catchup=True`, il rattrape tous les intervalles passés depuis cette date | *à venir (13)* |
 | **Data interval / logical date** | Période de données traitée par un DAG Run, distincte du moment où il s'exécute | *à venir (23)* |
 | **Opérateur `>>`** | Déclare une dépendance : `a >> b` = b après a | 8 |
@@ -99,6 +101,7 @@ ne fonctionnent que dans la copie locale, pas sur GitHub.
 | **Docker Compose** | Outil qui décrit plusieurs conteneurs dans un fichier YAML ([`docker-compose.yaml`](../docker-compose.yaml)) et les démarre ensemble (`docker compose up`) | 3 |
 | **Service** | Entrée de `docker-compose.yaml` (`postgres`, `airflow-scheduler`…) qui donne un ou plusieurs conteneurs | 3 |
 | **Volume lié** (*bind mount*) | Dossier du poste monté dans le conteneur (`./dags:/opt/airflow/dags`). Les deux côtés voient les mêmes fichiers, qui survivent à la suppression du conteneur (expérience de la section 5) | 3, 5 |
+| **Environnement virtuel (`.venv`)** | Dossier qui contient un Python et des paquets propres au projet, isolés du système. Ici : outils de la CI pour l'éditeur et les contrôles locaux, pas pour exécuter les DAG | 10 |
 | **Volume nommé** | Stockage géré par Docker (`tp_airflow_sncf_postgres-db-volume`). Il survit à `down` et est supprimé par `down -v` | 3, 6 |
 | **Inode** | Numéro qui identifie un fichier ou un dossier sur le disque. Un volume lié s'accroche à l'inode au démarrage du conteneur : si le dossier est supprimé puis recréé, le conteneur voit encore l'ancien (constaté en section 9, réparé par `docker compose restart`) | 9 |
 | **Healthcheck** | Commande périodique qui déclare un conteneur `healthy` ou `unhealthy`, état affiché par `docker compose ps`. Les 7 services étaient `healthy` en 78 s | 3, 6 |

@@ -1,5 +1,6 @@
 \documentclass[11pt,a4paper]{article}
 \usepackage[french]{babel}
+\frenchsetup{AutoSpacePunctuation=false} % pas d'espace ajoutée dans 14:24:34
 \usepackage[T1]{fontenc}
 \usepackage[utf8]{inputenc}
 \usepackage{lmodern}
@@ -278,6 +279,65 @@ Les conteneurs voyaient donc encore l'ancien dossier, supprimé et vide.
 Un \texttt{docker compose restart} a rattaché les montages, ce que
 confirment les inodes redevenus identiques.
 
+\paragraph{Qu'est-ce qu'un inode ?}
+Sous Linux, un fichier ou un dossier est décrit par un \emph{inode}
+(\emph{index node}, « nœud d'index »). C'est une fiche numérotée du
+système de fichiers (ici ext4) qui contient tout ce qui le concerne
+\emph{sauf son nom} : type, droits, propriétaire, taille, dates, nombre de
+liens et emplacement des blocs de données sur le disque. Le nom, lui, est
+rangé dans le dossier parent, sous la forme d'une simple table
+« nom $\rightarrow$ numéro d'inode » (figure~\ref{fig:inode-def}). On lit
+le numéro avec \texttt{ls -i} ou \texttt{stat -c \%i}.
+
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}[node distance=0.5cm and 1.1cm,
+  cell/.style={draw, minimum height=0.55cm, font=\scriptsize\ttfamily, anchor=west}]
+  \node[font=\small\bfseries] (t1) at (0,0) {dossier parent};
+  \node[cell, minimum width=1.6cm] (n1) at (-1.6,-0.6) {dags};
+  \node[cell, minimum width=1.4cm] (i1) at (0,-0.6) {633404};
+  \node[cell, minimum width=1.6cm] (n2) at (-1.6,-1.15) {data};
+  \node[cell, minimum width=1.4cm] (i2) at (0,-1.15) {633412};
+  \node[cell, minimum width=1.6cm] (n3) at (-1.6,-1.7) {logs};
+  \node[cell, minimum width=1.4cm] (i3) at (0,-1.7) {633405};
+  \node[draw, rounded corners=2pt, fill=orange!12, align=left, font=\scriptsize,
+    right=1.6cm of i1, anchor=north west, yshift=0.35cm] (ino)
+    {\textbf{inode 633404}\\type : dossier\\droits : drwxr-xr-x\\propriétaire : 1000, groupe 0\\
+     taille : 4096 octets, liens : 2\\dates d'accès, de modification\\pointeurs vers les blocs};
+  \node[draw, fill=green!10, font=\scriptsize, align=center, right=1.0cm of ino] (blk)
+    {blocs de données\\\scriptsize (entrées du dossier)};
+  \draw[flow] (i1.east) -- (ino.west |- i1);
+  \draw[flow] (ino) -- (blk);
+  \node[font=\scriptsize, below=0.15cm of n3.south west, anchor=north west]
+    {le nom n'est pas dans l'inode};
+\end{tikzpicture}
+\caption{Un nom de dossier renvoie à un numéro d'inode, qui décrit le
+dossier et pointe vers ses données (valeurs réelles de \texttt{stat dags}).}
+\label{fig:inode-def}
+\end{figure}
+
+Conséquences observées :
+\begin{itemize}
+  \item \texttt{rmdir} puis \texttt{mkdir} crée un \emph{nouvel} inode
+    portant le même nom. Les programmes qui tenaient l'ancien dossier,
+    comme un conteneur via son montage, restent attachés à l'ancien.
+  \item Tant qu'un conteneur tient l'ancien inode, celui-ci n'est pas
+    libéré : le nouveau dossier reçoit forcément un autre numéro. Essai
+    avec un conteneur jetable : 634\,576 dans le conteneur, 636\,879 sur
+    le poste après recréation. La comparaison des numéros est donc un
+    test fiable.
+  \item Le dossier fantôme est vide, et le conteneur ne peut même plus y
+    écrire : \texttt{touch /m/x.txt} répond \emph{No such file or
+    directory}.
+  \item Sans conteneur attaché, ext4 peut redonner aussitôt le même
+    numéro au dossier recréé (observé : 633\,950 deux fois). Le numéro
+    identifie donc un emplacement à un instant donné, pas un dossier pour
+    toujours.
+  \item Renommer un fichier (\texttt{mv}) ne change pas son inode, et un
+    lien dur (\texttt{ln}) donne deux noms au même inode (compteur de
+    liens à 2).
+\end{itemize}
+
 \begin{figure}[htbp]
 \centering
 \begin{tikzpicture}[node distance=0.5cm and 1.2cm]
@@ -292,6 +352,45 @@ confirment les inodes redevenus identiques.
 \caption{Un volume lié reste accroché à l'inode qui existait au démarrage
 du conteneur.}
 \label{fig:inode}
+\end{figure}
+
+\subsection{Premier DAG TaskFlow}
+Le DAG \texttt{00\_prise\_en\_main} déclare deux tâches avec le
+décorateur \texttt{@task} et les ordonne par
+\texttt{dire\_bonjour() >> afficher\_contexte()}. Sans planification
+(\texttt{schedule=None}), sa réactivation n'a créé aucun run : il ne
+tourne que sur déclenchement. Il est apparu dans Airflow 74~s après
+l'enregistrement du fichier, et son run manuel a réussi en 9~s.
+
+La figure~\ref{fig:parse-exec} montre la distinction au cœur de
+TaskFlow. Le fichier est \emph{importé} à chaque analyse par le DAG
+processor : 3 fois en une minute. À chaque import, l'appel
+\texttt{dire\_bonjour()} \emph{déclare} la tâche sans exécuter son corps.
+Le corps, lui, ne s'exécute qu'une fois par task instance, dans le
+worker. Le message « Bonjour » n'apparaît d'ailleurs que dans le log de
+la tâche, jamais dans celui du DAG processor.
+
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}[node distance=0.4cm and 0.8cm,
+  lane/.style={draw, rounded corners, fill=gray!5, minimum width=14.5cm, minimum height=1.6cm, anchor=west}]
+  \node[lane] (l1) at (0,0) {};
+  \node[lane] (l2) at (0,-2.6) {};
+  \node[anchor=north west, font=\small\bfseries] at (l1.north west) {DAG processor : analyse du fichier};
+  \node[anchor=north west, font=\small\bfseries] at (l2.north west) {worker : exécution d'une task instance};
+  \foreach \x/\t in {2.5/14:23:38, 6.2/\ldots, 9.9/14:24:39} {
+    \node[svc, minimum width=2.9cm, font=\scriptsize\ttfamily] at (\x,-0.25)
+      {import du module\\\rmfamily\scriptsize \t : \texttt{@task} déclare};
+  }
+  \node[task, minimum width=3.2cm] (t1) at (3.6,-2.85) {dire\_bonjour\\\rmfamily\scriptsize « Bonjour » 14:24:34};
+  \node[task, minimum width=3.2cm] (t2) at (8.6,-2.85) {afficher\_contexte\\\rmfamily\scriptsize jeu de données};
+  \draw[flow] (t1) -- (t2);
+  \node[font=\scriptsize, align=left, anchor=west] at (11.0,-2.85) {corps exécuté\\une seule fois\\par run};
+  \draw[dep, dashed] (6.2,-0.8) -- node[right, font=\scriptsize] {structure du DAG (base de métadonnées)} (6.2,-1.8);
+\end{tikzpicture}
+\caption{Analyser n'est pas exécuter : le fichier est relu environ
+toutes les 30~s, le corps des tâches ne tourne que dans le worker.}
+\label{fig:parse-exec}
 \end{figure}
 
 \section{Source de données}
