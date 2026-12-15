@@ -13,7 +13,7 @@
 \usepackage[section]{placeins}
 \usepackage{xcolor}
 \usepackage{tikz}
-\usetikzlibrary{positioning, arrows.meta, shapes.geometric, fit, backgrounds, calc, babel}
+\usetikzlibrary{positioning, arrows.meta, shapes.geometric, fit, backgrounds, calc, babel, decorations.pathreplacing}
 \usepackage[colorlinks=true, linkcolor=blue!50!black, urlcolor=blue!50!black]{hyperref}
 
 \lstset{basicstyle=\ttfamily\small, breaklines=true, frame=single, showstringspaces=false, columns=fullflexible,
@@ -430,7 +430,56 @@ exécution (vert) de \texttt{dire\_bonjour}, suivie de
 \end{figure}
 
 \section{Source de données}
-% À compléter : partie 3 (clés réellement observées, grain des tables).
+
+\subsection{Observer avant de coder}
+Le jeu \texttt{service-d-attente-en-gare-api} (Gares \& Connexions,
+licence ODbL, mise à jour quotidienne) a été exploré dans un notebook
+versionné avec ses sorties
+(\path{notebooks/01_exploration_api_sncf.ipynb}). Le test de
+l'énoncé, lancé dans le conteneur du scheduler, valide l'accès réseau
+sans Airflow. Un seul enregistrement ne prouvant rien sur les autres, les
+252 enregistrements ont tous été lus et contrôlés
+(tableau~\ref{tab:schema}).
+
+\begin{table}[htbp]
+\centering
+\begin{tabular}{>{\raggedright\arraybackslash}p{7.2cm}>{\raggedright\arraybackslash}p{7.4cm}}
+\toprule
+Point vérifié & Observé le 15/12/2026 \\
+\midrule
+Clés d'un enregistrement (Q8) & \texttt{serviceattente}, \texttt{gare}, \texttt{trigramme}, dans 100\,\% des cas, type texte \\
+Valeurs nulles ou vides, espaces superflus & 0 \\
+Trigrammes hors de \verb|^[A-Z]{3}$| & 0 \\
+Doublons sur (\texttt{trigramme}, \texttt{serviceattente}) & 0 \\
+Gares, trigrammes, types de service & 202, 202, 6 \\
+Dépendances \texttt{trigramme} $\leftrightarrow$ \texttt{gare} & vérifiées dans les deux sens \\
+\bottomrule
+\end{tabular}
+\caption{Schéma et qualité réellement observés sur l'ensemble du jeu.}
+\label{tab:schema}
+\end{table}
+
+\subsection{Pagination}
+L'API ne renvoie que 10 enregistrements sans paramètre, 100 au plus par
+page (\texttt{limit=101} : HTTP 400), et plafonne \texttt{offset +
+limit} à 10\,000. Une transformation testée sur le premier appel aurait
+ignoré 92\,\% du jeu sans erreur (Q9). L'extraction lit donc des pages de
+100, triées par \texttt{order\_by=trigramme, serviceattente} pour que
+les pages ne se chevauchent pas (figure~\ref{fig:pagination}).
+
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}[pg/.style={draw, minimum height=0.8cm, font=\small, align=center}]
+  \node[pg, fill=blue!10, minimum width=4cm] (a) at (0,0) {offset 0\\\scriptsize 100 lignes};
+  \node[pg, fill=blue!10, minimum width=4cm, right=0cm of a] (b) {offset 100\\\scriptsize 100 lignes};
+  \node[pg, fill=blue!10, minimum width=2.08cm, right=0cm of b] (c) {offset 200\\\scriptsize 52};
+  \draw[decorate, decoration={brace, amplitude=5pt, mirror}] (a.south west) -- node[below=6pt, font=\small] {252 enregistrements triés par (trigramme, serviceattente)} (c.south east);
+  \node[font=\scriptsize, align=left, anchor=west] at ([xshift=4mm]c.east) {52 < 100 :\\dernière page};
+\end{tikzpicture}
+\caption{Trois pages de 100 au plus. La boucle s'arrête à la première
+page incomplète.}
+\label{fig:pagination}
+\end{figure}
 
 \section{Architecture du DAG}
 % À compléter : partie 4 (tâches, dépendances, XCom, contrôles qualité).

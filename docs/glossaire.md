@@ -40,6 +40,7 @@ ne fonctionnent que dans la copie locale, pas sur GitHub.
 | **HTTP** | *HyperText Transfer Protocol* | Protocole des appels à l'API SNCF et à l'interface d'Airflow | *à venir (11)* |
 | **JSON** | *JavaScript Object Notation* : format texte de données structurées | Réponses de l'API, fichier brut `services_gare_raw.json` | *à venir (11)* |
 | **JWT** | *JSON Web Token* : jeton signé qui prouve l'identité de l'utilisateur à chaque appel d'API | Renvoyé par `POST /auth/token`, transmis dans l'en-tête `Authorization: Bearer`, valable 24 h | 7 |
+| **ODbL** | *Open Database License* : licence des données ouvertes de la SNCF ; réutilisation libre avec attribution et partage à l'identique | Licence du jeu `service-d-attente-en-gare-api` | 11 |
 | **ORM** | *Object-Relational Mapping* : correspondance entre classes Python et tables SQL | Airflow crée les tables de sa base de métadonnées à partir de son ORM (SQLAlchemy) : `Creating Airflow database tables from the ORM` | 6 |
 | **PEP 8** | *Python Enhancement Proposal* n° 8 : guide de style Python | Vérifié par ruff, réglé dans [`pyproject.toml`](../pyproject.toml) | amorçage |
 | **PR** | *Pull Request* : demande de fusion d'une branche, relue avant intégration | Une PR par partie du TP, vers `dev` | amorçage |
@@ -112,11 +113,14 @@ ne fonctionnent que dans la copie locale, pas sur GitHub.
 
 | Terme | Définition | Vu en |
 |---|---|---|
+| **Dépendance fonctionnelle** | A → B : une valeur de A détermine une seule valeur de B. Vérifiée sur les données : `trigramme → gare` et `gare → trigramme` | 11 |
+| **Notebook** | Fichier `.ipynb` qui alterne texte et code et conserve les sorties ; utilisé pour l'exploration de l'API | 11 |
+| **Schéma** | Liste des champs réellement renvoyés et de leurs types : `serviceattente`, `gare`, `trigramme`, tous texte | 11 |
 | **Grain** | Ce que représente *une ligne* d'une table (« un service dans une gare », « une gare »…) | *à venir (12)* |
 | **Table de faits / agrégat** | Table détaillée (`fact_services_gare`) et tables résumées calculées à partir d'elle (`agg_*`) | *à venir (12)* |
 | **Clé métier** | Colonnes qui identifient une ligne du point de vue métier, et qui servent à dédoublonner | *à venir (16)* |
-| **Pagination** | Lecture d'une API par pages successives (`limit`, `offset`) | *à venir (15)* |
-| **Tri stable** | Ordre déterministe (`order_by`) qui garantit que deux pages ne se chevauchent pas | *à venir (15)* |
+| **Pagination** | Lecture d'une API par pages successives (`limit`, `offset`). API SNCF : 10 lignes par défaut, 100 au maximum, `offset + limit ≤ 10 000` | 11, *à venir (15)* |
+| **Tri stable** | Ordre déterministe (`order_by`) qui garantit que deux pages ne se chevauchent pas. Retenu : `order_by=trigramme, serviceattente` | 11, *à venir (15)* |
 | **Snapshot** (photographie) | État des données à une date (`snapshot_date`) | *à venir (16)* |
 | **Contrôle qualité** | Règles bloquantes vérifiées avant chargement (non vide, non nul, format, unicité) | *à venir (17)* |
 | **Full refresh** | Rechargement complet qui remplace la table (`if_exists="replace"`) | *à venir (18)* |
@@ -142,7 +146,7 @@ flowchart LR
 
 | Donnée | Chemin poste | Chemin conteneur | Produite par | Versionnée | État |
 |---|---|---|---|---|---|
-| Services d'attente en gare | API `ressources.data.sncf.com` | — | SNCF Open Data | — | *à venir (11)* |
+| Services d'attente en gare | API `ressources.data.sncf.com` (252 enregistrements, 3 clés, mise à jour quotidienne) | — | SNCF Open Data (Gares & Connexions, ODbL) | — | explorée (11) : [notebook](../notebooks/01_exploration_api_sncf.ipynb) |
 | Brut | `data/services_gare_raw.json` | `/opt/airflow/data/services_gare_raw.json` | `extract_services` | non | *à venir* |
 | Nettoyé | `data/services_gare_clean.parquet` | `/opt/airflow/data/services_gare_clean.parquet` | `transform_services` | non | *à venir* |
 | Base analytique | `data/sncf_services_gare.db` | `/opt/airflow/data/sncf_services_gare.db` | `load_sqlite` | **oui** (livrable) | *à venir* |

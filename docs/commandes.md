@@ -127,6 +127,8 @@ installé que dans les conteneurs.
 | `airflow dags details <dag_id> -o json` | Fiche d'un DAG : pause, planning, fichier source (`fileloc`) |
 | `airflow tasks list <dag_id>` | Tâches d'un DAG |
 | `airflow dags unpause <dag_id>` / `pause` | Active ou met en pause un DAG. Réactiver crée le run de la dernière échéance |
+| `docker compose exec airflow-scheduler python /opt/airflow/dags/test_api.py` | Lance un script Python dans le conteneur, avec son réseau et ses bibliothèques, sans passer par Airflow (section 11) |
+| `airflow config get-value core dag_discovery_safe_mode` | `True` : le DAG processor ignore les fichiers qui ne contiennent pas les mots `airflow` et `dag` |
 | `airflow config get-value core dags_folder` | Dossier où Airflow cherche les DAG (`/opt/airflow/dags`) |
 | `airflow dags list-runs <dag_id>` | DAG Runs du DAG : `run_id`, état, date logique, début, fin |
 
@@ -144,6 +146,8 @@ Les mêmes vérifications que la CI ([ci.yml](../.github/workflows/ci.yml)),
 | `python3 -m venv .venv && .venv/bin/pip install ...` | Crée un environnement virtuel isolé, puis y installe les paquets avec pip (fait en section 10 : 59 s, 663 Mo) |
 | `source .venv/bin/activate` / `deactivate` | Active l'environnement : `python`, `ruff`, `mypy`, `pytest` sont alors ceux du `.venv`. Sans activation, on peut écrire `.venv/bin/ruff` |
 | `AIRFLOW_HOME=$PWD/.venv/airflow_home AIRFLOW__CORE__LOAD_EXAMPLES=False pytest -v` | Lance les tests avec une configuration Airflow jetable, placée dans le `.venv`. `VAR=valeur commande` ne définit la variable que pour cette commande |
+| `.venv/bin/jupyter nbconvert --to notebook --execute --inplace <notebook>.ipynb` | Exécute un notebook de haut en bas, sans interface, et enregistre les sorties dans le fichier (`--inplace`) |
+| `ruff check .` / `ruff format notebooks/` | ruff contrôle et formate aussi les cellules de code des `.ipynb` |
 | `pip install "apache-airflow==3.3.2" --constraint <url constraints-3.13.txt>` | Installe Airflow avec les versions de dépendances testées par l'équipe Airflow |
 
 ## Git : versionner en local
