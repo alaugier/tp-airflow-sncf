@@ -28,8 +28,8 @@ flowchart LR
 |---|---|---|
 | Amorçage du dépôt (CI, plan, documentation) | — | ✅ terminé ([#1](https://github.com/alaugier/tp-airflow-sncf/issues/1)) |
 | 1. Installation et démarrage d'Airflow | 1 à 6 | ✅ terminé, release [v0.1.0](https://github.com/alaugier/tp-airflow-sncf/releases/tag/v0.1.0) ([#2](https://github.com/alaugier/tp-airflow-sncf/issues/2)) |
-| 2. Prise en main de l'interface | 7 à 10 | 🔄 en cours : sections 7 à 10 faites, 10 en relecture ([#3](https://github.com/alaugier/tp-airflow-sncf/issues/3)) |
-| 3. Découverte de la source SNCF | 11 et 12 | ⏳ à faire ([#4](https://github.com/alaugier/tp-airflow-sncf/issues/4)) |
+| 2. Prise en main de l'interface | 7 à 10 | ✅ terminé, release [v0.2.0](https://github.com/alaugier/tp-airflow-sncf/releases/tag/v0.2.0) ([#3](https://github.com/alaugier/tp-airflow-sncf/issues/3)) |
+| 3. Découverte de la source SNCF | 11 et 12 | 🔄 en cours ([#4](https://github.com/alaugier/tp-airflow-sncf/issues/4)) |
 | 4. Construction du DAG SNCF | 13 à 22 | ⏳ à faire ([#5](https://github.com/alaugier/tp-airflow-sncf/issues/5)) |
 | 5. Planification, retries, analyse et bilan | 23 à 26 | ⏳ à faire ([#6](https://github.com/alaugier/tp-airflow-sncf/issues/6)) |
 | Rapport LaTeX et release | — | ⏳ à faire ([#7](https://github.com/alaugier/tp-airflow-sncf/issues/7)) |

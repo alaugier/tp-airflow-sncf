@@ -141,9 +141,16 @@ rapport court `docs/latex/rapport.tex` compilé en PDF.
 
 ## Calendrier
 
+Trois diagrammes, mis à jour à chaque fin de partie : le prévisionnel
+d'origine (conservé tel quel pour la traçabilité), le réalisé et le
+reprévu. Échéance : milestone fixé au **17/12/2026**. Les présentations
+des apprenants commencent le 18/12 à 10:30.
+
+### Prévisionnel d'origine (15/12, 10:30)
+
 ```mermaid
 gantt
-    title TP Airflow SNCF — 15/12/2026
+    title Prévu au démarrage — tout le TP le 15/12
     dateFormat YYYY-MM-DD HH:mm
     axisFormat %H:%M
     section Amorçage
@@ -158,5 +165,66 @@ gantt
     Rapport, release v1.0.0        :r, after p5, 45m
 ```
 
-Les validations section par section peuvent étaler le TP sur plusieurs
-sessions ; le calendrier est indicatif.
+### Réalisé
+
+Les heures (Paris) viennent de traces vérifiables, pas d'estimations :
+début de la session, horodatages des commits, fusions de PR et
+publication des releases sur GitHub.
+
+```mermaid
+gantt
+    title Réalisé (heures de Paris)
+    dateFormat YYYY-MM-DD HH:mm
+    axisFormat %H:%M
+    section Amorçage
+    Cadrage, dépôt, CI (PR 8)             :done, a0, 2026-12-15 10:04, 15m
+    section Partie 1
+    Sections 1 à 6, release v0.1.0        :done, p1, 2026-12-15 10:19, 211m
+    v0.1.0                                :milestone, m1, 2026-12-15 13:50, 0m
+    section Partie 2
+    Sections 7 à 10, release v0.2.0       :done, p2, 2026-12-15 13:51, 154m
+    v0.2.0                                :milestone, m2, 2026-12-15 16:25, 0m
+```
+
+| Étape | Prévu | Réalisé | Rapport |
+|---|---|---|---|
+| Amorçage | 45 min | 15 min | × 0,3 |
+| Partie 1 (6 sections) | 60 min | 211 min, soit 35 min par section | × 3,5 |
+| Partie 2 (4 sections) | 45 min | 154 min, soit 38 min par section | × 3,4 |
+
+L'écart ne vient pas de blocages techniques. Il vient de livrables
+ajoutés en cours de route (glossaire, guide du code, `docs/script/`,
+mémento des commandes, annexes JWT et HMAC, schémas TikZ), de
+vérifications réelles (secret JWT, montages cassés par Git) et de la
+relecture de chaque section.
+
+### Reprévu (au 15/12, 16:30)
+
+Base : environ **37 min par section**, la moyenne mesurée sur les parties
+1 et 2. Il reste 16 sections : 2 en partie 3, 10 en partie 4, 4 en
+partie 5. Cela fait environ 10 h, plus 1 h 30 de clôture (rapport final,
+bilan, release v1.0.0).
+
+```mermaid
+gantt
+    title Reprévu — fin le 17/12 en fin de matinée
+    dateFormat YYYY-MM-DD HH:mm
+    axisFormat %d/%m %Hh
+    section 15/12
+    Partie 3 Source SNCF (11-12)          :p3, 2026-12-15 16:30, 75m
+    section 16/12
+    Partie 4 DAG SNCF (13-17)             :p4a, 2026-12-16 09:00, 210m
+    Partie 4 DAG SNCF (18-22)             :p4b, 2026-12-16 13:30, 165m
+    Partie 5 (23-24)                      :p5a, after p4b, 75m
+    section 17/12
+    Partie 5 (25-26)                      :p5b, 2026-12-17 09:00, 75m
+    Clôture rapport, bilan, v1.0.0        :r, after p5b, 90m
+    Échéance du milestone                 :milestone, m, 2026-12-17 12:00, 0m
+```
+
+Finir dès le 16/12, comme l'espère l'apprenant, demanderait de tenir
+environ 25 min par section. C'est possible maintenant que l'outillage
+documentaire est en place, mais pas acquis : la partie 4 concentre le
+code le plus long (extraction paginée, transformation, contrôles,
+chargement) et les deux tests d'échec (sections 22 et 24). La matinée
+du 17/12 sert de marge.
