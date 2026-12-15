@@ -22,7 +22,7 @@ chaque section du TP qui produit du code.
 | [.github/workflows/ci.yml](../.github/workflows/ci.yml) | CI : ruff, mypy, import des DAG | amorçage |
 | [pyproject.toml](../pyproject.toml) | Configuration de ruff, mypy et pytest | amorçage |
 | [tests/test_dag_import.py](../tests/test_dag_import.py) | Test de non-régression : import des DAG | amorçage |
-| [docker-compose.yaml](../docker-compose.yaml) | Compose **officiel** d'Airflow 3.3.2 : 8 conteneurs (non réécrit) | section 3 |
+| [docker-compose.yaml](../docker-compose.yaml) | Compose **officiel** d'Airflow 3.3.2 : 8 conteneurs. Une seule ligne ajoutée : le volume `data` | sections 3 et 5 |
 | [.env.example](../.env.example) | Modèle du `.env` (le vrai `.env` n'est pas versionné) | section 4 |
 | [dags/](../dags/) | Fichiers de DAG lus par Airflow (`/opt/airflow/dags` dans les conteneurs) | section 2 |
 | [plugins/](../plugins/) | Extensions Airflow (inutilisé dans le TP, attendu par le compose officiel) | section 2 |
@@ -83,7 +83,8 @@ désormais vers la 3.4.1 (voir les réponses, section 3). Il déclare :
 - `flower` et `airflow-cli`, en profils optionnels non démarrés.
 
 Il est piloté sans modification par le fichier `.env` (section 4). Seul
-ajout prévu : le volume `data` (section 5).
+ajout : le volume `./data:/opt/airflow/data` dans le bloc commun
+(section 5), hérité par les 8 services Airflow.
 
 ### [.env.example](../.env.example)
 

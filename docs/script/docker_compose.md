@@ -5,7 +5,7 @@
 **Rôle** : décrire les 8 conteneurs d'Airflow et les démarrer ensemble.
 Ce fichier n'est **pas écrit par nous**. C'est le fichier officiel
 d'Airflow 3.3.2 (`https://airflow.apache.org/docs/apache-airflow/3.3.2/docker-compose.yaml`),
-téléchargé tel quel. La seule modification prévue est l'ajout du volume
+téléchargé tel quel. La seule modification est l'ajout du volume
 `data` (section 5). Cette page explique comment il est construit, pour
 savoir le lire.
 
@@ -82,6 +82,16 @@ d'environnement.
   volumes:
     - ${AIRFLOW_PROJ_DIR:-.}/dags:/opt/airflow/dags
 ```
+
+**Seule modification du fichier officiel** (section 5) : une ligne
+ajoutée à cette liste commune.
+
+```yaml
+    - ${AIRFLOW_PROJ_DIR:-.}/data:/opt/airflow/data
+```
+
+Comme elle se trouve dans le bloc ancré `x-airflow-common`, les 8
+services Airflow en héritent d'un coup.
 
 La syntaxe est `chemin_poste:chemin_conteneur`. Un fichier écrit dans
 `./dags` sur le poste est vu immédiatement par Airflow dans

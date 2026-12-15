@@ -121,7 +121,7 @@ pas la base métier SQLite.
   % Volumes du poste, sous le cadre Compose
   \node[file, below=1.3cm of proc] (dags) {./dags};
   \node[file, right=0.3cm of dags] (logs) {./logs};
-  \node[file, right=0.3cm of logs] (data) {./data\\\scriptsize\rmfamily (section 5)};
+  \node[file, right=0.3cm of logs] (data) {./data};
 
   \begin{scope}[on background layer]
     \node[draw, dashed, rounded corners, fit=(init)(api)(sched)(proc)(trig)(worker)(pg)(redis),

@@ -37,7 +37,7 @@ une notion annoncée mais pas encore pratiquée.
 | **SQL** | *Structured Query Language* | Requêtes sur la base SQLite (sections 19 et 25) | *à venir* |
 | **UI** | *User Interface* : interface graphique | L'interface web d'Airflow sur `http://localhost:8080` | *à venir (7)* |
 | **URL** | *Uniform Resource Locator* : adresse web | `API_URL`, rendue invalide en section 24 pour tester les retries | *à venir* |
-| **UTC** | *Coordinated Universal Time* : temps universel | Fuseau du DAG de prise en main ; le DAG SNCF utilise `Europe/Paris` | *à venir (10)* |
+| **UTC** | *Coordinated Universal Time* : temps universel | Fuseau des conteneurs (observé : un fichier daté 11:09 dans le conteneur, 12:09 sur le poste), fuseau du DAG de prise en main ; le DAG SNCF utilise `Europe/Paris` | 5 |
 | **WSL** | *Windows Subsystem for Linux* | Le Linux (Ubuntu) dans lequel tournent Docker et le projet | 1 |
 | **XCom** | *cross-communication* : petites valeurs échangées entre tâches, stockées dans la base de métadonnées | Les chemins de fichiers renvoyés par les tâches | *à venir (14)* |
 | **YAML** | *YAML Ain't Markup Language* : format de configuration fondé sur l'indentation | `docker-compose.yaml`, `ci.yml` | amorçage |
@@ -73,10 +73,10 @@ une notion annoncée mais pas encore pratiquée.
 |---|---|---|
 | **Image** | Modèle figé en lecture seule (système, Python, paquets). Exemple : `apache/airflow:3.3.2`, 3,18 Go | 1 |
 | **Tag** | Étiquette de version d'une image (`3.3.2`). `latest` ou `stable` désignent une cible mouvante | 1, 3 |
-| **Conteneur** | Instance en cours d'exécution d'une image, isolée du poste | 1 |
+| **Conteneur** | Instance en cours d'exécution d'une image, isolée du poste. Ce qu'il écrit hors d'un volume disparaît avec lui (observé en section 5) | 1, 5 |
 | **Docker Compose** | Outil qui décrit plusieurs conteneurs dans un fichier YAML et les démarre ensemble (`docker compose up`) | 3 |
 | **Service** | Entrée de `docker-compose.yaml` (`postgres`, `airflow-scheduler`…) qui donne un ou plusieurs conteneurs | 3 |
-| **Volume lié** (*bind mount*) | Dossier du poste monté dans le conteneur (`./dags:/opt/airflow/dags`). Les deux côtés voient les mêmes fichiers | 3 |
+| **Volume lié** (*bind mount*) | Dossier du poste monté dans le conteneur (`./dags:/opt/airflow/dags`). Les deux côtés voient les mêmes fichiers, qui survivent à la suppression du conteneur (expérience de la section 5) | 3, 5 |
 | **Volume nommé** | Stockage géré par Docker (`postgres-db-volume`). Il survit à `down` et est supprimé par `down -v` | 3 |
 | **Healthcheck** | Commande périodique qui déclare un conteneur `healthy` ou `unhealthy` | 3 |
 | **Profil** | Service démarré seulement à la demande (`flower`, `airflow-cli`) | 3 |
@@ -133,6 +133,7 @@ Tables de la base analytique (grain défini en section 12) :
 
 | Donnée | Emplacement | Contenu |
 |---|---|---|
+| Données métier | `data/` ↔ `/opt/airflow/data` | Volume ajouté en section 5, monté dans les 8 services Airflow. Les fichiers persistent sur le poste et appartiennent à l'UID 1000 |
 | Code des DAG | `dags/` ↔ `/opt/airflow/dags` | Fichiers Python lus par le DAG processor |
 | Journaux | `logs/` ↔ `/opt/airflow/logs` | Un fichier de log par tentative de task instance |
 | Configuration | `config/` ↔ `/opt/airflow/config` | `airflow.cfg` généré par `airflow-init` (non versionné) |

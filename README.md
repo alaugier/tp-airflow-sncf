@@ -27,7 +27,7 @@ flowchart LR
 | Partie | Sections | État |
 |---|---|---|
 | Amorçage du dépôt (CI, plan, documentation) | — | ✅ terminé ([#1](https://github.com/alaugier/tp-airflow-sncf/issues/1)) |
-| 1. Installation et démarrage d'Airflow | 1 à 6 | 🔄 en cours : sections 1 à 4 faites ([#2](https://github.com/alaugier/tp-airflow-sncf/issues/2)) |
+| 1. Installation et démarrage d'Airflow | 1 à 6 | 🔄 en cours : sections 1 à 5 faites ([#2](https://github.com/alaugier/tp-airflow-sncf/issues/2)) |
 | 2. Prise en main de l'interface | 7 à 10 | ⏳ à faire ([#3](https://github.com/alaugier/tp-airflow-sncf/issues/3)) |
 | 3. Découverte de la source SNCF | 11 et 12 | ⏳ à faire ([#4](https://github.com/alaugier/tp-airflow-sncf/issues/4)) |
 | 4. Construction du DAG SNCF | 13 à 22 | ⏳ à faire ([#5](https://github.com/alaugier/tp-airflow-sncf/issues/5)) |
@@ -44,14 +44,14 @@ Suivi détaillé : [tableau Kanban](https://github.com/users/alaugier/projects/6
 | DAG du pipeline | `dags/sncf_services_gare.py` | ⏳ |
 | Base SQLite | `data/sncf_services_gare.db` | ⏳ |
 | Capture de la Graph View après exécution réussie | `docs/captures/` | ⏳ |
-| Réponses aux questions Q1 à Q35 | [docs/reponses_questions.md](docs/reponses_questions.md) | 🔄 Q1 |
+| Réponses aux questions Q1 à Q35 | [docs/reponses_questions.md](docs/reponses_questions.md) | 🔄 Q1, Q2 |
 
 ## Structure du dépôt
 
 ```
 tp_airflow_sncf/
 ├── .github/workflows/ci.yml   CI : ruff, mypy, import des DAG
-├── docker-compose.yaml        compose officiel Airflow 3.3.2 (8 conteneurs, non réécrit)
+├── docker-compose.yaml        compose officiel Airflow 3.3.2 (8 conteneurs) + volume data
 ├── dags/                      DAG Airflow (monté dans /opt/airflow/dags)
 ├── data/                      données du pipeline (monté dans /opt/airflow/data)
 ├── config/  plugins/          dossiers attendus par le compose officiel

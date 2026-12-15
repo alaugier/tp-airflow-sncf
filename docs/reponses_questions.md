@@ -240,3 +240,90 @@ L'image le signale elle-même (`NEVER use it in production`) et renvoie
 vers la construction d'une image personnalisée (`FROM
 apache/airflow:3.3.2` + `pip install`), ce que l'énoncé recommande pour
 un projet durable.
+
+## Section 5 — Monter le dossier de données
+
+Ligne ajoutée à la liste `volumes` de la section commune
+`x-airflow-common` du `docker-compose.yaml`. C'est la seule modification
+du fichier officiel :
+
+```diff
+     - ${AIRFLOW_PROJ_DIR:-.}/plugins:/opt/airflow/plugins
++    - ${AIRFLOW_PROJ_DIR:-.}/data:/opt/airflow/data
+```
+
+Grâce à l'ancre YAML, les **8 services Airflow** en héritent. C'est
+vérifié avec `docker compose --profile '*' config` :
+
+```
+airflow-apiserver / -cli / -dag-processor / -init / -scheduler / -triggerer / -worker / flower
+    <racine du projet>/data -> /opt/airflow/data
+postgres, redis   -   (non concernés)
+```
+
+### Expérience : un fichier dans le volume, un fichier hors volume
+
+Deux conteneurs jetables (`docker compose run --rm`, détruits à la fin
+de la commande), sans démarrer la pile :
+
+```
+== conteneur 1
+uid=1000 gid=0(root)
+-rw-r--r-- 1 1000 root 22 /opt/airflow/data/demo_volume.txt   ← dans le volume
+-rw-r--r-- 1 1000 root 19 /opt/airflow/hors_volume.txt        ← hors volume
+hostname : ccd4347dd464
+
+== sur le poste, conteneur 1 supprimé
+-rw-r--r-- 1 alaugier root 22 data/demo_volume.txt  →  "écrit dans le volume"
+
+== conteneur 2 (neuf)
+hostname : de04a3fe940a
+-rw-r--r-- 1 1000 root 22 /opt/airflow/data/demo_volume.txt
+ls: cannot access '/opt/airflow/hors_volume.txt': No such file or directory
+```
+
+### Q2. Quel est l'intérêt de monter le dossier data du poste dans les conteneurs Airflow ? Que se passerait-il si les fichiers restaient uniquement dans un conteneur supprimé ?
+
+**Intérêt du montage** :
+
+1. **Persistance** : les fichiers écrits par les tâches (JSON brut,
+   Parquet, base SQLite) survivent à l'arrêt, à la suppression ou à la
+   recréation des conteneurs. Dans l'expérience, `demo_volume.txt` est
+   resté sur le poste après la suppression du conteneur 1, et un
+   conteneur neuf le retrouve.
+2. **Partage entre conteneurs** : avec le CeleryExecutor, les tâches
+   tournent dans `airflow-worker`, mais le même dossier est vu par tous
+   les services. Un fichier écrit par une tâche est lisible par la
+   tâche suivante, même si elle était exécutée par un autre worker du
+   même poste.
+3. **Accès direct depuis le poste** : la base
+   `data/sncf_services_gare.db` (livrable n°2) s'ouvre avec un outil
+   SQLite ou Python sur le poste, sans `docker cp`. Le fichier
+   appartient à l'utilisateur du poste (`alaugier`) grâce à
+   `AIRFLOW_UID=1000`. Sans ce réglage, il appartiendrait à l'UID 50000.
+4. **Versionnement possible** : la base finale peut être ajoutée au
+   dépôt Git comme livrable.
+
+**Sans montage** : les fichiers vivraient seulement dans la couche
+inscriptible du conteneur. Ils **disparaîtraient à sa suppression**
+(`docker compose down`, mise à jour d'image, `--rm`), comme
+`hors_volume.txt` dans l'expérience, alors que le conteneur neuf
+démarre de l'image vierge. Concrètement :
+
+- la base SQLite livrable serait perdue au premier `down` ;
+- chaque conteneur ayant son propre système de fichiers, un fichier
+  écrit par une tâche dans le worker ne serait pas visible ailleurs, par
+  exemple par une commande lancée dans le scheduler (`docker compose exec
+  airflow-scheduler ...`) ;
+- on ne pourrait pas examiner les résultats depuis le poste.
+
+À distinguer : le **volume nommé** `postgres-db-volume`, qui contient
+les métadonnées d'Airflow, persiste lui aussi, mais il est géré par
+Docker et n'est pas visible comme dossier du projet. Il est supprimé par
+`docker compose down -v`, alors qu'un dossier monté comme `data/` ne
+l'est jamais par Docker.
+
+Observation annexe : le conteneur date le fichier à 11:09, le poste à
+12:09. Le conteneur est en **UTC**, le poste en heure de Paris (UTC+1).
+C'est à garder en tête pour `snapshot_date` (section 16) et pour la
+planification à 7 h, heure de Paris (section 23).
