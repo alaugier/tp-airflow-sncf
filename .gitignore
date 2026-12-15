@@ -1,0 +1,32 @@
+# Supports de formation : non versionnés (droits du formateur)
+docs/brief/
+
+# Secrets et configuration locale
+.env
+
+# Airflow : journaux et fichiers temporaires
+logs/
+dags/test_api.py
+airflow.cfg
+
+# Données intermédiaires régénérées à chaque exécution
+# (la base data/sncf_services_gare.db, livrable, reste versionnée)
+data/*.json
+data/*.parquet
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+.mypy_cache/
+.ruff_cache/
+.pytest_cache/
+
+# LaTeX : fichiers auxiliaires (le PDF final est versionné)
+docs/latex/*.aux
+docs/latex/*.log
+docs/latex/*.out
+docs/latex/*.toc
+docs/latex/*.fls
+docs/latex/*.fdb_latexmk
+docs/latex/*.synctex.gz
