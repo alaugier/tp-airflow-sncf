@@ -1,0 +1,53 @@
+name: ci
+
+on:
+  push:
+    branches: [dev, main]
+  pull_request:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  AIRFLOW_VERSION: "3.3.2"
+  PYTHON_VERSION: "3.13"
+
+jobs:
+  qualite:
+    name: lint, typage, import des DAG
+    runs-on: ${{ vars.CI_RUNNER || 'ubuntu-latest' }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+          cache: pip
+
+      - name: Installer Airflow (contraintes officielles) et les outils
+        run: |
+          python -m pip install --upgrade pip
+          pip install "apache-airflow==${AIRFLOW_VERSION}" pandas requests pyarrow pytest \
+            --constraint "https://raw.githubusercontent.com/apache/airflow/constraints-${AIRFLOW_VERSION}/constraints-${PYTHON_VERSION}.txt"
+          pip install ruff mypy pandas-stubs types-requests
+
+      - name: Ruff (lint et format)
+        run: |
+          ruff check .
+          ruff format --check .
+
+      - name: Mypy sur dags/
+        run: |
+          if [ -d dags ] && ls dags/*.py >/dev/null 2>&1; then
+            mypy dags/
+          else
+            echo "Aucun DAG pour l'instant : mypy ignoré"
+          fi
+
+      - name: Pytest (import des DAG)
+        env:
+          AIRFLOW_HOME: ${{ runner.temp }}/airflow
+          AIRFLOW__CORE__LOAD_EXAMPLES: "False"
+        run: |
+          pytest -v

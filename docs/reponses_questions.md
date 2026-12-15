@@ -1,0 +1,474 @@
+# Réponses aux questions du TP Airflow SNCF
+
+Chaque réponse s'appuie sur ce qui a réellement été observé pendant le TP
+(sortie de commande, log, extrait de données). Les observations sont citées
+en bloc de code sous la question concernée.
+
+<!-- Les sections sont ajoutées au fil du TP, une par section de l'énoncé. -->
+
+## Section 1 — Vérifier les prérequis
+
+### Observations
+
+```
+$ docker --version
+Docker version 29.5.3, build d1c06ef
+$ docker compose version
+Docker Compose version v5.1.4          # « compose » avec un espace : plugin v2+
+```
+
+Éditeur : VS Code (session WSL). Navigateur : le port 8080 est **déjà
+occupé** par `datacore-airflow` (pile DATA CORE), point à trancher avant la
+section 6.
+
+Contrôles complémentaires sur le poste :
+
+```
+$ free -h
+               total   used   free   shared  buff/cache   available
+Mem:           7.6Gi   5.5Gi  88Mi   45Mi    2.2Gi        2.1Gi
+$ docker stats --no-stream        # pile DATA CORE, 9 conteneurs
+datacore-airflow   1.02GiB   …   (les 8 autres : ~0,6 Gio au total)
+$ ss -ltn                          # ports utiles au compose officiel
+0.0.0.0:8080  (datacore-airflow)   0.0.0.0:5432  (datacore-staging-db)
+$ docker run --rm --entrypoint bash apache/airflow:3.3.2 -c 'python --version; airflow version; pip list'
+Python 3.13.15
+3.3.2
+pandas 3.0.5 / pyarrow 25.0.1 / requests 2.34.2   # déjà présents dans l'image
+```
+
+### Q1. Pourquoi utilisons-nous Docker plutôt qu'une installation globale de toutes les dépendances Airflow sur le poste ?
+
+1. **Airflow n'est pas un simple paquet, c'est un système de plusieurs
+   services** (API/interface, scheduler, dag-processor, triggerer, worker,
+   base de métadonnées PostgreSQL, Redis pour l'exécuteur Celery). Docker
+   Compose les décrit et les démarre ensemble, de façon reproductible.
+   Les installer et les configurer à la main sur le poste serait long et
+   source d'erreurs.
+2. **Un ensemble de dépendances figé et cohérent** : le fichier de
+   contraintes officiel d'Airflow 3.3.2 épingle **689 paquets**. L'image
+   les embarque déjà résolus et testés ensemble (par exemple pandas 3.0.5
+   et pyarrow 25.0.1). Une installation globale par pip risquerait des
+   conflits avec les autres projets Python du poste.
+3. **Isolation entre projets, observée ici concrètement** : le poste
+   exécute déjà DATA CORE avec **Airflow 3.1.8 sous Python 3.12.13**, alors
+   que le TP impose **Airflow 3.3.2 sous Python 3.13.15**. Le Python du
+   poste est en 3.12.3 et ne contient pas Airflow (`ModuleNotFoundError`).
+   Deux versions d'Airflow et de Python ne peuvent pas cohabiter dans une
+   installation globale, alors que deux piles de conteneurs le peuvent.
+4. **Environnement identique sur tous les postes** (Windows, macOS,
+   Linux) : même image, donc mêmes versions et mêmes chemins
+   (`/opt/airflow/...`). C'est l'argument de l'énoncé, et le même que pour
+   la CI et la production.
+5. **Réversibilité** : `docker compose down` supprime l'environnement
+   sans laisser de traces sur le système. Repartir de zéro ne coûte
+   qu'un `airflow-init`.
+
+Limite observée : cette isolation n'est pas gratuite en ressources. Il
+reste 2,1 Gio de mémoire disponible avec DATA CORE active, alors que la
+documentation officielle recommande au moins 4 Go pour le compose
+complet. Les conteneurs isolent les dépendances, pas la mémoire ni les
+ports (8080 et 5432 déjà pris).
+
+## Section 2 — Créer le projet
+
+Pas de question dans cette section. Le dossier du projet existait déjà
+(`tp_airflow_sncf`, dépôt `tp-airflow-sncf`), donc seuls les
+sous-dossiers ont été créés :
+
+```
+$ mkdir dags logs plugins config data
+$ ls -la
+drwxr-xr-x  2 alaugier alaugier 4096 Dec 15 10:56 config
+drwxr-xr-x  2 alaugier alaugier 4096 Dec 15 10:56 dags
+drwxr-xr-x  2 alaugier alaugier 4096 Dec 15 10:56 data
+drwxr-xr-x  2 alaugier alaugier 4096 Dec 15 10:56 logs
+drwxr-xr-x  2 alaugier alaugier 4096 Dec 15 10:56 plugins
+```
+
+Les dossiers appartiennent à l'utilisateur du poste. Avec
+`AIRFLOW_UID=$(id -u)` (section 4), les conteneurs écriront sous la même
+identité, ce qui évite les erreurs de permission sur `logs/` déjà
+rencontrées sur un autre projet. `dags/`, `plugins/`, `config/` et
+`data/` contiennent un `.gitkeep` pour exister dans un clone du dépôt ;
+`logs/` n'est pas versionné.
+
+## Section 3 — Télécharger le fichier Docker Compose officiel
+
+Pas de question dans cette section.
+
+### Écart avec l'énoncé : compose 3.3.2 plutôt que `stable`
+
+La commande de l'énoncé télécharge le compose de la version **stable**
+d'Airflow. Au 15/12/2026, ce n'est plus la 3.3.2 :
+
+```
+$ curl -LfO 'https://airflow.apache.org/docs/apache-airflow/stable/docker-compose.yaml'
+$ grep -n "apache/airflow:" docker-compose.yaml
+52:  image: ${AIRFLOW_IMAGE_NAME:-apache/airflow:3.4.1}
+```
+
+Comparaison avec le compose publié pour la 3.3.2
+(`.../apache-airflow/3.3.2/docker-compose.yaml`) :
+
+```
+$ diff stable.yaml 3.3.2.yaml
+52c52  image: ${AIRFLOW_IMAGE_NAME:-apache/airflow:3.4.1}  →  apache/airflow:3.3.2
+60,61c60,61
+<     AIRFLOW__DATABASE__SQL_ALCHEMY_CONN: postgresql+psycopg://...    (pilote psycopg 3)
+>     AIRFLOW__DATABASE__SQL_ALCHEMY_CONN: postgresql+psycopg2://...   (pilote psycopg2)
+```
+
+L'image 3.3.2 contient les deux pilotes (`psycopg 3.3.5` et
+`psycopg2-binary 2.9.13`), donc le compose `stable` aurait probablement
+fonctionné avec `AIRFLOW_IMAGE_NAME=apache/airflow:3.3.2`. Le fichier
+retenu est pourtant **celui de la 3.3.2**, téléchargé tel quel avec la
+même commande (`curl -LfO`, URL versionnée) :
+
+- c'est le compose que l'équipe Airflow a écrit et testé avec l'image
+  imposée ;
+- l'URL `stable` change à chaque version : deux personnes qui suivent le
+  TP à un mois d'écart n'obtiendraient pas le même fichier ;
+- sa valeur par défaut `apache/airflow:3.3.2` reste correcte même si
+  `AIRFLOW_IMAGE_NAME` venait à manquer dans le `.env`.
+
+```
+$ sha256sum docker-compose.yaml
+99da85d87016d1cba0205d3408eac23b9e0098d1f350c3f49356d3f2f147c18a   (337 lignes)
+```
+
+### Ce que contient le fichier (observé)
+
+```
+$ docker compose config --services       # services démarrés par défaut
+postgres redis airflow-init airflow-dag-processor airflow-scheduler
+airflow-triggerer airflow-apiserver airflow-worker
+# + airflow-cli (profil debug) et flower (profil flower), non démarrés par défaut
+```
+
+| Réglage observé | Conséquence pour le TP |
+|---|---|
+| `AIRFLOW__CORE__EXECUTOR: CeleryExecutor` | Les tâches passent par Redis vers un worker séparé : il y a 8 conteneurs, ce qui pèse sur la mémoire |
+| `AUTH_MANAGER: ...FabAuthManager` + `_AIRFLOW_WWW_USER_USERNAME/PASSWORD` par défaut `airflow` | Les identifiants `airflow/airflow` de la section 7 viennent d'ici. Avec FAB, ces variables ont bien un effet, ce qui n'était pas le cas avec le Simple auth manager de DATA CORE. À vérifier par une vraie connexion |
+| `DAGS_ARE_PAUSED_AT_CREATION: 'true'` | Un nouveau DAG apparaît **en pause**, et il faudra l'activer |
+| `LOAD_EXAMPLES: 'true'` | Les DAG d'exemple sont chargés, ce dont la section 8 a besoin |
+| Ports publiés : `8080:8080` (apiserver) et `5555:5555` (flower, profil non actif) | **Seul conflit : le port 8080** de `datacore-airflow`. PostgreSQL n'est pas publié (pas de conflit sur 5432), Redis est seulement `expose` |
+| Volumes `./dags ./logs ./config ./plugins` | Ce sont les dossiers créés en section 2. `data` est absent et sera ajouté en section 5 |
+| `user: "${AIRFLOW_UID:-50000}:0"` | Sans `.env`, les conteneurs tournent avec l'UID 50000 (avertissement `AIRFLOW_UID is not set` observé). Réglé en section 4 |
+| `AIRFLOW__CORE__FERNET_KEY: ${FERNET_KEY}` | Variable vide (avertissement observé) : les mots de passe des connexions Airflow ne seraient pas chiffrés dans la base. C'est sans effet ici, car le TP n'utilise aucune connexion avec secret. À noter pour la production (Q35) |
+
+### Contrôle des ressources par `airflow-init` : une limite observée
+
+`airflow-init` vérifie la mémoire avant d'initialiser :
+
+```bash
+mem_available=$(($(getconf _PHYS_PAGES) * $(getconf PAGE_SIZE) / one_meg))
+if (( mem_available < 4000 )) ; then  echo "WARNING!!!: Not enough memory ..."
+```
+
+Sur le poste :
+
+```
+_PHYS_PAGES × PAGE_SIZE = 7767 Mo      ← ce que mesure le contrôle (mémoire physique totale)
+MemAvailable:  2426152 kB  (≈ 2,3 Gio) ← ce qui est réellement libre, DATA CORE active
+```
+
+Malgré son nom, `mem_available` mesure la mémoire **totale** et non la
+mémoire **disponible**. Le contrôle passera donc (7767 > 4000) alors
+qu'il ne reste qu'environ 2,3 Gio de libre. Ne pas voir d'avertissement
+ne garantit pas que la mémoire suffit : il faudra la mesurer pour de vrai
+au démarrage (section 6).
+
+## Section 4 — Préparer le fichier environnement
+
+Pas de question dans cette section.
+
+### Création et prise en compte
+
+```
+$ echo -e "AIRFLOW_UID=$(id -u)" > .env     # puis ajout des deux autres lignes
+$ cat .env
+AIRFLOW_UID=1000
+AIRFLOW_IMAGE_NAME=apache/airflow:3.3.2
+_PIP_ADDITIONAL_REQUIREMENTS=pandas requests pyarrow
+$ git check-ignore -v .env
+.gitignore:8:.env	.env                      # non versionné
+```
+
+Ce que Docker Compose en déduit (`docker compose config`) :
+
+```
+      6     image: apache/airflow:3.3.2
+      5     user: "1000:0"        ← services Airflow : UID du poste, groupe root
+      1     user: "0:0"           ← airflow-init : root, pour pouvoir faire les chown
+```
+
+L'avertissement `The "AIRFLOW_UID" variable is not set` de la section 3
+a disparu. `FERNET_KEY` reste vide, comme prévu.
+
+Un modèle versionné, [.env.example](../.env.example), documente les
+trois variables sans valeur propre au poste.
+
+### Effet mesuré de `_PIP_ADDITIONAL_REQUIREMENTS`
+
+Mesure sur un conteneur isolé de l'image, avec et sans la variable :
+
+```
+_PIP_ADDITIONAL_REQUIREMENTS=''                          → 1,54 s
+_PIP_ADDITIONAL_REQUIREMENTS='pandas requests pyarrow'   → 3,13 s
+  !!!!!  Installing additional requirements: 'pandas requests pyarrow' !!!!!
+  WARNING: This is a development/test feature only. NEVER use it in production!
+  Requirement already satisfied: pandas ... (3.0.5)
+  Requirement already satisfied: requests ... (2.34.2)
+  Requirement already satisfied: pyarrow ... (25.0.1)
+versions après installation : pandas 3.0.5, pyarrow 25.0.1, requests 2.34.2 (inchangées)
+```
+
+Conclusion : avec cette image, la variable est **redondante**. Elle ne
+change aucune version et coûte environ **1,6 s à chaque démarrage** de
+chacun des 6 conteneurs Airflow (pip vérifie à chaque fois des paquets
+déjà présents). Elle a été gardée comme le demande l'énoncé, mais deux
+risques sont à retenir pour un projet durable (Q35) :
+
+- elle installe **sans fichier de contraintes**. Un paquet absent de
+  l'image pourrait mettre à jour des dépendances d'Airflow en dehors des
+  versions testées ;
+- elle dépend du réseau à chaque démarrage : un PyPI injoignable
+  empêche les conteneurs de démarrer.
+
+L'image le signale elle-même (`NEVER use it in production`) et renvoie
+vers la construction d'une image personnalisée (`FROM
+apache/airflow:3.3.2` + `pip install`), ce que l'énoncé recommande pour
+un projet durable.
+
+## Section 5 — Monter le dossier de données
+
+Ligne ajoutée à la liste `volumes` de la section commune
+`x-airflow-common` du `docker-compose.yaml`. C'est la seule modification
+du fichier officiel :
+
+```diff
+     - ${AIRFLOW_PROJ_DIR:-.}/plugins:/opt/airflow/plugins
++    - ${AIRFLOW_PROJ_DIR:-.}/data:/opt/airflow/data
+```
+
+Grâce à l'ancre YAML, les **8 services Airflow** en héritent. C'est
+vérifié avec `docker compose --profile '*' config` :
+
+```
+airflow-apiserver / -cli / -dag-processor / -init / -scheduler / -triggerer / -worker / flower
+    <racine du projet>/data -> /opt/airflow/data
+postgres, redis   -   (non concernés)
+```
+
+### Expérience : un fichier dans le volume, un fichier hors volume
+
+Deux conteneurs jetables (`docker compose run --rm`, détruits à la fin
+de la commande), sans démarrer la pile :
+
+```
+== conteneur 1
+uid=1000 gid=0(root)
+-rw-r--r-- 1 1000 root 22 /opt/airflow/data/demo_volume.txt   ← dans le volume
+-rw-r--r-- 1 1000 root 19 /opt/airflow/hors_volume.txt        ← hors volume
+hostname : ccd4347dd464
+
+== sur le poste, conteneur 1 supprimé
+-rw-r--r-- 1 alaugier root 22 data/demo_volume.txt  →  "écrit dans le volume"
+
+== conteneur 2 (neuf)
+hostname : de04a3fe940a
+-rw-r--r-- 1 1000 root 22 /opt/airflow/data/demo_volume.txt
+ls: cannot access '/opt/airflow/hors_volume.txt': No such file or directory
+```
+
+### Q2. Quel est l'intérêt de monter le dossier data du poste dans les conteneurs Airflow ? Que se passerait-il si les fichiers restaient uniquement dans un conteneur supprimé ?
+
+**Intérêt du montage** :
+
+1. **Persistance** : les fichiers écrits par les tâches (JSON brut,
+   Parquet, base SQLite) survivent à l'arrêt, à la suppression ou à la
+   recréation des conteneurs. Dans l'expérience, `demo_volume.txt` est
+   resté sur le poste après la suppression du conteneur 1, et un
+   conteneur neuf le retrouve.
+2. **Partage entre conteneurs** : avec le CeleryExecutor, les tâches
+   tournent dans `airflow-worker`, mais le même dossier est vu par tous
+   les services. Un fichier écrit par une tâche est lisible par la
+   tâche suivante, même si elle était exécutée par un autre worker du
+   même poste.
+3. **Accès direct depuis le poste** : la base
+   `data/sncf_services_gare.db` (livrable n°2) s'ouvre avec un outil
+   SQLite ou Python sur le poste, sans `docker cp`. Le fichier
+   appartient à l'utilisateur du poste (`alaugier`) grâce à
+   `AIRFLOW_UID=1000`. Sans ce réglage, il appartiendrait à l'UID 50000.
+4. **Versionnement possible** : la base finale peut être ajoutée au
+   dépôt Git comme livrable.
+
+**Sans montage** : les fichiers vivraient seulement dans la couche
+inscriptible du conteneur. Ils **disparaîtraient à sa suppression**
+(`docker compose down`, mise à jour d'image, `--rm`), comme
+`hors_volume.txt` dans l'expérience, alors que le conteneur neuf
+démarre de l'image vierge. Concrètement :
+
+- la base SQLite livrable serait perdue au premier `down` ;
+- chaque conteneur ayant son propre système de fichiers, un fichier
+  écrit par une tâche dans le worker ne serait pas visible ailleurs, par
+  exemple par une commande lancée dans le scheduler (`docker compose exec
+  airflow-scheduler ...`) ;
+- on ne pourrait pas examiner les résultats depuis le poste.
+
+À distinguer : le **volume nommé** `postgres-db-volume`, qui contient
+les métadonnées d'Airflow, persiste lui aussi, mais il est géré par
+Docker et n'est pas visible comme dossier du projet. Il est supprimé par
+`docker compose down -v`, alors qu'un dossier monté comme `data/` ne
+l'est jamais par Docker.
+
+Observation annexe : le conteneur date le fichier à 11:09, le poste à
+12:09. Le conteneur est en **UTC**, le poste en heure de Paris (UTC+1).
+C'est à garder en tête pour `snapshot_date` (section 16) et pour la
+planification à 7 h, heure de Paris (section 23).
+
+## Section 6 — Initialiser puis démarrer Airflow
+
+### Libération de la mémoire (pile DATA CORE)
+
+Avec l'accord de l'apprenant, les 9 conteneurs DATA CORE ont été
+**arrêtés, pas supprimés** (`docker stop`). Leur politique
+`restart=unless-stopped` les laisse arrêtés même après un redémarrage de
+Docker. Pour les relancer : `docker start <noms>`.
+
+```
+                                 used    available
+avant l'arrêt de DATA CORE     5309 Mo    2458 Mo     (DATA CORE : 1556 Mio, 9 conteneurs)
+après l'arrêt                  3994 Mo    3773 Mo     (+1315 Mo ; port 8080 libéré)
+pile Airflow démarrée          5537 Mo    2230 Mo
+```
+
+### `docker compose up airflow-init`
+
+Terminé avec le code 0 en 37 s (dont le téléchargement de
+`redis:7.2-bookworm`). Extraits des 568 lignes de log, qui montrent les
+actions décrites dans [docs/script/docker_compose.md](script/docker_compose.md) :
+
+```
+[info] Performing upgrade to the metadata database  url=postgresql+psycopg2://airflow:***@postgres/airflow
+[info] Creating Airflow database tables from the ORM
+[info] Airflow database tables created
+[info] Database migration done!                        ← 1. schéma de la base de métadonnées
+[info] Inserted Role: Admin
+[info] Added user airflow
+User "airflow" created with role "Admin"               ← 2. compte de l'interface
+3.3.2                                                  ← airflow version
+-rw------- 1 root root 176300 airflow.cfg              ← 4. config générée… par root
+Change ownership of files in /opt/airflow to 1000:0
+Change ownership of files in shared volumes to 1000:0   ← 3. chown
+-rw------- 1 1000 root 176300 airflow.cfg              …puis rendue à l'UID du poste
+airflow-init-1 exited with code 0
+```
+
+Aucune ligne `WARNING!!!: Not enough memory`, comme prévu en section 3 :
+le contrôle mesure la mémoire totale (7767 Mo), pas la mémoire
+disponible (3773 Mo à ce moment-là).
+
+### `docker compose up -d` puis `docker compose ps`
+
+Tous les services sont `healthy` en 78 s :
+
+```
+SERVICE                 STATUS                    PORTS
+airflow-apiserver       Up 59 seconds (healthy)   0.0.0.0:8080->8080/tcp
+airflow-dag-processor   Up 59 seconds (healthy)   8080/tcp
+airflow-scheduler       Up 59 seconds (healthy)   8080/tcp
+airflow-triggerer       Up 59 seconds (healthy)   8080/tcp
+airflow-worker          Up 32 seconds (healthy)   8080/tcp
+postgres                Up 2 minutes (healthy)    5432/tcp      ← non publié sur le poste
+redis                   Up 2 minutes (healthy)    6379/tcp      ← non publié sur le poste
+```
+
+Contrôles complémentaires :
+
+```
+$ curl -s http://localhost:8080/api/v2/monitor/health
+metadatabase, scheduler, triggerer, dag_processor : "status": "healthy"
+
+$ docker stats --no-stream            # ≈ 1,95 Gio pour la pile
+airflow-worker 694 Mio · dag-processor 396 · apiserver 271 · scheduler 270
+triggerer 255 · postgres 91 · redis 17
+
+$ docker compose logs ... | grep -ciE "PermissionError|Permission denied|Traceback|\[error"
+0
+$ airflow dags list -o json      → 116 DAG d'exemple, 116 en pause
+$ airflow dags list-import-errors → No data found
+$ ls -la logs/                    → dag_processor/ appartient à alaugier (UID 1000)
+```
+
+Le `_PIP_ADDITIONAL_REQUIREMENTS` s'exécute bien au démarrage de chaque
+service (`Installing additional requirements: 'pandas requests pyarrow'`
+dans les logs du scheduler), avec l'effet mesuré en section 4.
+
+**Observation : `up -d` relance `airflow-init`.** Le service fait partie
+du compose, donc `docker compose up -d` l'exécute une seconde fois avant
+les autres services :
+
+```
+$ docker compose logs airflow-init | grep -c "Database migration done"
+2
+airflow already exists in the db                       ← 2e passage : rien à créer
+```
+
+Le second passage ne casse rien : la migration constate que le schéma
+est à jour, et la création du compte détecte qu'il existe déjà.
+`airflow-init` est donc **idempotent**, ce qui est indispensable puisqu'il
+s'exécute à chaque `up`.
+
+### Q3. Pourquoi faut-il exécuter airflow-init avant de lancer l'ensemble des services ?
+
+Parce que les autres services supposent que tout ce qu'il prépare
+**existe déjà**. Au premier lancement, rien n'existe, et les logs
+montrent ce qu'il crée :
+
+1. **Le schéma de la base de métadonnées** (`Creating Airflow database
+   tables from the ORM` … `Database migration done!`). Le scheduler,
+   l'apiserver et le dag-processor lisent et écrivent dans ces tables
+   (DAG, DAG Runs, task instances, XCom) dès leur démarrage. Sans elles,
+   ils échoueraient sur des tables absentes.
+2. **Le compte `airflow` avec le rôle Admin** (`User "airflow" created
+   with role "Admin"`). Sans lui, impossible de se connecter à
+   l'interface (section 7).
+3. **Les bons propriétaires des dossiers montés** (`Change ownership …
+   to 1000:0`). `airflow.cfg` a été créé par root puis rendu à l'UID
+   1000. Sans cela, les services, qui tournent sous l'UID 1000 et non
+   en root, ne pourraient pas écrire dans `logs/`. C'est précisément la
+   panne « aucun DAG dans l'interface » rencontrée sur un autre projet.
+4. **La configuration** `config/airflow.cfg`.
+
+Pourquoi un service **séparé et exécuté avant** les autres, plutôt que
+de laisser chaque service s'initialiser :
+
+- **Éviter les accès concurrents** : six services qui migreraient la
+  même base en même temps se gêneraient. Une seule migration, faite par
+  un seul conteneur, est sûre.
+- **Garantir l'ordre** : le compose l'impose par
+  `depends_on: airflow-init: condition: service_completed_successfully`.
+  Les autres services ne démarrent que si l'init s'est terminé avec le
+  code 0. Horodatages réels (`docker inspect … .State.StartedAt`) :
+
+  ```
+  11:24:15.43  redis, postgres
+  11:24:59.56  airflow-init        (démarre quand postgres et redis sont healthy)
+  11:25:17.16  airflow-init        FIN, code 0
+  11:25:17.35  dag-processor, apiserver, scheduler, triggerer   (0,2 s plus tard)
+  11:25:44.07  airflow-worker      (attend en plus que l'apiserver soit healthy)
+  ```
+- **Séparer les responsabilités** : l'init tourne en root (`user:
+  "0:0"`) pour pouvoir faire les `chown`, alors que les services
+  tournent avec des droits limités (`1000:0`). Donner les droits root à
+  tous les services pour une action ponctuelle serait un risque inutile.
+
+L'énoncé fait lancer `airflow-init` **seul d'abord**
+(`docker compose up airflow-init`). On peut ainsi lire ses logs et
+vérifier qu'il s'est bien terminé avant de démarrer le reste. C'est
+important parce que la migration est appelée avec `|| true` dans
+l'entrypoint : le code de sortie ne suffit pas, il faut lire
+`Database migration done!`. Comme l'init est idempotent, le relancer à
+chaque `up -d` (observé : 2 passages) ne pose pas de problème.
