@@ -69,3 +69,26 @@ reste 2,1 Gio de mémoire disponible avec DATA CORE active, alors que la
 documentation officielle recommande au moins 4 Go pour le compose
 complet. Les conteneurs isolent les dépendances, pas la mémoire ni les
 ports (8080 et 5432 déjà pris).
+
+## Section 2 — Créer le projet
+
+Pas de question dans cette section. Le dossier du projet existait déjà
+(`tp_airflow_sncf`, dépôt `tp-airflow-sncf`), donc seuls les
+sous-dossiers ont été créés :
+
+```
+$ mkdir dags logs plugins config data
+$ ls -la
+drwxr-xr-x  2 alaugier alaugier 4096 Dec 15 10:56 config
+drwxr-xr-x  2 alaugier alaugier 4096 Dec 15 10:56 dags
+drwxr-xr-x  2 alaugier alaugier 4096 Dec 15 10:56 data
+drwxr-xr-x  2 alaugier alaugier 4096 Dec 15 10:56 logs
+drwxr-xr-x  2 alaugier alaugier 4096 Dec 15 10:56 plugins
+```
+
+Les dossiers appartiennent à l'utilisateur du poste. Avec
+`AIRFLOW_UID=$(id -u)` (section 4), les conteneurs écriront sous la même
+identité, ce qui évite les erreurs de permission sur `logs/` déjà
+rencontrées sur un autre projet. `dags/`, `plugins/`, `config/` et
+`data/` contiennent un `.gitkeep` pour exister dans un clone du dépôt ;
+`logs/` n'est pas versionné.
