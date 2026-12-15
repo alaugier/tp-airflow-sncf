@@ -15,6 +15,12 @@ select = ["E", "F", "I", "D", "UP", "B"]
 [tool.ruff.lint.pydocstyle]
 convention = "google"
 
+[tool.ruff.format]
+# Les blocs Python des pages markdown de docs/ sont des extraits commentés
+# (parfois de code tiers, comme les DAG d'exemple d'Airflow) : ils ne sont pas
+# reformatés, pour rester fidèles à la source citée.
+exclude = ["*.md"]
+
 [tool.mypy]
 python_version = "3.13"
 strict = false
