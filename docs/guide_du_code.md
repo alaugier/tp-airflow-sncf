@@ -25,10 +25,12 @@ chaque section du TP qui produit du code.
 | [docker-compose.yaml](../docker-compose.yaml) | Compose **officiel** d'Airflow 3.3.2 : 8 conteneurs. Une seule ligne ajoutée : le volume `data` | sections 3 et 5 |
 | [.env.example](../.env.example) | Modèle du `.env` (le vrai `.env` n'est pas versionné) | section 4 |
 | [dags/](../dags/) | Fichiers de DAG lus par Airflow (`/opt/airflow/dags` dans les conteneurs) | section 2 |
+| [dags/00_prise_en_main.py](../dags/00_prise_en_main.py) | Premier DAG TaskFlow : deux tâches qui écrivent dans les logs | section 10 |
 | [plugins/](../plugins/) | Extensions Airflow (inutilisé dans le TP, attendu par le compose officiel) | section 2 |
 | [config/](../config/) | Configuration Airflow montée dans les conteneurs (`airflow.cfg` non versionné) | section 2 |
 | [data/](../data/) | Données du pipeline : JSON brut, Parquet, base SQLite (seule la base est versionnée) | section 2 |
 | `logs/` | Journaux des tâches Airflow (non versionné) | section 2 |
+| `.venv/` | Environnement virtuel local avec les outils de la CI (non versionné, voir le [README](../README.md#qualité)) | section 10 |
 | [docs/](.) | Documentation du projet | amorçage |
 
 Les dossiers vides contiennent un fichier `.gitkeep`, car Git ne versionne
@@ -40,8 +42,8 @@ pas un dossier vide. Sans lui, un clone du dépôt n'aurait pas `dags/` ni
 | Compétence (énoncé) | Où la trouver |
 |---|---|
 | Installer et démarrer Airflow avec Docker Compose | [docker-compose.yaml](../docker-compose.yaml) ([explication](script/docker_compose.md)) ; [.env.example](../.env.example) ; commandes dans le [README](../README.md#démarrage) ; démarrage observé : [réponses, section 6](reponses_questions.md#section-6--initialiser-puis-démarrer-airflow) |
-| Naviguer dans l'interface, interpréter les états | *à venir (partie 2)* |
-| Définir un DAG avec la TaskFlow API | *à venir (parties 2 et 4)* |
+| Naviguer dans l'interface, interpréter les états | [réponses, section 8](reponses_questions.md#section-8--explorer-les-vues-principales) (Q4, Q5) ; [example_bash_operator expliqué](script/example_bash_operator.md) |
+| Définir un DAG avec la TaskFlow API | [dags/00_prise_en_main.py](../dags/00_prise_en_main.py) ([explication](script/00_prise_en_main.md)) ; [réponses, section 10](reponses_questions.md#section-10--créer-un-premier-dag-minimal) (Q6, Q7) ; DAG SNCF *à venir (partie 4)* |
 | Dépendances et petites informations via XCom | *à venir (partie 4)* |
 | Planification, retries, journaux utiles | *à venir (parties 4 et 5)* |
 | Tâches relançables sans doublons | *à venir (partie 4)* |
@@ -108,6 +110,15 @@ de 100 caractères au plus, règles ruff `E F I D UP B` avec docstrings au
 format Google, mypy exigeant des fonctions annotées
 (`disallow_untyped_defs`), tests dans `tests/`.
 
+### [dags/00_prise_en_main.py](../dags/00_prise_en_main.py)
+
+Explication détaillée : [docs/script/00_prise_en_main.md](script/00_prise_en_main.md)
+
+DAG minimal de la section 10, sans planification (`schedule=None`). Deux
+tâches `@task`, `dire_bonjour` puis `afficher_contexte`, écrivent dans
+les logs par un logger. La constante `DATASET_ID` donne le nom du jeu de
+données SNCF.
+
 ### [tests/test_dag_import.py](../tests/test_dag_import.py)
 
 Explication détaillée : [docs/script/test_dag_import.md](script/test_dag_import.md)
@@ -129,6 +140,8 @@ assignations, décorateurs…) sans répéter les docstrings.
 |---|---|---|
 | [ci.md](script/ci.md) | `.github/workflows/ci.yml` | YAML, expressions `${{ }}`, bloc `run: \|`, `if/then/else` shell, variables `AIRFLOW__SECTION__CLÉ` |
 | [docker_compose.md](script/docker_compose.md) | `docker-compose.yaml` | ancres `&`/`*` et fusion `<<:`, `${VAR:-défaut}`, volumes, `depends_on` avec conditions, healthcheck, `$$` dans un script bash, profils |
+| [00_prise_en_main.md](script/00_prise_en_main.md) | `dags/00_prise_en_main.py` | décorateurs `@dag` et `@task`, fonctions imbriquées, constante de module, logger et `%s`, appel qui déclare une tâche sans l'exécuter, `>>` |
+| [example_bash_operator.md](script/example_bash_operator.md) | DAG d'exemple d'Airflow (dans l'image, pas dans le dépôt) | `with DAG(...)`, arguments nommés, opérateurs `>>`, boucle `for` qui crée des tâches, f-string et modèle Jinja `{{ }}`, XCom multiples, `dag=dag` hors du bloc `with` |
 | [test_dag_import.md](script/test_dag_import.md) | `tests/test_dag_import.py` | imports, constante calculée avec `Path`, fonction annotée, `if` avec sortie anticipée, décorateur, `assert` |
 
 ## Documentation
@@ -140,5 +153,5 @@ assignations, décorateurs…) sans répéter les docstrings.
 | [plan_de_developpement.md](plan_de_developpement.md) | Périmètre, mode de travail, découpage en issues, calendrier |
 | [reponses_questions.md](reponses_questions.md) | Réponses Q1 à Q35, appuyées sur des observations réelles |
 | [latex/rapport.tex](latex/rapport.tex) | Rapport technique court avec schémas TikZ et glossaire (compilé en PDF à la clôture) |
-| [captures/](captures/) | Captures d'écran (Graph View…) |
+| [captures/](captures/) | Captures d'écran : [connexion](captures/s07_connexion.png), [accueil](captures/s07_accueil.png), [runs](captures/s08_runs.png), [grille](captures/s08_grille_apercu.png), [graphe](captures/s08_graphe.png), [détails](captures/s08_details.png), [graphe du DAG de prise en main](captures/s10_graphe_termine.png), [Gantt](captures/s10_gantt.png) ; Graph View à venir (section 21) |
 | [comptes_rendus/](comptes_rendus/) | Comptes rendus de jalons |

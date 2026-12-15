@@ -27,8 +27,8 @@ flowchart LR
 | Partie | Sections | État |
 |---|---|---|
 | Amorçage du dépôt (CI, plan, documentation) | — | ✅ terminé ([#1](https://github.com/alaugier/tp-airflow-sncf/issues/1)) |
-| 1. Installation et démarrage d'Airflow | 1 à 6 | 🔄 en cours : sections 1 à 6 faites, en relecture ([#2](https://github.com/alaugier/tp-airflow-sncf/issues/2)) |
-| 2. Prise en main de l'interface | 7 à 10 | ⏳ à faire ([#3](https://github.com/alaugier/tp-airflow-sncf/issues/3)) |
+| 1. Installation et démarrage d'Airflow | 1 à 6 | ✅ terminé, release [v0.1.0](https://github.com/alaugier/tp-airflow-sncf/releases/tag/v0.1.0) ([#2](https://github.com/alaugier/tp-airflow-sncf/issues/2)) |
+| 2. Prise en main de l'interface | 7 à 10 | 🔄 en cours : sections 7 à 10 faites, 10 en relecture ([#3](https://github.com/alaugier/tp-airflow-sncf/issues/3)) |
 | 3. Découverte de la source SNCF | 11 et 12 | ⏳ à faire ([#4](https://github.com/alaugier/tp-airflow-sncf/issues/4)) |
 | 4. Construction du DAG SNCF | 13 à 22 | ⏳ à faire ([#5](https://github.com/alaugier/tp-airflow-sncf/issues/5)) |
 | 5. Planification, retries, analyse et bilan | 23 à 26 | ⏳ à faire ([#6](https://github.com/alaugier/tp-airflow-sncf/issues/6)) |
@@ -43,8 +43,8 @@ Suivi détaillé : [tableau Kanban](https://github.com/users/alaugier/projects/6
 |---|---|---|
 | DAG du pipeline | `dags/sncf_services_gare.py` | ⏳ |
 | Base SQLite | `data/sncf_services_gare.db` | ⏳ |
-| Capture de la Graph View après exécution réussie | `docs/captures/` | ⏳ |
-| Réponses aux questions Q1 à Q35 | [docs/reponses_questions.md](docs/reponses_questions.md) | 🔄 Q1 à Q3 |
+| Capture de la Graph View après exécution réussie | `docs/captures/` | 🔄 DAG de prise en main : [s10_graphe_termine.png](docs/captures/s10_graphe_termine.png) ; DAG SNCF à venir (section 21) |
+| Réponses aux questions Q1 à Q35 | [docs/reponses_questions.md](docs/reponses_questions.md) | 🔄 Q1 à Q7 |
 
 ## Structure du dépôt
 
@@ -94,11 +94,28 @@ supprime aussi la base de métadonnées.
 
 ## Qualité
 
+Un environnement virtuel local (`.venv`, non versionné) reprend les
+outils de la CI. Il sert à l'éditeur (autocomplétion des imports
+`airflow.sdk`) et aux vérifications avant chaque push. Les DAG, eux,
+s'exécutent dans les conteneurs.
+
 ```bash
+# Création, une seule fois (Python 3.12 du poste, contraintes officielles d'Airflow)
+python3 -m venv .venv
+.venv/bin/pip install "apache-airflow==3.3.2" pandas requests pyarrow pytest \
+  --constraint https://raw.githubusercontent.com/apache/airflow/constraints-3.3.2/constraints-3.12.txt
+.venv/bin/pip install ruff mypy pandas-stubs types-requests
+
+# Vérifications, comme en CI
+source .venv/bin/activate
 ruff check . && ruff format --check .
 mypy dags/
-pytest -v
+AIRFLOW_HOME=$PWD/.venv/airflow_home AIRFLOW__CORE__LOAD_EXAMPLES=False pytest -v
+deactivate
 ```
+
+Dans VS Code : palette de commandes (`Ctrl+Shift+P`), puis **Python:
+Select Interpreter**, et choisir `./.venv/bin/python`.
 
 Ces vérifications tournent en CI à chaque pull request. La protection de
 branche exige qu'elles réussissent avant toute fusion dans `dev` ou

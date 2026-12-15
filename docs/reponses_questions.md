@@ -472,3 +472,410 @@ important parce que la migration est appelée avec `|| true` dans
 l'entrypoint : le code de sortie ne suffit pas, il faut lire
 `Database migration done!`. Comme l'init est idempotent, le relancer à
 chaque `up -d` (observé : 2 passages) ne pose pas de problème.
+
+## Section 7 — Se connecter
+
+Pas de question dans cette section. La connexion avec `airflow` /
+`airflow`, le compte créé par `airflow-init` en section 6, a été vérifiée
+de trois façons.
+
+### 1. Le compte existe, avec le rôle Admin
+
+```
+$ docker compose exec airflow-scheduler airflow users list
+id | username | email                    | first_name | last_name | roles
+===+==========+==========================+============+===========+======
+1  | airflow  | airflowadmin@example.com | Airflow    | Admin     | Admin
+```
+
+Ce compte vient du gestionnaire d'authentification FAB
+(`FabAuthManager`), celui que configure le compose officiel. Le
+gestionnaire par défaut d'Airflow 3, `SimpleAuthManager`, fonctionne
+autrement : il génère un mot de passe au démarrage (constaté sur DATA
+CORE, note `airflow3-simple-auth-manager-identifiants` de
+memoire-projets). Les identifiants `airflow`/`airflow` de l'énoncé
+supposent donc FAB.
+
+### 2. La page de connexion répond
+
+```
+$ curl -s -o /dev/null -w "%{http_code}\n" http://localhost:8080/auth/login/
+200
+```
+
+Le formulaire contient les champs `username`, `password` et un champ
+caché `csrf_token`. Ce jeton anti-CSRF empêche un autre site de
+soumettre le formulaire à la place de l'utilisateur.
+
+### 3. Les identifiants sont acceptés, et eux seuls
+
+L'interface d'Airflow 3 est une application web qui appelle l'API REST.
+Se connecter revient à obtenir un **jeton d'accès** (JWT) :
+
+```
+$ curl -s -X POST http://localhost:8080/auth/token \
+    -H 'Content-Type: application/json' \
+    -d '{"username":"airflow","password":"airflow"}'
+{"access_token":"<jeton tronqué>"}          # HTTP 201
+$ ... -d '{"username":"airflow","password":"faux"}'
+{"detail":"Invalid credentials"}           # HTTP 401
+```
+
+| Appel de `GET /api/v2/dags` | Réponse |
+|---|---|
+| sans jeton | HTTP 401 (refusé) |
+| avec `Authorization: Bearer <jeton>` | `total_entries = 116` : les DAG d'exemple |
+
+Le jeton décodé contient les champs `aud`, `exp`, `iat`, `iss`, `jti`,
+`nbf` et `sub`. Il est valable **24 heures** (`exp − iat`). Ensuite il
+faut se reconnecter.
+
+**Limite connue :** `airflow`/`airflow` est un identifiant public, écrit
+dans la documentation officielle, et l'interface est servie en HTTP sans
+TLS. Cela convient à un poste de développement local, jamais à un
+serveur exposé. Il faudrait au minimum changer le mot de passe via
+`_AIRFLOW_WWW_USER_PASSWORD` dans le `.env`, et passer en HTTPS.
+
+### 4. Dans le navigateur
+
+L'apprenant s'est connecté à http://localhost:8080 avec `airflow` /
+`airflow`. La page d'accueil (« Bienvenue ») affiche les 4 composants en
+bonne santé et 0 exécution : captures
+[s07_connexion.png](captures/s07_connexion.png) et
+[s07_accueil.png](captures/s07_accueil.png).
+
+Le navigateur n'a **pas** réutilisé le jeton obtenu plus haut avec
+`curl` : ce jeton n'existait que dans une variable du terminal. En
+validant le formulaire, le navigateur obtient **son propre** JWT. Cela a
+été vérifié en rejouant le formulaire avec `curl` et un fichier de
+cookies :
+
+```
+POST /auth/login/  (username, password, csrf_token)
+→ HTTP 302 Found, location: http://localhost:8080/
+→ set-cookie: _token=<JWT>; HttpOnly; Path=/
+→ set-cookie: session=<…>; Expires=Thu, 14 Jan 2027 …; HttpOnly; SameSite=Lax
+```
+
+| Jeton présenté à `GET /api/v2/dags` | Réponse |
+|---|---|
+| cookie `_token` seul, comme le navigateur | 200 |
+| le même JWT dans `Authorization: Bearer` | 200 |
+| ce JWT avec `sub` modifié (1 → 2), signature d'origine | **403** `Invalid JWT token` |
+| JWT **forgé** et signé avec le secret par défaut du compose | **200** |
+
+Le JWT du navigateur est signé en **HS512** (HMAC-SHA512). Son `sub`
+vaut `1`, l'identifiant du compte `airflow`. Il expire au bout de
+24 h (`jwt_expiration_time = 86400`). Il est rangé dans un cookie
+`HttpOnly`, que le JavaScript de la page ne peut pas lire. Le mécanisme
+est détaillé en annexe du rapport LaTeX.
+
+**Constat de sécurité.** Le compose officiel fixe
+`AIRFLOW__API_AUTH__JWT_SECRET: ${AIRFLOW__API_AUTH__JWT_SECRET:-airflow_jwt_secret}`.
+Sans variable dans le `.env`, la clé de signature est donc une valeur
+**publique**. Les empreintes SHA-256 de la clé, relevées dans
+l'apiserver, le scheduler et le worker, sont identiques à celle de
+`airflow_jwt_secret` (`f9e070716762…`). Avec cette valeur, un jeton
+administrateur a été fabriqué **sans mot de passe** et accepté (200).
+C'est acceptable sur un poste local non exposé, jamais ailleurs. Il
+faudrait définir dans le `.env` une valeur aléatoire, par exemple
+`AIRFLOW__API_AUTH__JWT_SECRET=$(python3 -c "import secrets; print(secrets.token_hex(32))")`.
+
+## Section 8 — Explorer les vues principales
+
+### Mise en situation
+
+Le DAG d'exemple retenu est `example_bash_operator`. Il compte 9 tâches,
+dont une volontairement sautée, ce qui donne plusieurs couleurs dans les
+vues. Il était **en pause**, comme les 116 DAG d'exemple. Il a été
+réactivé, puis déclenché deux fois à la main :
+
+```
+$ docker compose exec airflow-scheduler airflow dags unpause example_bash_operator
+$ docker compose exec airflow-scheduler airflow dags trigger example_bash_operator   # ×2
+$ docker compose exec airflow-scheduler airflow dags list-runs example_bash_operator
+run_id                                    | state   | logical_date
+scheduled__2026-12-15T00:00:00+00:00      | success | 2026-12-15T00:00:00+00:00
+manual__2026-12-15T13:10:05.198126+00:00  | success | (vide)
+manual__2026-12-15T13:10:11.877430+00:00  | success | (vide)
+```
+
+Trois DAG Runs pour deux déclenchements : la **réactivation** a créé à
+elle seule le run `scheduled__…` de la dernière échéance (planning
+`0 0 * * *`, `catchup=False` : un seul intervalle rattrapé, pas tous ceux
+depuis le `start_date` de 2021). Autre constat propre à Airflow 3 : ces
+deux runs manuels, lancés en **ligne de commande**, n'ont **pas de date
+logique** (`logical_date` vide). Seul le run planifié en a une. Un run
+déclenché depuis l'**interface**, lui, en reçoit une : voir section 10.
+
+### Les vues, et ce qu'elles montrent sur ce DAG
+
+| Élément | Où le trouver | Observé (vérifié par l'API REST) |
+|---|---|---|
+| Liste des DAGs | Menu **Dags** de la barre latérale | Interrupteur actif/pause sur chaque ligne ; `example_bash_operator` est passé de `is_paused=True` à actif |
+| Grid View | Page du DAG, vue grille | 3 colonnes (une par DAG Run) × 9 lignes (une par tâche) : 21 cases vertes `success`, 6 roses `skipped` |
+| Graph View | Page du DAG, vue graphe | `runme_0/1/2 → run_after_loop → run_this_last` ; `also_run_this`, `this_will_skip` et `describe_dag_folder → show_dag_folder_stats` convergent aussi vers `run_this_last` |
+| Task Instance | Clic sur une case de la grille, onglet des logs | Log de `runme_0` : `Running command: ['/usr/bin/bash', '-c', 'echo "example_bash_operator__runme_0__manual__…"']` |
+| Code | Onglet **Code** de la page du DAG | 116 lignes, servies par `GET /api/v2/dagSources/example_bash_operator` : `with DAG(...)`, `schedule="0 0 * * *"`, `catchup=False`, opérateurs `>>` |
+| Trigger | Bouton de déclenchement en haut à droite de la page du DAG | Équivalent en ligne de commande : `airflow dags trigger` |
+
+Captures prises par l'apprenant, qui confirment ces observations dans l'interface (libellés français) :
+[runs](captures/s08_runs.png), [grille et aperçu](captures/s08_grille_apercu.png),
+[graphe](captures/s08_graphe.png), [détails](captures/s08_details.png). Le code du DAG est expliqué
+dans [docs/script/example_bash_operator.md](script/example_bash_operator.md).
+
+La couleur rose (`skipped`) s'explique par le code et les logs :
+
+- `this_will_skip` lance `echo "hello world"; exit 99;`. Le `BashOperator`
+  interprète le code de sortie 99 comme « sauter la tâche » : le log
+  indique `Skipping task.` puis `Task instance was skipped`. La tâche a
+  bien été exécutée (`try_number=1`).
+- `run_this_last` n'a **jamais été exécutée** (`try_number=0`, aucun
+  fichier de log). Sa règle `trigger_rule=all_success` exige que toutes
+  les tâches en amont réussissent. Or l'une d'elles est sautée, donc
+  elle est sautée à son tour.
+
+Côté disque, les logs suivent l'arborescence
+`logs/dag_id=…/run_id=…/task_id=…/attempt=1.log`. On compte **24**
+fichiers, soit 27 task instances moins les 3 `run_this_last` jamais
+lancées.
+
+### Q4 — DAG, DAG Run, Task, Task Instance
+
+| Notion | Définition | Ici | Nombre |
+|---|---|---|---|
+| **DAG** | La *définition* du workflow : un fichier Python qui déclare des tâches et leurs dépendances, plus un planning | `example_bash_operator` | 1 |
+| **DAG Run** | *Une exécution* du DAG, identifiée par un `run_id`, avec son propre état. Elle est créée par le planning (`scheduled__…`) ou à la main (`manual__…`) | les 3 runs ci-dessus | 3 |
+| **Task** | Une *étape* déclarée dans le DAG, sans notion d'exécution | `runme_0`, `this_will_skip`… | 9 |
+| **Task Instance** | Une tâche *dans un DAG Run donné* : c'est elle qui a un état, une durée, des tentatives et des logs | `runme_0` du run `manual__…13:10:11` : `success`, 1,24 s | 27 = 3 × 9 |
+
+La relation est celle d'un modèle à ses occurrences. Le DAG et la Task
+sont du **code**. Le DAG Run et la Task Instance sont des **lignes de la
+base de métadonnées**, créées à chaque exécution. Une Task Instance peut
+compter plusieurs tentatives (`try_number`), donc plusieurs fichiers de
+log : ce sera visible avec les retries de la section 24.
+
+### Q5 — Quelle vue pour quoi ?
+
+- **Dépendances : la Graph View.** Elle dessine les tâches et les
+  flèches. On y lit d'un coup d'œil que `run_this_last` attend six
+  branches et que `runme_0/1/2` s'exécutent en parallèle. Dans la grille,
+  ces dépendances sont implicites.
+- **Historique : la Grid View.** Chaque colonne est un DAG Run et chaque
+  ligne une tâche. On compare les exécutions côte à côte, on repère une
+  tâche qui échoue régulièrement ou dont l'état change, et on ouvre ses
+  logs d'un clic. La Graph View ne montre qu'un run à la fois.
+
+## Section 9 — Vérifier le dossier observé par Airflow
+
+```
+$ docker compose exec airflow-scheduler airflow config get-value core dags_folder
+/opt/airflow/dags
+```
+
+Le résultat attendu est bien obtenu. Le compose monte le même dossier du
+poste dans les **6** services Airflow (`docker compose config`) :
+
+```
+airflow-apiserver, airflow-dag-processor, airflow-init, airflow-scheduler,
+airflow-triggerer, airflow-worker :
+  /home/alaugier/projets/data_eng/tp_airflow_sncf/dags -> /opt/airflow/dags
+```
+
+### Constat : le montage était cassé, sans aucun message d'erreur
+
+Pourtant, le conteneur ne voyait **pas** le contenu de `dags/` :
+
+```
+$ ls -la dags/                                               # poste
+.gitkeep
+$ docker compose exec airflow-scheduler ls -la /opt/airflow/dags   # conteneur
+total 0
+$ stat -c %i dags                                            # poste
+633404
+$ docker compose exec airflow-scheduler stat -c %i /opt/airflow/dags
+633403
+```
+
+Un numéro d'**inode** identifie un dossier sur le disque. Ici, les deux
+numéros diffèrent : le conteneur voyait un autre dossier que le poste.
+Même constat pour `data/` et `plugins/`. `logs/` et `config/`, eux,
+étaient corrects.
+
+**Cause**, retrouvée dans `git reflog` : à 13:49:06, le passage sur
+l'ancienne branche `dev` pour la release a supprimé `dags/`, `data/` et
+`plugins/`. Ces dossiers ne contenaient qu'un `.gitkeep`, que cette
+branche ne connaissait pas encore. Le `git pull` qui a suivi les a
+recréés une seconde plus tard, avec de **nouveaux inodes**. Or un volume
+lié est accroché au dossier au **démarrage** du conteneur, pas à son
+chemin : les conteneurs sont restés attachés aux anciens dossiers,
+supprimés et vides.
+
+Le DAG d'exemple en gardait la trace : la tâche `describe_dag_folder` du
+run de 13:10:11 UTC avait compté `file_count = 0` dans
+`/opt/airflow/dags`. Ce chiffre était normal à ce moment-là, puisque
+`dags/` ne contenait aucun fichier Python. Mais un DAG écrit après 13:49
+**n'aurait jamais été vu** par Airflow, et sans aucune erreur d'import
+pour le signaler.
+
+**Correction et vérification** :
+
+```
+$ echo test > dags/_sonde.txt
+$ docker compose exec airflow-scheduler ls /opt/airflow/dags     # rien
+$ docker compose restart                                         # 7 services healthy en 33 s
+$ docker compose exec airflow-scheduler ls /opt/airflow/dags
+_sonde.txt
+dags     poste=633404 conteneur=633404
+data     poste=633412 conteneur=633412
+plugins  poste=633723 conteneur=633723
+```
+
+**Leçon :** ne pas changer de branche Git pendant que la pile tourne,
+quand ce changement supprime ou recrée un dossier monté. Si c'est arrivé,
+`docker compose restart` suffit à rattacher les montages. Le test
+`stat -c %i` sur le poste et dans le conteneur permet de le vérifier.
+
+Avec ce montage, un fichier enregistré dans `dags/` sur le poste est vu
+immédiatement par tous les services Airflow. Le DAG processor
+**re-liste** le dossier toutes les 300 s (`refresh_interval`) pour
+découvrir les **nouveaux** fichiers. Il ré-analyse les fichiers déjà
+connus au plus toutes les 30 s (`min_file_process_interval`). Un nouveau
+DAG peut donc mettre jusqu'à 5 minutes à apparaître : ce délai sera
+mesuré en section 10.
+
+## Section 10 — Créer un premier DAG minimal
+
+Fichier : [dags/00_prise_en_main.py](../dags/00_prise_en_main.py),
+expliqué dans [docs/script/00_prise_en_main.md](script/00_prise_en_main.md).
+Les zones TODO sont complétées ainsi :
+
+| TODO | Choix |
+|---|---|
+| afficher un message dans les logs | `logger.info("Bonjour depuis Airflow : …")`. Un logger plutôt que `print` : le message porte un niveau (`info`) dans le log structuré |
+| afficher le nom du jeu de données | `logger.info("Jeu de données du TP : %s …", DATASET_ID)`, avec la constante `DATASET_ID = "service-d-attente-en-gare-api"` |
+| créer les deux tâches et leur ordre | `dire_bonjour() >> afficher_contexte()` |
+
+Avant le push, les vérifications de la CI ont été lancées dans le
+`.venv` local : `ruff check` et `ruff format --check` OK, `mypy dags/`
+sans erreur, `pytest` : 1 test réussi (le DAG s'importe).
+
+### Apparition dans l'interface
+
+| Étape | Heure (UTC) |
+|---|---|
+| Fichier enregistré dans `dags/` | 14:22:35 |
+| Premier passage du DAG processor (`Filling up the DagBag from /opt/airflow/dags/00_prise_en_main.py`) | 14:23:38 |
+| DAG visible dans `airflow dags list` | 14:23:49 |
+
+Le DAG est apparu au bout de **74 s**, sans erreur d'import
+(`list-import-errors` : *No data found*). Ce délai dépend du moment où
+le DAG processor re-liste le dossier, au plus toutes les 300 s. Le DAG
+est arrivé **en pause** (`DAGS_ARE_PAUSED_AT_CREATION`), dans le bundle
+`dags-folder`, avec l'étiquette `formation`.
+
+### Exécution
+
+```
+$ airflow dags unpause 00_prise_en_main      # 15 s plus tard : 0 run créé
+$ airflow dags trigger 00_prise_en_main
+$ airflow dags list-runs 00_prise_en_main
+manual__2026-12-15T14:24:25.348030+00:00 | success
+```
+
+| Tâche | État | Début | Fin | Exécutée sur |
+|---|---|---|---|---|
+| `dire_bonjour` | success | 14:24:27.892 | 14:24:34.154 | `5dfb3ee1bafd` |
+| `afficher_contexte` | success | 14:24:34.252 | 14:24:34.322 | `5dfb3ee1bafd` |
+
+`afficher_contexte` démarre 0,1 s après la fin de `dire_bonjour`,
+conformément à la dépendance (`dire_bonjour -> ['afficher_contexte']`
+d'après l'API). `5dfb3ee1bafd` est le nom d'hôte du conteneur
+`airflow-worker`. Extraits des logs :
+
+```
+dire_bonjour      | Bonjour depuis Airflow : premier DAG TaskFlow du TP SNCF.
+dire_bonjour      | Done. Returned value was: None
+afficher_contexte | Jeu de données du TP : service-d-attente-en-gare-api (SNCF Open Data)
+afficher_contexte | Done. Returned value was: None
+```
+
+Le logger s'appelle `unusual_prefix_e42c2d…_00_prise_en_main`. Airflow
+importe chaque fichier de DAG sous un nom de module unique, préfixé
+d'une empreinte : `__name__` vaut donc ce nom, et non
+`00_prise_en_main`.
+
+### Déclenchement depuis l'interface
+
+L'apprenant a déclenché le DAG avec le bouton **Déclencher**, puis ouvert
+la Graph View et les logs : run `manual__2026-12-15T14:54:02.641793+00:00`,
+en succès en 3,7 s. Captures :
+[Graph View du DAG terminé](captures/s10_graphe_termine.png),
+[task instances](captures/s10_task_instances.png),
+[diagramme de Gantt](captures/s10_gantt.png),
+[détails du run](captures/s10_details_run.png).
+
+Les deux runs ne sont pas enregistrés de la même façon (API REST) :
+
+| Run | Déclenché par | Utilisateur | Date logique |
+|---|---|---|---|
+| `manual__…T14:24:25.348030` | `cli` | `default` | aucune |
+| `manual__…T14:54:02.641793` | `ui` | `airflow` | `2026-12-15T14:54:00Z` |
+
+L'interface fixe la date logique à l'heure du déclenchement, arrondie à
+la minute. L'onglet Détails l'affiche aussi comme début et fin de
+l'intervalle de données (15:54:00, heure de Paris). La ligne de
+commande, elle, laisse la date logique vide. L'utilisateur `default`
+correspond à la CLI, qui ne passe pas par une connexion. Le Gantt montre
+aussi la part d'attente (barre grise : mise en file) avant l'exécution
+(barre verte).
+
+### Q6 — Pourquoi `schedule=None` est-il pratique pendant les premiers tests ?
+
+Avec `schedule=None`, le DAG ne s'exécute **que si on le déclenche**.
+C'est observé ici : la réactivation du DAG n'a créé **aucun** run (0
+après 15 s). À l'inverse, réactiver `example_bash_operator`, planifié
+avec `0 0 * * *`, avait aussitôt créé un run `scheduled__…` en
+section 8. Pendant la mise au point, cela apporte trois avantages :
+
+- **On choisit le moment** de chaque exécution. On peut modifier le
+  code, attendre que le DAG processor l'ait relu, puis déclencher.
+  Aucun run ne part avec une version à moitié écrite.
+- **Pas de rattrapage** à craindre. Un DAG planifié avec un `start_date`
+  ancien et `catchup=True` créerait un run par intervalle écoulé. Avec le
+  `start_date` du 1er janvier 2026, cela ferait près de 350 runs
+  quotidiens.
+- **Un historique lisible** : chaque run de la grille correspond à un
+  essai volontaire, de type `manual`.
+
+Une fois le DAG au point, on lui donne une planification. Ce sera
+`@daily` pour le DAG SNCF, en section 23.
+
+### Q7 — Quand les fonctions décorées avec `@task` sont-elles réellement exécutées ?
+
+Uniquement **à l'exécution de la task instance, par un worker**. Jamais
+quand le fichier est lu.
+
+Le fichier de DAG est exécuté comme un module Python à chaque analyse
+par le DAG processor : 3 fois entre 14:23:38 et 14:24:39 d'après
+`logs/dag_processor/…/00_prise_en_main.py.log`. À chaque fois,
+`prise_en_main()` est appelée, et donc aussi `dire_bonjour()` et
+`afficher_contexte()`. Mais le décorateur `@task` a remplacé ces
+fonctions : les appeler ne lance pas leur corps, cela **déclare** une
+tâche et renvoie une référence vers son futur résultat (un `XComArg`).
+C'est sur ces références que `>>` construit la dépendance.
+
+Preuves observées :
+
+- le message « Bonjour » apparaît dans le log de la task instance, et
+  dans **aucun** fichier de log du DAG processor (`grep -rl Bonjour
+  logs/dag_processor` : 0 fichier) ;
+- il n'apparaît qu'**une** fois, à 14:24:34, alors que le fichier a été
+  analysé 3 fois ;
+- la tâche a tourné sur `5dfb3ee1bafd`, le conteneur `airflow-worker`,
+  pas sur le DAG processor.
+
+Conséquence pratique pour la suite : tout code placé **hors** des
+fonctions `@task` est exécuté à chaque analyse, soit environ toutes les
+30 s. On n'y met donc jamais d'appel à l'API SNCF ni de lecture de
+fichier volumineux. Ce travail va dans les tâches.
