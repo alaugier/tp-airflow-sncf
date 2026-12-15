@@ -92,3 +92,89 @@ identité, ce qui évite les erreurs de permission sur `logs/` déjà
 rencontrées sur un autre projet. `dags/`, `plugins/`, `config/` et
 `data/` contiennent un `.gitkeep` pour exister dans un clone du dépôt ;
 `logs/` n'est pas versionné.
+
+## Section 3 — Télécharger le fichier Docker Compose officiel
+
+Pas de question dans cette section.
+
+### Écart avec l'énoncé : compose 3.3.2 plutôt que `stable`
+
+La commande de l'énoncé télécharge le compose de la version **stable**
+d'Airflow. Au 15/12/2026, ce n'est plus la 3.3.2 :
+
+```
+$ curl -LfO 'https://airflow.apache.org/docs/apache-airflow/stable/docker-compose.yaml'
+$ grep -n "apache/airflow:" docker-compose.yaml
+52:  image: ${AIRFLOW_IMAGE_NAME:-apache/airflow:3.4.1}
+```
+
+Comparaison avec le compose publié pour la 3.3.2
+(`.../apache-airflow/3.3.2/docker-compose.yaml`) :
+
+```
+$ diff stable.yaml 3.3.2.yaml
+52c52  image: ${AIRFLOW_IMAGE_NAME:-apache/airflow:3.4.1}  →  apache/airflow:3.3.2
+60,61c60,61
+<     AIRFLOW__DATABASE__SQL_ALCHEMY_CONN: postgresql+psycopg://...    (pilote psycopg 3)
+>     AIRFLOW__DATABASE__SQL_ALCHEMY_CONN: postgresql+psycopg2://...   (pilote psycopg2)
+```
+
+L'image 3.3.2 contient les deux pilotes (`psycopg 3.3.5` et
+`psycopg2-binary 2.9.13`), donc le compose `stable` aurait probablement
+fonctionné avec `AIRFLOW_IMAGE_NAME=apache/airflow:3.3.2`. Le fichier
+retenu est pourtant **celui de la 3.3.2**, téléchargé tel quel avec la
+même commande (`curl -LfO`, URL versionnée) :
+
+- c'est le compose que l'équipe Airflow a écrit et testé avec l'image
+  imposée ;
+- l'URL `stable` change à chaque version : deux personnes qui suivent le
+  TP à un mois d'écart n'obtiendraient pas le même fichier ;
+- sa valeur par défaut `apache/airflow:3.3.2` reste correcte même si
+  `AIRFLOW_IMAGE_NAME` venait à manquer dans le `.env`.
+
+```
+$ sha256sum docker-compose.yaml
+99da85d87016d1cba0205d3408eac23b9e0098d1f350c3f49356d3f2f147c18a   (337 lignes)
+```
+
+### Ce que contient le fichier (observé)
+
+```
+$ docker compose config --services       # services démarrés par défaut
+postgres redis airflow-init airflow-dag-processor airflow-scheduler
+airflow-triggerer airflow-apiserver airflow-worker
+# + airflow-cli (profil debug) et flower (profil flower), non démarrés par défaut
+```
+
+| Réglage observé | Conséquence pour le TP |
+|---|---|
+| `AIRFLOW__CORE__EXECUTOR: CeleryExecutor` | Les tâches passent par Redis vers un worker séparé : il y a 8 conteneurs, ce qui pèse sur la mémoire |
+| `AUTH_MANAGER: ...FabAuthManager` + `_AIRFLOW_WWW_USER_USERNAME/PASSWORD` par défaut `airflow` | Les identifiants `airflow/airflow` de la section 7 viennent d'ici. Avec FAB, ces variables ont bien un effet, ce qui n'était pas le cas avec le Simple auth manager de DATA CORE. À vérifier par une vraie connexion |
+| `DAGS_ARE_PAUSED_AT_CREATION: 'true'` | Un nouveau DAG apparaît **en pause**, et il faudra l'activer |
+| `LOAD_EXAMPLES: 'true'` | Les DAG d'exemple sont chargés, ce dont la section 8 a besoin |
+| Ports publiés : `8080:8080` (apiserver) et `5555:5555` (flower, profil non actif) | **Seul conflit : le port 8080** de `datacore-airflow`. PostgreSQL n'est pas publié (pas de conflit sur 5432), Redis est seulement `expose` |
+| Volumes `./dags ./logs ./config ./plugins` | Ce sont les dossiers créés en section 2. `data` est absent et sera ajouté en section 5 |
+| `user: "${AIRFLOW_UID:-50000}:0"` | Sans `.env`, les conteneurs tournent avec l'UID 50000 (avertissement `AIRFLOW_UID is not set` observé). Réglé en section 4 |
+| `AIRFLOW__CORE__FERNET_KEY: ${FERNET_KEY}` | Variable vide (avertissement observé) : les mots de passe des connexions Airflow ne seraient pas chiffrés dans la base. C'est sans effet ici, car le TP n'utilise aucune connexion avec secret. À noter pour la production (Q35) |
+
+### Contrôle des ressources par `airflow-init` : une limite observée
+
+`airflow-init` vérifie la mémoire avant d'initialiser :
+
+```bash
+mem_available=$(($(getconf _PHYS_PAGES) * $(getconf PAGE_SIZE) / one_meg))
+if (( mem_available < 4000 )) ; then  echo "WARNING!!!: Not enough memory ..."
+```
+
+Sur le poste :
+
+```
+_PHYS_PAGES × PAGE_SIZE = 7767 Mo      ← ce que mesure le contrôle (mémoire physique totale)
+MemAvailable:  2426152 kB  (≈ 2,3 Gio) ← ce qui est réellement libre, DATA CORE active
+```
+
+Malgré son nom, `mem_available` mesure la mémoire **totale** et non la
+mémoire **disponible**. Le contrôle passera donc (7767 > 4000) alors
+qu'il ne reste qu'environ 2,3 Gio de libre. Ne pas voir d'avertissement
+ne garantit pas que la mémoire suffit : il faudra la mesurer pour de vrai
+au démarrage (section 6).

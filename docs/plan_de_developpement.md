@@ -112,6 +112,7 @@ rapport court `docs/latex/rapport.tex` compilé en PDF.
 | 15/12/2026 | 1 | Prompt de démarrage retiré du dépôt public | Notes de travail personnelles (chemins locaux, dépôts privés) |
 | 15/12/2026 | 1 | Pas de `Dockerfile` | L'énoncé se contente de l'image officielle et de `_PIP_ADDITIONAL_REQUIREMENTS` ; une image personnalisée serait préférable pour un projet durable (Q35) |
 | 15/12/2026 | 1 | `_PIP_ADDITIONAL_REQUIREMENTS` conservée comme le demande l'énoncé, avec son effet mesuré en section 4 | pandas, pyarrow et requests sont déjà dans l'image : la variable est redondante, et c'est l'occasion de la constater |
+| 15/12/2026 | 3 | Compose téléchargé depuis l'URL versionnée `.../3.3.2/docker-compose.yaml` et non `stable` | `stable` sert la 3.4.1 (image par défaut 3.4.1, pilote psycopg 3) ; fichier officiel aligné sur l'image imposée et reproductible |
 
 ## Découpage
 

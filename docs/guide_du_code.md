@@ -22,6 +22,7 @@ chaque section du TP qui produit du code.
 | [.github/workflows/ci.yml](../.github/workflows/ci.yml) | CI : ruff, mypy, import des DAG | amorçage |
 | [pyproject.toml](../pyproject.toml) | Configuration de ruff, mypy et pytest | amorçage |
 | [tests/test_dag_import.py](../tests/test_dag_import.py) | Test de non-régression : import des DAG | amorçage |
+| [docker-compose.yaml](../docker-compose.yaml) | Compose **officiel** d'Airflow 3.3.2 : 8 conteneurs (non réécrit) | section 3 |
 | [dags/](../dags/) | Fichiers de DAG lus par Airflow (`/opt/airflow/dags` dans les conteneurs) | section 2 |
 | [plugins/](../plugins/) | Extensions Airflow (inutilisé dans le TP, attendu par le compose officiel) | section 2 |
 | [config/](../config/) | Configuration Airflow montée dans les conteneurs (`airflow.cfg` non versionné) | section 2 |
@@ -37,7 +38,7 @@ pas un dossier vide. Sans lui, un clone du dépôt n'aurait pas `dags/` ni
 
 | Compétence (énoncé) | Où la trouver |
 |---|---|
-| Installer et démarrer Airflow avec Docker Compose | *à venir (partie 1, sections 3 à 6)* |
+| Installer et démarrer Airflow avec Docker Compose | [docker-compose.yaml](../docker-compose.yaml) ([explication](script/docker_compose.md)) ; `.env` *à venir (section 4)* |
 | Naviguer dans l'interface, interpréter les états | *à venir (partie 2)* |
 | Définir un DAG avec la TaskFlow API | *à venir (parties 2 et 4)* |
 | Dépendances et petites informations via XCom | *à venir (partie 4)* |
@@ -62,6 +63,26 @@ Workflow GitHub Actions exécuté à chaque PR et à chaque push sur `dev` ou
 3. **Mypy** sur `dags/` : vérifie les annotations de type. L'étape est
    ignorée tant que le dossier ne contient aucun DAG.
 4. **Pytest** sur `tests/`, avec `AIRFLOW_HOME` dans un dossier temporaire.
+
+### [docker-compose.yaml](../docker-compose.yaml)
+
+Explication détaillée : [docs/script/docker_compose.md](script/docker_compose.md)
+
+Fichier officiel téléchargé depuis
+`https://airflow.apache.org/docs/apache-airflow/3.3.2/docker-compose.yaml`,
+la version alignée sur l'image imposée, plutôt que `stable` qui pointe
+désormais vers la 3.4.1 (voir les réponses, section 3). Il déclare :
+
+- `postgres` (base de métadonnées) et `redis` (file de messages Celery) ;
+- six services Airflow construits sur un modèle commun
+  (`x-airflow-common`) : `airflow-apiserver` (interface et API, port
+  8080), `airflow-scheduler`, `airflow-dag-processor`, `airflow-worker`,
+  `airflow-triggerer` et `airflow-init`, qui s'exécute une fois avant
+  les autres ;
+- `flower` et `airflow-cli`, en profils optionnels non démarrés.
+
+Il est piloté sans modification par le fichier `.env` (section 4). Seul
+ajout prévu : le volume `data` (section 5).
 
 ### [pyproject.toml](../pyproject.toml)
 
@@ -90,6 +111,7 @@ assignations, décorateurs…) sans répéter les docstrings.
 | Page | Fichier expliqué | Notions abordées |
 |---|---|---|
 | [ci.md](script/ci.md) | `.github/workflows/ci.yml` | YAML, expressions `${{ }}`, bloc `run: \|`, `if/then/else` shell, variables `AIRFLOW__SECTION__CLÉ` |
+| [docker_compose.md](script/docker_compose.md) | `docker-compose.yaml` | ancres `&`/`*` et fusion `<<:`, `${VAR:-défaut}`, volumes, `depends_on` avec conditions, healthcheck, `$$` dans un script bash, profils |
 | [test_dag_import.md](script/test_dag_import.md) | `tests/test_dag_import.py` | imports, constante calculée avec `Path`, fonction annotée, `if` avec sortie anticipée, décorateur, `assert` |
 
 ## Documentation

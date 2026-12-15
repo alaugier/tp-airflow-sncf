@@ -27,7 +27,7 @@ flowchart LR
 | Partie | Sections | État |
 |---|---|---|
 | Amorçage du dépôt (CI, plan, documentation) | — | ✅ terminé ([#1](https://github.com/alaugier/tp-airflow-sncf/issues/1)) |
-| 1. Installation et démarrage d'Airflow | 1 à 6 | 🔄 en cours : sections 1 et 2 faites ([#2](https://github.com/alaugier/tp-airflow-sncf/issues/2)) |
+| 1. Installation et démarrage d'Airflow | 1 à 6 | 🔄 en cours : sections 1 à 3 faites ([#2](https://github.com/alaugier/tp-airflow-sncf/issues/2)) |
 | 2. Prise en main de l'interface | 7 à 10 | ⏳ à faire ([#3](https://github.com/alaugier/tp-airflow-sncf/issues/3)) |
 | 3. Découverte de la source SNCF | 11 et 12 | ⏳ à faire ([#4](https://github.com/alaugier/tp-airflow-sncf/issues/4)) |
 | 4. Construction du DAG SNCF | 13 à 22 | ⏳ à faire ([#5](https://github.com/alaugier/tp-airflow-sncf/issues/5)) |
@@ -51,6 +51,7 @@ Suivi détaillé : [tableau Kanban](https://github.com/users/alaugier/projects/6
 ```
 tp_airflow_sncf/
 ├── .github/workflows/ci.yml   CI : ruff, mypy, import des DAG
+├── docker-compose.yaml        compose officiel Airflow 3.3.2 (8 conteneurs, non réécrit)
 ├── dags/                      DAG Airflow (monté dans /opt/airflow/dags)
 ├── data/                      données du pipeline (monté dans /opt/airflow/data)
 ├── config/  plugins/          dossiers attendus par le compose officiel
