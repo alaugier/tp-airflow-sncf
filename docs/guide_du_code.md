@@ -33,8 +33,8 @@ Workflow GitHub Actions exécuté à chaque PR et à chaque push sur `dev` ou
 `main`. Un seul job, `qualite` :
 
 1. **Installation** : `apache-airflow==3.3.2` avec le fichier de contraintes
-   officiel d'Airflow pour Python 3.12. Ce fichier fixe la version de chaque
-   dépendance transitive (pandas, pyarrow, requests…) : on obtient le même
+   officiel d'Airflow pour Python 3.13, la version de l'image. Ce fichier
+   fixe la version de chaque dépendance transitive (pandas, pyarrow, requests…) : on obtient le même
    environnement que dans l'image Docker, au lieu de versions résolues au
    hasard par pip.
 2. **Ruff** : `ruff check` (erreurs, imports, docstrings au format Google)

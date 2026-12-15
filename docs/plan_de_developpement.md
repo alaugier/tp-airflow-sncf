@@ -58,8 +58,8 @@ rapport court `docs/latex/rapport.tex` compilé en PDF.
   téléchargé, non réécrit (seul ajout : le volume `data`, section 5).
 - `AIRFLOW_UID=$(id -u)` : évite les erreurs de permission sur `logs/`
   (obstacle healthai-coach, `memoire-projets`).
-- Python 3.12 (celui de l'image et de la CI), Airflow 3.3.2 installé en CI
-  avec les contraintes officielles.
+- Python 3.13 (celui de l'image, vérifié : `python --version` → 3.13.15),
+  Airflow 3.3.2 installé en CI avec les contraintes officielles pour 3.13.
 - Leçons Airflow tirées de `memoire-projets/transverse/airflow.md` :
   idempotence testée par double déclenchement, pas de volume sur un dossier
   contenant du code de l'image, DAG en pause à la création, identifiants à
