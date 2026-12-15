@@ -536,5 +536,126 @@ TLS. Cela convient à un poste de développement local, jamais à un
 serveur exposé. Il faudrait au minimum changer le mot de passe via
 `_AIRFLOW_WWW_USER_PASSWORD` dans le `.env`, et passer en HTTPS.
 
-Dans le navigateur, la connexion à http://localhost:8080 avec
-`airflow`/`airflow` ouvre la page d'accueil d'Airflow 3.
+### 4. Dans le navigateur
+
+L'apprenant s'est connecté à http://localhost:8080 avec `airflow` /
+`airflow`. La page d'accueil (« Bienvenue ») affiche les 4 composants en
+bonne santé et 0 exécution : captures
+[s07_connexion.png](captures/s07_connexion.png) et
+[s07_accueil.png](captures/s07_accueil.png).
+
+Le navigateur n'a **pas** réutilisé le jeton obtenu plus haut avec
+`curl` : ce jeton n'existait que dans une variable du terminal. En
+validant le formulaire, le navigateur obtient **son propre** JWT. Cela a
+été vérifié en rejouant le formulaire avec `curl` et un fichier de
+cookies :
+
+```
+POST /auth/login/  (username, password, csrf_token)
+→ HTTP 302 Found, location: http://localhost:8080/
+→ set-cookie: _token=<JWT>; HttpOnly; Path=/
+→ set-cookie: session=<…>; Expires=Thu, 14 Jan 2027 …; HttpOnly; SameSite=Lax
+```
+
+| Jeton présenté à `GET /api/v2/dags` | Réponse |
+|---|---|
+| cookie `_token` seul, comme le navigateur | 200 |
+| le même JWT dans `Authorization: Bearer` | 200 |
+| ce JWT avec `sub` modifié (1 → 2), signature d'origine | **403** `Invalid JWT token` |
+| JWT **forgé** et signé avec le secret par défaut du compose | **200** |
+
+Le JWT du navigateur est signé en **HS512** (HMAC-SHA512). Son `sub`
+vaut `1`, l'identifiant du compte `airflow`. Il expire au bout de
+24 h (`jwt_expiration_time = 86400`). Il est rangé dans un cookie
+`HttpOnly`, que le JavaScript de la page ne peut pas lire. Le mécanisme
+est détaillé en annexe du rapport LaTeX.
+
+**Constat de sécurité.** Le compose officiel fixe
+`AIRFLOW__API_AUTH__JWT_SECRET: ${AIRFLOW__API_AUTH__JWT_SECRET:-airflow_jwt_secret}`.
+Sans variable dans le `.env`, la clé de signature est donc une valeur
+**publique**. Les empreintes SHA-256 de la clé, relevées dans
+l'apiserver, le scheduler et le worker, sont identiques à celle de
+`airflow_jwt_secret` (`f9e070716762…`). Avec cette valeur, un jeton
+administrateur a été fabriqué **sans mot de passe** et accepté (200).
+C'est acceptable sur un poste local non exposé, jamais ailleurs. Il
+faudrait définir dans le `.env` une valeur aléatoire, par exemple
+`AIRFLOW__API_AUTH__JWT_SECRET=$(python3 -c "import secrets; print(secrets.token_hex(32))")`.
+
+## Section 8 — Explorer les vues principales
+
+### Mise en situation
+
+Le DAG d'exemple retenu est `example_bash_operator`. Il compte 9 tâches,
+dont une volontairement sautée, ce qui donne plusieurs couleurs dans les
+vues. Il était **en pause**, comme les 116 DAG d'exemple. Il a été
+réactivé, puis déclenché deux fois à la main :
+
+```
+$ docker compose exec airflow-scheduler airflow dags unpause example_bash_operator
+$ docker compose exec airflow-scheduler airflow dags trigger example_bash_operator   # ×2
+$ docker compose exec airflow-scheduler airflow dags list-runs example_bash_operator
+run_id                                    | state   | logical_date
+scheduled__2026-12-15T00:00:00+00:00      | success | 2026-12-15T00:00:00+00:00
+manual__2026-12-15T13:10:05.198126+00:00  | success | (vide)
+manual__2026-12-15T13:10:11.877430+00:00  | success | (vide)
+```
+
+Trois DAG Runs pour deux déclenchements : la **réactivation** a créé à
+elle seule le run `scheduled__…` de la dernière échéance (planning
+`0 0 * * *`, `catchup=False` : un seul intervalle rattrapé, pas tous ceux
+depuis le `start_date` de 2021). Autre constat propre à Airflow 3 : les
+runs manuels n'ont **pas de date logique** (`logical_date` vide). Seul
+le run planifié en a une.
+
+### Les vues, et ce qu'elles montrent sur ce DAG
+
+| Élément | Où le trouver | Observé (vérifié par l'API REST) |
+|---|---|---|
+| Liste des DAGs | Menu **Dags** de la barre latérale | Interrupteur actif/pause sur chaque ligne ; `example_bash_operator` est passé de `is_paused=True` à actif |
+| Grid View | Page du DAG, vue grille | 3 colonnes (une par DAG Run) × 9 lignes (une par tâche) : 21 cases vertes `success`, 6 roses `skipped` |
+| Graph View | Page du DAG, vue graphe | `runme_0/1/2 → run_after_loop → run_this_last` ; `also_run_this`, `this_will_skip` et `describe_dag_folder → show_dag_folder_stats` convergent aussi vers `run_this_last` |
+| Task Instance | Clic sur une case de la grille, onglet des logs | Log de `runme_0` : `Running command: ['/usr/bin/bash', '-c', 'echo "example_bash_operator__runme_0__manual__…"']` |
+| Code | Onglet **Code** de la page du DAG | 116 lignes, servies par `GET /api/v2/dagSources/example_bash_operator` : `with DAG(...)`, `schedule="0 0 * * *"`, `catchup=False`, opérateurs `>>` |
+| Trigger | Bouton de déclenchement en haut à droite de la page du DAG | Équivalent en ligne de commande : `airflow dags trigger` |
+
+La couleur rose (`skipped`) s'explique par le code et les logs :
+
+- `this_will_skip` lance `echo "hello world"; exit 99;`. Le `BashOperator`
+  interprète le code de sortie 99 comme « sauter la tâche » : le log
+  indique `Skipping task.` puis `Task instance was skipped`. La tâche a
+  bien été exécutée (`try_number=1`).
+- `run_this_last` n'a **jamais été exécutée** (`try_number=0`, aucun
+  fichier de log). Sa règle `trigger_rule=all_success` exige que toutes
+  les tâches en amont réussissent. Or l'une d'elles est sautée, donc
+  elle est sautée à son tour.
+
+Côté disque, les logs suivent l'arborescence
+`logs/dag_id=…/run_id=…/task_id=…/attempt=1.log`. On compte **24**
+fichiers, soit 27 task instances moins les 3 `run_this_last` jamais
+lancées.
+
+### Q4 — DAG, DAG Run, Task, Task Instance
+
+| Notion | Définition | Ici | Nombre |
+|---|---|---|---|
+| **DAG** | La *définition* du workflow : un fichier Python qui déclare des tâches et leurs dépendances, plus un planning | `example_bash_operator` | 1 |
+| **DAG Run** | *Une exécution* du DAG, identifiée par un `run_id`, avec son propre état. Elle est créée par le planning (`scheduled__…`) ou à la main (`manual__…`) | les 3 runs ci-dessus | 3 |
+| **Task** | Une *étape* déclarée dans le DAG, sans notion d'exécution | `runme_0`, `this_will_skip`… | 9 |
+| **Task Instance** | Une tâche *dans un DAG Run donné* : c'est elle qui a un état, une durée, des tentatives et des logs | `runme_0` du run `manual__…13:10:11` : `success`, 1,24 s | 27 = 3 × 9 |
+
+La relation est celle d'un modèle à ses occurrences. Le DAG et la Task
+sont du **code**. Le DAG Run et la Task Instance sont des **lignes de la
+base de métadonnées**, créées à chaque exécution. Une Task Instance peut
+compter plusieurs tentatives (`try_number`), donc plusieurs fichiers de
+log : ce sera visible avec les retries de la section 24.
+
+### Q5 — Quelle vue pour quoi ?
+
+- **Dépendances : la Graph View.** Elle dessine les tâches et les
+  flèches. On y lit d'un coup d'œil que `run_this_last` attend six
+  branches et que `runme_0/1/2` s'exécutent en parallèle. Dans la grille,
+  ces dépendances sont implicites.
+- **Historique : la Grid View.** Chaque colonne est un DAG Run et chaque
+  ligne une tâche. On compare les exécutions côte à côte, on repère une
+  tâche qui échoue régulièrement ou dont l'état change, et on ouvre ses
+  logs d'un clic. La Graph View ne montre qu'un run à la fois.

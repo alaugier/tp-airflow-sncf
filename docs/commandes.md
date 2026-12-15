@@ -19,6 +19,7 @@ est complété à chaque partie.
 - [Git : versionner en local](#git--versionner-en-local)
 - [GitHub CLI : issues, PR, CI, release](#github-cli--issues-pr-ci-release)
 - [Publier une release](#publier-une-release)
+- [curl en détail](#curl-en-détail)
 - [Interroger l'API d'Airflow](#interroger-lapi-dairflow)
 - [Rapport LaTeX](#rapport-latex)
 
@@ -64,6 +65,8 @@ Ces commandes ont servi à **trancher** un choix, plutôt qu'à le supposer.
 | `cat fichier` / `sed -n 10,20p fichier` | Affiche un fichier entier / seulement les lignes 10 à 20 |
 | `grep -n "motif" fichier` | Cherche un motif et affiche les numéros de ligne (`-n`). `-i` ignore la casse, `-c` compte, `-v` inverse, `-E` active les expressions régulières étendues (`a\|b`) |
 | `wc -l fichier` | Compte les lignes (337 lignes pour le compose officiel) |
+| `find logs -name 'attempt=*.log' \| wc -l` | Cherche récursivement les fichiers dont le nom correspond au motif, puis les compte (24 logs en section 8) |
+| `convert image.png -crop LxH+X+Y +repage sortie.png` | ImageMagick : découpe un rectangle de L×H pixels à partir du point (X, Y) ; `+repage` oublie l'ancien cadre. Utilisé pour recadrer les captures |
 | `curl -LfO <url>` | Télécharge un fichier sous son nom d'origine (`-O`), suit les redirections (`-L`) et échoue proprement sur une erreur HTTP (`-f`) |
 | `echo -e "AIRFLOW_UID=$(id -u)" > .env` | Crée le `.env` avec l'UID de l'utilisateur (`id -u` → 1000) |
 | `git check-ignore -v .env` | Vérifie qu'un fichier est bien ignoré par Git, et par quelle règle du `.gitignore` |
@@ -118,6 +121,10 @@ installé que dans les conteneurs.
 | `airflow tasks test <dag_id> <task_id>` | Exécute une seule tâche sans l'enregistrer en base, pour la mise au point *(à venir)* |
 | `airflow config get-value core executor` | Lit une valeur de configuration effective (`CeleryExecutor`) |
 | `airflow users list` | Comptes de l'interface et leurs rôles (`airflow`, Admin) |
+| `airflow dags details <dag_id> -o json` | Fiche d'un DAG : pause, planning, fichier source (`fileloc`) |
+| `airflow tasks list <dag_id>` | Tâches d'un DAG |
+| `airflow dags unpause <dag_id>` / `pause` | Active ou met en pause un DAG. Réactiver crée le run de la dernière échéance |
+| `airflow dags list-runs <dag_id>` | DAG Runs du DAG : `run_id`, état, date logique, début, fin |
 
 ## Qualité du code : lint, typage, tests
 
@@ -195,6 +202,107 @@ git push origin origin/main:dev                  # 8. réaligne dev sur main
 | `--verify-tag` | Refuse de créer la release si le tag n'existe pas déjà sur GitHub, au lieu d'en créer un nouveau |
 | `git merge-base --is-ancestor A B` | Code de sortie 0 si A est un ancêtre de B, c'est-à-dire si B contient tous les commits de A |
 | `git push origin <source>:<cible>` | Pousse le commit `<source>` sur la branche distante `<cible>`. Git refuse si ce n'est pas une avance rapide : aucun commit n'est écrasé, contrairement à `--force` |
+
+## curl en détail
+
+`curl` envoie une requête HTTP et affiche la réponse. Sa forme générale :
+
+```
+curl [options] URL
+```
+
+Sans option, il fait un `GET` et écrit le **corps** de la réponse dans le
+terminal. Les options changent la requête envoyée ou ce qui est affiché.
+
+### Les options utilisées dans le TP
+
+| Option | Forme longue | Effet |
+|---|---|---|
+| `-s` | `--silent` | Masque la barre de progression et les messages d'erreur. Indispensable quand la sortie part dans un tube (`\|`) |
+| `-S` | `--show-error` | Avec `-s`, réaffiche quand même les erreurs |
+| `-f` | `--fail` | Code de sortie non nul (22) si le serveur répond 400 ou plus, sans afficher la page d'erreur. Rend `&&` fiable |
+| `-L` | `--location` | Suit les redirections (`301`, `302`) jusqu'à la page finale |
+| `-O` | `--remote-name` | Enregistre la réponse dans un fichier qui porte le nom de la fin de l'URL |
+| `-o fichier` | `--output` | Enregistre la réponse dans le fichier indiqué. `-o /dev/null` la jette |
+| `-I` | `--head` | Requête `HEAD` : en-têtes seulement, sans corps |
+| `-D fichier` | `--dump-header` | Enregistre les en-têtes de la réponse (statut, `set-cookie`, `location`) |
+| `-i` | `--include` | Affiche les en-têtes avant le corps |
+| `-v` | `--verbose` | Affiche tout l'échange, requête comprise : utile pour déboguer |
+| `-X MÉTHODE` | `--request` | Force la méthode HTTP (`POST`, `PUT`, `DELETE`) |
+| `-H 'Nom: valeur'` | `--header` | Ajoute un en-tête à la requête. Peut être répété |
+| `-d 'données'` | `--data` | Envoie un corps de requête. Implique `POST` |
+| `--data-urlencode 'clé=valeur'` | — | Comme `-d`, mais encode les caractères spéciaux à la manière d'un formulaire web |
+| `-c fichier` | `--cookie-jar` | Enregistre les cookies reçus dans un fichier |
+| `-b fichier` | `--cookie` | Renvoie les cookies de ce fichier, comme un navigateur |
+| `-w 'format'` | `--write-out` | Affiche une information après la réponse : `%{http_code}` (statut), `%{redirect_url}`, `%{time_total}` |
+
+Les options courtes se combinent : `-sfI` vaut `-s -f -I`, et `-LfO` vaut
+`-L -f -O`.
+
+### Les commandes du TP, décomposées
+
+**Télécharger le compose officiel** (section 3) :
+
+```bash
+curl -LfO 'https://airflow.apache.org/docs/apache-airflow/3.3.2/docker-compose.yaml'
+```
+
+`-L` suit une éventuelle redirection du site, `-f` fait échouer la
+commande au lieu d'enregistrer une page d'erreur 404 sous le nom
+`docker-compose.yaml`, et `-O` garde le nom `docker-compose.yaml`. Les
+apostrophes protègent l'URL des interprétations du shell.
+
+**Tester qu'une URL existe sans la télécharger** (section 1) :
+
+```bash
+curl -sfI https://raw.githubusercontent.com/apache/airflow/constraints-3.3.2/constraints-3.13.txt | head -1
+# HTTP/2 200
+```
+
+`-I` ne demande que les en-têtes. `head -1` garde la ligne de statut.
+
+**Santé d'Airflow** (section 6) :
+
+```bash
+curl -s http://localhost:8080/api/v2/monitor/health
+```
+
+C'est un simple `GET` sur un point d'entrée public, sans jeton. La
+réponse JSON donne l'état de chaque composant.
+
+**Seulement le code de statut** (section 7) :
+
+```bash
+curl -s -o /dev/null -w "%{http_code}\n" http://localhost:8080/auth/login/
+# 200
+```
+
+`-o /dev/null` jette le corps (la page HTML) et `-w` affiche le statut.
+`\n` ajoute un retour à la ligne après le statut.
+
+**Rejouer la connexion d'un navigateur** (section 7, annexe JWT) :
+
+```bash
+# 1. Charger la page de connexion, garder ses cookies, extraire le jeton anti-CSRF
+csrf=$(curl -s -c jar.txt http://localhost:8080/auth/login/ \
+       | grep -oP 'name="csrf_token"[^>]*value="\K[^"]+')
+# 2. Soumettre le formulaire avec ces cookies, enregistrer les nouveaux
+curl -s -b jar.txt -c jar.txt -o /dev/null -D headers.txt \
+     --data-urlencode "csrf_token=$csrf" \
+     --data-urlencode "username=airflow" --data-urlencode "password=airflow" \
+     "http://localhost:8080/auth/login/?next=%2F"
+grep -iE "^HTTP|^location|^set-cookie" headers.txt   # 302, cookie _token = JWT
+# 3. Appeler l'API avec les seuls cookies, comme le fait la page web
+curl -s -o /dev/null -w '%{http_code}' -b jar.txt 'http://localhost:8080/api/v2/dags?limit=1'
+```
+
+- `grep -oP '…\K[^"]+'` : `-o` n'affiche que la partie trouvée, `-P`
+  active la syntaxe Perl, et `\K` « oublie » ce qui précède. On ne garde
+  donc que la valeur de l'attribut.
+- `-c jar.txt` puis `-b jar.txt` : le serveur associe le jeton CSRF au
+  cookie de session reçu à l'étape 1. Sans ce cookie, il refuserait le
+  formulaire.
+- `?next=%2F` : page où aller après la connexion. `%2F` est `/` encodé.
 
 ## Interroger l'API d'Airflow
 

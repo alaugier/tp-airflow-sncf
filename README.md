@@ -28,7 +28,7 @@ flowchart LR
 |---|---|---|
 | Amorçage du dépôt (CI, plan, documentation) | — | ✅ terminé ([#1](https://github.com/alaugier/tp-airflow-sncf/issues/1)) |
 | 1. Installation et démarrage d'Airflow | 1 à 6 | ✅ terminé, release [v0.1.0](https://github.com/alaugier/tp-airflow-sncf/releases/tag/v0.1.0) ([#2](https://github.com/alaugier/tp-airflow-sncf/issues/2)) |
-| 2. Prise en main de l'interface | 7 à 10 | 🔄 en cours : section 7 faite, en relecture ([#3](https://github.com/alaugier/tp-airflow-sncf/issues/3)) |
+| 2. Prise en main de l'interface | 7 à 10 | 🔄 en cours : sections 7 et 8 faites, 8 en relecture ([#3](https://github.com/alaugier/tp-airflow-sncf/issues/3)) |
 | 3. Découverte de la source SNCF | 11 et 12 | ⏳ à faire ([#4](https://github.com/alaugier/tp-airflow-sncf/issues/4)) |
 | 4. Construction du DAG SNCF | 13 à 22 | ⏳ à faire ([#5](https://github.com/alaugier/tp-airflow-sncf/issues/5)) |
 | 5. Planification, retries, analyse et bilan | 23 à 26 | ⏳ à faire ([#6](https://github.com/alaugier/tp-airflow-sncf/issues/6)) |
@@ -44,7 +44,7 @@ Suivi détaillé : [tableau Kanban](https://github.com/users/alaugier/projects/6
 | DAG du pipeline | `dags/sncf_services_gare.py` | ⏳ |
 | Base SQLite | `data/sncf_services_gare.db` | ⏳ |
 | Capture de la Graph View après exécution réussie | `docs/captures/` | ⏳ |
-| Réponses aux questions Q1 à Q35 | [docs/reponses_questions.md](docs/reponses_questions.md) | 🔄 Q1 à Q3 |
+| Réponses aux questions Q1 à Q35 | [docs/reponses_questions.md](docs/reponses_questions.md) | 🔄 Q1 à Q5 |
 
 ## Structure du dépôt
 

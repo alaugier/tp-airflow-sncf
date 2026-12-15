@@ -140,5 +140,5 @@ assignations, décorateurs…) sans répéter les docstrings.
 | [plan_de_developpement.md](plan_de_developpement.md) | Périmètre, mode de travail, découpage en issues, calendrier |
 | [reponses_questions.md](reponses_questions.md) | Réponses Q1 à Q35, appuyées sur des observations réelles |
 | [latex/rapport.tex](latex/rapport.tex) | Rapport technique court avec schémas TikZ et glossaire (compilé en PDF à la clôture) |
-| [captures/](captures/) | Captures d'écran (Graph View…) |
+| [captures/](captures/) | Captures d'écran : [connexion](captures/s07_connexion.png), [accueil](captures/s07_accueil.png) ; Graph View à venir (section 21) |
 | [comptes_rendus/](comptes_rendus/) | Comptes rendus de jalons |

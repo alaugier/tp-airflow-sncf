@@ -9,6 +9,7 @@
 \usepackage{array}
 \usepackage{listings}
 \usepackage{graphicx}
+\usepackage[section]{placeins}
 \usepackage{xcolor}
 \usepackage{tikz}
 \usetikzlibrary{positioning, arrows.meta, shapes.geometric, fit, backgrounds, calc}
@@ -171,6 +172,69 @@ tâches lisent et écrivent dans les dossiers du poste montés en volumes.}
 \label{fig:archi}
 \end{figure}
 
+\section{Prise en main de l'interface}
+
+\subsection{Connexion}
+L'interface est servie par \texttt{airflow-apiserver} sur
+\url{http://localhost:8080}. Le compte \texttt{airflow}/\texttt{airflow},
+créé par \texttt{airflow-init}, a le rôle Admin du gestionnaire FAB
+(figure~\ref{fig:connexion}). Se connecter revient à obtenir un jeton
+JWT signé par le serveur, que le navigateur présente ensuite à chaque
+appel de l'API REST. Le mécanisme, et la faiblesse du secret par défaut
+du compose, sont détaillés en annexe~\ref{annexe:jwt}.
+
+\begin{figure}[ht]
+\centering
+\includegraphics[width=\textwidth]{../captures/s07_connexion.png}\\[2mm]
+\includegraphics[width=\textwidth]{../captures/s07_accueil.png}
+\caption{Formulaire de connexion, puis page d'accueil après connexion :
+les quatre composants sont en bonne santé et aucun DAG n'a encore tourné.}
+\label{fig:connexion}
+\end{figure}
+
+\subsection{DAG, DAG Run, Task, Task Instance}
+Le DAG d'exemple \texttt{example\_bash\_operator} (9 tâches) a été réactivé
+puis déclenché deux fois. La réactivation a créé à elle seule un run
+planifié pour la dernière échéance (\texttt{catchup=False}), d'où trois
+DAG Runs. Le DAG et ses tâches sont du code ; chaque exécution crée en
+base un DAG Run et une Task Instance par tâche, soit $3 \times 9 = 27$
+Task Instances (figure~\ref{fig:grille}). C'est cette grille que montre
+la Grid View, la plus utile pour l'historique. La Graph View, elle,
+dessine les flèches entre tâches : c'est la plus utile pour comprendre
+les dépendances.
+
+\begin{figure}[ht]
+\centering
+\begin{tikzpicture}[
+  ti/.style={draw, minimum width=0.55cm, minimum height=0.36cm, inner sep=0pt},
+  ok/.style={ti, fill=green!45!black!60},
+  sk/.style={ti, fill=pink!70}]
+  \node[svc, minimum width=3.2cm] (dag) at (-1.9,0) {example\_bash\_operator\\\scriptsize\rmfamily DAG = code, 9 tasks};
+  \foreach \t [count=\i] in {also\_run\_this, describe\_dag\_folder, run\_after\_loop,
+      run\_this\_last, runme\_0, runme\_1, runme\_2, show\_dag\_folder\_stats, this\_will\_skip} {
+    \node[font=\scriptsize\ttfamily, anchor=east] at (4.6,-\i*0.42+1.9) {\t};
+    \foreach \r in {1,2,3} {
+      \ifnum\i=4 \node[sk] at (4.6+\r*0.7,-\i*0.42+1.9) {};
+      \else\ifnum\i=9 \node[sk] at (4.6+\r*0.7,-\i*0.42+1.9) {};
+      \else \node[ok] at (4.6+\r*0.7,-\i*0.42+1.9) {};
+      \fi\fi
+    }
+  }
+  \node[font=\scriptsize, rotate=60, anchor=west] at (5.3,1.75) {scheduled};
+  \node[font=\scriptsize, rotate=60, anchor=west] at (6.0,1.75) {manual 1};
+  \node[font=\scriptsize, rotate=60, anchor=west] at (6.7,1.75) {manual 2};
+  \node[font=\scriptsize, align=left, anchor=west] at (7.3,0.3) {colonne = DAG Run\\ligne = Task\\case = Task Instance\\[1mm]
+    \tikz\node[ok]{}; success (21)\\ \tikz\node[sk]{}; skipped (6)};
+  \draw[flow] (dag.east) -- node[above, font=\scriptsize] {3 runs} (1.5,0);
+\end{tikzpicture}
+\caption{Les 27 Task Instances de \texttt{example\_bash\_operator}, telles
+que les présente la Grid View. \texttt{this\_will\_skip} sort avec le code
+99, que le \texttt{BashOperator} traduit en \emph{skipped} ;
+\texttt{run\_this\_last} (règle \texttt{all\_success}) est alors sautée
+sans être exécutée.}
+\label{fig:grille}
+\end{figure}
+
 \section{Source de données}
 % À compléter : partie 3 (clés réellement observées, grain des tables).
 
@@ -223,7 +287,115 @@ Volume & Dossier du poste monté dans un conteneur (\emph{bind mount}) ou
 Idempotence & Rejouer un traitement avec la même entrée donne le même
   état final, sans doublons. \\
 YAML & Format de configuration fondé sur l'indentation. \\
+JWT & \emph{JSON Web Token} : jeton signé qui prouve l'identité de
+  l'utilisateur à chaque appel d'API (annexe~\ref{annexe:jwt}). \\
+HMAC & \emph{Hash-based Message Authentication Code} : signature calculée
+  avec une clé secrète ; HS512 utilise SHA-512. \\
+CSRF & \emph{Cross-Site Request Forgery} : soumission d'un formulaire
+  à l'insu de l'utilisateur, bloquée par un jeton caché. \\
 \bottomrule
 \end{longtable}
+
+\section{Le mécanisme JWT d'Airflow 3}
+\label{annexe:jwt}
+
+\subsection{Structure d'un jeton}
+Un JWT est une chaîne de trois parties encodées en base64url et séparées
+par des points (figure~\ref{fig:jwt-structure}). L'en-tête et la charge
+utile sont \emph{lisibles par tous} : un JWT n'est pas chiffré. Seule la
+signature les protège, en garantissant qu'ils n'ont pas été modifiés.
+
+\begin{figure}[ht]
+\centering
+\begin{tikzpicture}[part/.style={draw, rounded corners=2pt, minimum height=0.9cm,
+    font=\small\ttfamily, align=center}]
+  \node[part, fill=red!12, minimum width=2.6cm] (h) {en-tête};
+  \node[right=0.05cm of h, font=\Large] (d1) {.};
+  \node[part, fill=violet!12, minimum width=5.2cm, right=0.05cm of d1] (p) {charge utile};
+  \node[right=0.05cm of p, font=\Large] (d2) {.};
+  \node[part, fill=cyan!15, minimum width=3.4cm, right=0.05cm of d2] (s) {signature};
+  \node[below=0.25cm of h, font=\scriptsize, align=left, text width=2.6cm]
+    {alg: HS512\\ typ: JWT};
+  \node[below=0.25cm of p, font=\scriptsize, align=left, text width=5.2cm]
+    {sub: 1 (compte airflow)\\ iss: airflow, aud: apache-airflow\\
+     iat, nbf, exp = iat + 86\,400~s (24~h)\\ jti: identifiant unique du jeton};
+  \node[below=0.25cm of s, font=\scriptsize, align=left, text width=3.4cm]
+    {HMAC-SHA512(\\ \ en-tête.charge,\\ \ clé secrète)};
+\end{tikzpicture}
+\caption{Les trois parties du JWT émis par Airflow (valeurs relevées sur
+le jeton du navigateur).}
+\label{fig:jwt-structure}
+\end{figure}
+
+\subsection{Échanges entre le navigateur et le serveur}
+La figure~\ref{fig:jwt-sequence} retrace la connexion, rejouée avec
+\texttt{curl} et un fichier de cookies. Le serveur ne garde pas la liste
+des jetons émis : à chaque requête, il recalcule la signature avec sa clé
+et la compare à celle reçue, puis vérifie les dates (\texttt{nbf},
+\texttt{exp}) et les champs \texttt{iss} et \texttt{aud}.
+
+\begin{figure}[ht]
+\centering
+\begin{tikzpicture}[msg/.style={-{Stealth[length=2mm]}, thick},
+  lbl/.style={font=\scriptsize, fill=white, inner sep=1pt}]
+  \node[svc, minimum width=2.6cm] (nav) at (0,0) {Navigateur};
+  \node[svc, minimum width=2.6cm] (srv) at (9,0) {airflow-apiserver};
+  \draw[gray] (nav.south) -- ++(0,-7.4);
+  \draw[gray] (srv.south) -- ++(0,-7.4);
+  \draw[msg] (0,-1.0) -- node[lbl, above] {GET /auth/login/} (9,-1.0);
+  \draw[msg] (9,-1.6) -- node[lbl, above] {formulaire + csrf\_token, cookie session} (0,-1.6);
+  \draw[msg] (0,-2.4) -- node[lbl, above] {POST /auth/login/ : username, password, csrf\_token} (9,-2.4);
+  \node[draw, fill=yellow!15, font=\scriptsize, align=center, anchor=west] at (9.2,-2.9)
+    {vérifie le mot de passe\\signe le JWT avec la clé};
+  \draw[msg] (9,-3.4) -- node[lbl, above] {302 Found + set-cookie: \_token=JWT (HttpOnly)} (0,-3.4);
+  \draw[msg] (0,-4.4) -- node[lbl, above] {GET /api/v2/dags + cookie \_token} (9,-4.4);
+  \node[draw, fill=yellow!15, font=\scriptsize, align=center, anchor=west] at (9.2,-4.9)
+    {recalcule HMAC\\vérifie exp, iss, aud};
+  \draw[msg] (9,-5.4) -- node[lbl, above] {200 + JSON} (0,-5.4);
+  \draw[msg, red!70!black] (0,-6.4) -- node[lbl, above] {jeton modifié (sub = 2), ancienne signature} (9,-6.4);
+  \draw[msg, red!70!black] (9,-7.0) -- node[lbl, above] {403 Invalid JWT token} (0,-7.0);
+\end{tikzpicture}
+\caption{Connexion par formulaire puis appel d'API. Un client
+\texttt{curl} peut obtenir le même jeton par \texttt{POST /auth/token}
+(réponse 201) et le présenter dans l'en-tête
+\texttt{Authorization: Bearer}.}
+\label{fig:jwt-sequence}
+\end{figure}
+
+\subsection{Ce que garantit le JWT, et ce qu'il ne garantit pas}
+
+\begin{table}[ht]
+\centering
+\begin{tabular}{p{8.6cm}r}
+\toprule
+Jeton présenté à \texttt{GET /api/v2/dags} & Réponse \\
+\midrule
+Aucun & 401 \\
+Jeton du navigateur (cookie ou en-tête \texttt{Bearer}) & 200 \\
+Même jeton, \texttt{sub} modifié, signature d'origine & 403 \\
+Jeton fabriqué et signé avec le secret par défaut du compose & 200 \\
+\bottomrule
+\end{tabular}
+\caption{Essais réels sur la pile du TP (section 7).}
+\label{tab:jwt}
+\end{table}
+
+Le JWT garantit l'\emph{intégrité} du jeton : modifier un seul champ
+casse la signature (tableau~\ref{tab:jwt}). Il ne garantit rien d'autre :
+\begin{itemize}
+  \item \textbf{La clé doit rester secrète.} Le compose officiel utilise
+    par défaut \texttt{airflow\_jwt\_secret}, une valeur publique : un
+    jeton administrateur a été fabriqué sans mot de passe et accepté.
+    Il faut définir \texttt{AIRFLOW\_\_API\_AUTH\_\_JWT\_SECRET} dans le
+    \texttt{.env} avec une valeur aléatoire.
+  \item \textbf{Pas de confidentialité.} La charge utile est lisible, et
+    l'interface est servie en HTTP : sans TLS, un jeton intercepté sur
+    le réseau est réutilisable jusqu'à son expiration.
+  \item \textbf{Pas de protection contre la force brute} sur le
+    formulaire de connexion, en l'absence de limitation du nombre
+    d'essais.
+\end{itemize}
+Ces limites sont acceptables pour un poste local non exposé, pas pour
+un serveur partagé.
 
 \end{document}

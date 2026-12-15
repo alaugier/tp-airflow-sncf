@@ -36,6 +36,7 @@ ne fonctionnent que dans la copie locale, pas sur GitHub.
 | **ETL** | *Extract, Transform, Load* : extraire, transformer, charger | Le pipeline : API → JSON → Parquet → SQLite | énoncé |
 | **FAB** | *Flask AppBuilder* : bibliothèque d'authentification et de gestion des utilisateurs | Gestionnaire d'authentification du compose officiel (`FabAuthManager`), compte `airflow/airflow` | 3 |
 | **GID / UID** | *Group / User IDentifier* : numéros d'utilisateur et de groupe sous Linux | `AIRFLOW_UID=1000` : les conteneurs écrivent sous l'identité de l'utilisateur du poste | 4 |
+| **HMAC** | *Hash-based Message Authentication Code* : signature calculée avec une clé secrète et une fonction de hachage. Qui n'a pas la clé ne peut ni signer ni modifier sans être détecté | Signature HS512 (HMAC-SHA512) des JWT d'Airflow | 7 |
 | **HTTP** | *HyperText Transfer Protocol* | Protocole des appels à l'API SNCF et à l'interface d'Airflow | *à venir (11)* |
 | **JSON** | *JavaScript Object Notation* : format texte de données structurées | Réponses de l'API, fichier brut `services_gare_raw.json` | *à venir (11)* |
 | **JWT** | *JSON Web Token* : jeton signé qui prouve l'identité de l'utilisateur à chaque appel d'API | Renvoyé par `POST /auth/token`, transmis dans l'en-tête `Authorization: Bearer`, valable 24 h | 7 |
@@ -60,9 +61,11 @@ ne fonctionnent que dans la copie locale, pas sur GitHub.
 | Terme | Définition | Vu en |
 |---|---|---|
 | **DAG** | Définition d'un workflow : des tâches et leurs dépendances. C'est un fichier Python dans [`dags/`](../dags/) | énoncé |
-| **DAG Run** | *Une* exécution d'un DAG, pour une date logique donnée. Un même DAG a autant de DAG Runs que d'exécutions | *à venir (8)* |
-| **Task** (tâche) | Unité de travail déclarée dans le DAG (par exemple `extract_services`) | *à venir (10)* |
-| **Task Instance** | Une tâche *dans un DAG Run précis*. C'est elle qui porte un état (`success`, `failed`…), des logs et des tentatives | *à venir (8)* |
+| **DAG Run** | *Une* exécution d'un DAG, identifiée par un `run_id` (`scheduled__…` ou `manual__…`). En Airflow 3, un run manuel n'a pas de date logique | 8 |
+| **Task** (tâche) | Unité de travail déclarée dans le DAG (par exemple `runme_0`, plus tard `extract_services`) | 8 |
+| **Task Instance** | Une tâche *dans un DAG Run précis*. C'est elle qui porte un état (`success`, `failed`, `skipped`…), des logs et des tentatives. 3 runs × 9 tâches = 27 task instances en section 8 | 8 |
+| **Trigger rule** | Condition de démarrage d'une tâche selon l'état des tâches en amont. Par défaut `all_success` : une tâche en amont sautée suffit à sauter la suivante | 8 |
+| **Grid View / Graph View** | Vues de la page d'un DAG : la grille croise les runs (colonnes) et les tâches (lignes) pour l'historique ; le graphe dessine les dépendances | 8 |
 | **Operator** | Modèle de tâche prêt à l'emploi (`BashOperator`, opérateurs SQL…) | support de cours |
 | **TaskFlow API** | Écriture des DAG avec les décorateurs `@dag` et `@task` : une fonction Python devient une tâche, et ses arguments et valeurs de retour créent les dépendances et les XCom | *à venir (10)* |
 | **Scheduler** | Composant qui décide *quand* créer les DAG Runs et soumet les tâches prêtes à l'exécuteur | 3 |
@@ -74,7 +77,8 @@ ne fonctionnent que dans la copie locale, pas sur GitHub.
 | **Base de métadonnées** | Base (ici PostgreSQL) où Airflow stocke les DAG, les DAG Runs, les états, les XCom et les utilisateurs. Ce n'est **pas** la base métier | 3 |
 | **airflow-init** | Service lancé avant les autres : il crée ou migre le schéma de la base de métadonnées, crée le compte administrateur et règle les droits des dossiers montés. Il est **idempotent** : relancé à chaque `up -d`, il constate que tout existe déjà (`airflow already exists in the db`) | 3, 6 |
 | **Auth manager** | Composant qui gère la connexion et les droits. Le compose officiel utilise `FabAuthManager` (compte `airflow`, rôle Admin) ; le défaut d'Airflow 3, `SimpleAuthManager`, génère le mot de passe au démarrage | 3, 7 |
-| **Pause** | Un DAG en pause n'est pas planifié. Dans ce compose, un nouveau DAG est créé en pause (`DAGS_ARE_PAUSED_AT_CREATION`) : les 116 DAG d'exemple l'étaient au démarrage | 3, 6 |
+| **Cookie `_token` (`HttpOnly`)** | Après connexion par le formulaire, le navigateur reçoit son JWT dans un cookie `_token` qu'il renvoie à chaque appel d'API. `HttpOnly` interdit au JavaScript de la page de le lire, ce qui limite le vol de jeton | 7 |
+| **Pause** | Un DAG en pause n'est pas planifié. Le réactiver crée immédiatement le run de la dernière échéance (observé en section 8). Dans ce compose, un nouveau DAG est créé en pause (`DAGS_ARE_PAUSED_AT_CREATION`) : les 116 DAG d'exemple l'étaient au démarrage | 3, 6 |
 | **schedule** | Fréquence de déclenchement : `None` (manuel) ou une expression cron | *à venir (10, 23)* |
 | **start_date / catchup** | Date de début logique du DAG. Avec `catchup=True`, il rattrape tous les intervalles passés depuis cette date | *à venir (13)* |
 | **Data interval / logical date** | Période de données traitée par un DAG Run, distincte du moment où il s'exécute | *à venir (23)* |
