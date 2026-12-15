@@ -70,8 +70,11 @@ rapport court `docs/latex/rapport.tex` compilé en PDF.
 
 - Dépôt public `alaugier/tp-airflow-sncf`, branche par défaut `dev`,
   release sur `main` (merge commit, tag `vX.Y.Z`).
-- Une issue par partie de l'énoncé, toutes dans le milestone
-  « TP Airflow SNCF » ; une branche `feat-<n>-<nom>` par issue ; PR vers
+- Une issue par partie de l'énoncé, chacune dans son propre milestone
+  (Partie 0 à Partie 5, puis Clôture), échéance au jour prévu par le
+  calendrier ; le milestone est fermé à la release de sa partie. Le
+  milestone unique « TP Airflow SNCF » du départ a été remplacé le
+  15/12/2026 (TP long : segmenter rend l'avancement lisible). Une branche `feat-<n>-<nom>` par issue ; PR vers
   `dev` avec `Closes #n`, fusionnée seulement sur CI verte.
 - CI (`.github/workflows/ci.yml`) : ruff (lint + format), mypy sur `dags/`,
   pytest (import des DAG via `DagBag`). Runner GitHub hébergé (dépôt
@@ -127,6 +130,7 @@ rapport court `docs/latex/rapport.tex` compilé en PDF.
 | 15/12/2026 | 9 | `docker compose restart` après un changement de branche qui recrée un dossier monté | Volumes liés accrochés aux anciens inodes de `dags/`, `data/`, `plugins/` : Airflow ne voyait plus le dossier du poste |
 | 15/12/2026 | 9 | Markdown exclu de `ruff format` (`[tool.ruff.format] exclude = ["*.md"]`) | ruff 0.17 formate aussi les blocs Python des `.md` ; les extraits cités dans `docs/script/` (dont du code tiers) doivent rester fidèles à la source. Le lint `ruff check` reste appliqué au code |
 | 15/12/2026 | 11 | Exploration de l'API dans un notebook versionné (`notebooks/`), à la demande de l'apprenant | Code, sorties réelles et conclusions réunis et relisibles ; `ipykernel`, `nbconvert` et `nbformat` ajoutés au `.venv` local seulement (la CI ne l'exécute pas, car il dépend du réseau ; ruff le contrôle) |
+| 15/12/2026 | — | Un milestone par partie (7 milestones) au lieu du milestone unique, à la demande de l'apprenant | TP long : avancement lisible par jalon dans le Kanban, échéance propre à chaque partie, milestone fermé à chaque release |
 
 ## Découpage
 

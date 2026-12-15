@@ -35,7 +35,7 @@ flowchart LR
 | Rapport LaTeX et release | — | ⏳ à faire ([#7](https://github.com/alaugier/tp-airflow-sncf/issues/7)) |
 
 Suivi détaillé : [tableau Kanban](https://github.com/users/alaugier/projects/6) ·
-[milestone](https://github.com/alaugier/tp-airflow-sncf/milestone/1)
+[milestones (un par partie)](https://github.com/alaugier/tp-airflow-sncf/milestones?state=all)
 
 ## Livrables
 
