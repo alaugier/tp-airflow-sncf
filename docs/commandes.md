@@ -21,6 +21,7 @@ est complété à chaque partie.
 - [Publier une release](#publier-une-release)
 - [curl en détail](#curl-en-détail)
 - [Interroger l'API d'Airflow](#interroger-lapi-dairflow)
+- [Secrets aléatoires](#secrets-aléatoires)
 - [Rapport LaTeX](#rapport-latex)
 
 ## Lire les signes de la ligne de commande
@@ -96,6 +97,8 @@ et [.env](../.env) dans le dossier courant.
 | `docker compose logs \| grep -ciE "Traceback\|Permission denied"` | Compte les erreurs dans tous les journaux (0 attendu) |
 | `docker compose exec airflow-scheduler bash` | Ouvre un terminal **dans** un conteneur en cours d'exécution |
 | `docker compose run --rm --no-deps <service> <commande>` | Lance un conteneur jetable (`--rm`) sans démarrer ses dépendances (`--no-deps`). Utilisé pour l'expérience du volume en section 5 |
+| `stat -c %i dags` / `docker compose exec airflow-worker stat -c %i /opt/airflow/dags` | Numéro d'inode du dossier sur le poste / dans le conteneur. S'ils diffèrent, le volume est accroché à un ancien dossier (section 9) |
+| `docker compose restart` | Redémarre les services sans les recréer ; rattache les volumes liés aux dossiers actuels |
 | `docker volume ls` | Liste les volumes nommés (`tp_airflow_sncf_postgres-db-volume`) |
 
 ### Arrêter
@@ -124,6 +127,7 @@ installé que dans les conteneurs.
 | `airflow dags details <dag_id> -o json` | Fiche d'un DAG : pause, planning, fichier source (`fileloc`) |
 | `airflow tasks list <dag_id>` | Tâches d'un DAG |
 | `airflow dags unpause <dag_id>` / `pause` | Active ou met en pause un DAG. Réactiver crée le run de la dernière échéance |
+| `airflow config get-value core dags_folder` | Dossier où Airflow cherche les DAG (`/opt/airflow/dags`) |
 | `airflow dags list-runs <dag_id>` | DAG Runs du DAG : `run_id`, état, date logique, début, fin |
 
 ## Qualité du code : lint, typage, tests
@@ -155,6 +159,7 @@ Les mêmes vérifications que la CI ([ci.yml](../.github/workflows/ci.yml)),
 | `git push -u origin <branche>` | Envoie la branche sur GitHub (`-u` mémorise le lien la première fois) |
 | `git log --oneline --graph -10` | Historique compact des 10 derniers commits, avec les fusions |
 | `git rm --cached <fichier>` | Retire un fichier du suivi de Git **sans le supprimer du disque** |
+| `git reflog --date=iso` | Journal local de **tous** les déplacements de `HEAD` (commits, changements de branche, pull), avec l'heure. A permis de dater la suppression de `dags/` en section 9 |
 | `git show <commit>:<chemin>` | Affiche un fichier tel qu'il était dans un commit |
 | `git tag -a v0.1.0 -m "..."` | Crée un tag annoté pour marquer une release |
 
@@ -329,6 +334,14 @@ curl -s -H "Authorization: Bearer $T" 'http://localhost:8080/api/v2/dags?limit=1
 | `T=$(...)` | Garde le jeton dans une variable du shell sans l'afficher |
 | `-w "%{http_code}"` / `-o /dev/null` | Affiche le code HTTP / jette le contenu de la réponse |
 | `?limit=1` | Paramètre de requête : un seul DAG renvoyé (mais `total_entries` donne le total) |
+
+## Secrets aléatoires
+
+| Commande | Rôle |
+|---|---|
+| `openssl rand -hex 32` | Tire 32 octets au hasard et les affiche en 64 caractères hexadécimaux : une clé de 256 bits |
+| `echo "AIRFLOW__API_AUTH__JWT_SECRET=$(openssl rand -hex 32)" >> .env` | Ajoute la clé au `.env` sans jamais l'afficher. Option présentée dans le rapport, **non appliquée** dans ce TP local |
+| `python3 -c "import secrets; print(secrets.token_hex(32))"` | Même résultat avec la bibliothèque standard de Python |
 
 ## Rapport LaTeX
 

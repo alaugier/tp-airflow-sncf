@@ -618,6 +618,11 @@ le run planifié en a une.
 | Code | Onglet **Code** de la page du DAG | 116 lignes, servies par `GET /api/v2/dagSources/example_bash_operator` : `with DAG(...)`, `schedule="0 0 * * *"`, `catchup=False`, opérateurs `>>` |
 | Trigger | Bouton de déclenchement en haut à droite de la page du DAG | Équivalent en ligne de commande : `airflow dags trigger` |
 
+Captures prises par l'apprenant, qui confirment ces observations dans l'interface (libellés français) :
+[runs](captures/s08_runs.png), [grille et aperçu](captures/s08_grille_apercu.png),
+[graphe](captures/s08_graphe.png), [détails](captures/s08_details.png). Le code du DAG est expliqué
+dans [docs/script/example_bash_operator.md](script/example_bash_operator.md).
+
 La couleur rose (`skipped`) s'explique par le code et les logs :
 
 - `this_will_skip` lance `echo "hello world"; exit 99;`. Le `BashOperator`
@@ -659,3 +664,81 @@ log : ce sera visible avec les retries de la section 24.
   ligne une tâche. On compare les exécutions côte à côte, on repère une
   tâche qui échoue régulièrement ou dont l'état change, et on ouvre ses
   logs d'un clic. La Graph View ne montre qu'un run à la fois.
+
+## Section 9 — Vérifier le dossier observé par Airflow
+
+```
+$ docker compose exec airflow-scheduler airflow config get-value core dags_folder
+/opt/airflow/dags
+```
+
+Le résultat attendu est bien obtenu. Le compose monte le même dossier du
+poste dans les **6** services Airflow (`docker compose config`) :
+
+```
+airflow-apiserver, airflow-dag-processor, airflow-init, airflow-scheduler,
+airflow-triggerer, airflow-worker :
+  /home/alaugier/projets/data_eng/tp_airflow_sncf/dags -> /opt/airflow/dags
+```
+
+### Constat : le montage était cassé, sans aucun message d'erreur
+
+Pourtant, le conteneur ne voyait **pas** le contenu de `dags/` :
+
+```
+$ ls -la dags/                                               # poste
+.gitkeep
+$ docker compose exec airflow-scheduler ls -la /opt/airflow/dags   # conteneur
+total 0
+$ stat -c %i dags                                            # poste
+633404
+$ docker compose exec airflow-scheduler stat -c %i /opt/airflow/dags
+633403
+```
+
+Un numéro d'**inode** identifie un dossier sur le disque. Ici, les deux
+numéros diffèrent : le conteneur voyait un autre dossier que le poste.
+Même constat pour `data/` et `plugins/`. `logs/` et `config/`, eux,
+étaient corrects.
+
+**Cause**, retrouvée dans `git reflog` : à 13:49:06, le passage sur
+l'ancienne branche `dev` pour la release a supprimé `dags/`, `data/` et
+`plugins/`. Ces dossiers ne contenaient qu'un `.gitkeep`, que cette
+branche ne connaissait pas encore. Le `git pull` qui a suivi les a
+recréés une seconde plus tard, avec de **nouveaux inodes**. Or un volume
+lié est accroché au dossier au **démarrage** du conteneur, pas à son
+chemin : les conteneurs sont restés attachés aux anciens dossiers,
+supprimés et vides.
+
+Le DAG d'exemple en gardait la trace : la tâche `describe_dag_folder` du
+run de 13:10:11 UTC avait compté `file_count = 0` dans
+`/opt/airflow/dags`. Ce chiffre était normal à ce moment-là, puisque
+`dags/` ne contenait aucun fichier Python. Mais un DAG écrit après 13:49
+**n'aurait jamais été vu** par Airflow, et sans aucune erreur d'import
+pour le signaler.
+
+**Correction et vérification** :
+
+```
+$ echo test > dags/_sonde.txt
+$ docker compose exec airflow-scheduler ls /opt/airflow/dags     # rien
+$ docker compose restart                                         # 7 services healthy en 33 s
+$ docker compose exec airflow-scheduler ls /opt/airflow/dags
+_sonde.txt
+dags     poste=633404 conteneur=633404
+data     poste=633412 conteneur=633412
+plugins  poste=633723 conteneur=633723
+```
+
+**Leçon :** ne pas changer de branche Git pendant que la pile tourne,
+quand ce changement supprime ou recrée un dossier monté. Si c'est arrivé,
+`docker compose restart` suffit à rattacher les montages. Le test
+`stat -c %i` sur le poste et dans le conteneur permet de le vérifier.
+
+Avec ce montage, un fichier enregistré dans `dags/` sur le poste est vu
+immédiatement par tous les services Airflow. Le DAG processor
+**re-liste** le dossier toutes les 300 s (`refresh_interval`) pour
+découvrir les **nouveaux** fichiers. Il ré-analyse les fichiers déjà
+connus au plus toutes les 30 s (`min_file_process_interval`). Un nouveau
+DAG peut donc mettre jusqu'à 5 minutes à apparaître : ce délai sera
+mesuré en section 10.

@@ -53,7 +53,7 @@ ne fonctionnent que dans la copie locale, pas sur GitHub.
 | **URL** | *Uniform Resource Locator* : adresse web | `API_URL`, rendue invalide en section 24 pour tester les retries | *à venir* |
 | **UTC** | *Coordinated Universal Time* : temps universel | Fuseau des conteneurs (observé : un fichier daté 11:09 dans le conteneur, 12:09 sur le poste), fuseau du DAG de prise en main ; le DAG SNCF utilise `Europe/Paris` | 5 |
 | **WSL** | *Windows Subsystem for Linux* | Le Linux (Ubuntu) dans lequel tournent Docker et le projet | 1 |
-| **XCom** | *cross-communication* : petites valeurs échangées entre tâches, stockées dans la base de métadonnées | Les chemins de fichiers renvoyés par les tâches | *à venir (14)* |
+| **XCom** | *cross-communication* : petites valeurs échangées entre tâches, stockées dans la base de métadonnées | `describe_dag_folder` pousse `dag_folder` et `file_count`, lus par `show_dag_folder_stats` ; plus tard, les chemins de fichiers du pipeline | 8 |
 | **YAML** | *YAML Ain't Markup Language* : format de configuration fondé sur l'indentation | [`docker-compose.yaml`](../docker-compose.yaml), [`ci.yml`](../.github/workflows/ci.yml) | amorçage |
 
 ## Concepts Airflow
@@ -82,6 +82,10 @@ ne fonctionnent que dans la copie locale, pas sur GitHub.
 | **schedule** | Fréquence de déclenchement : `None` (manuel) ou une expression cron | *à venir (10, 23)* |
 | **start_date / catchup** | Date de début logique du DAG. Avec `catchup=True`, il rattrape tous les intervalles passés depuis cette date | *à venir (13)* |
 | **Data interval / logical date** | Période de données traitée par un DAG Run, distincte du moment où il s'exécute | *à venir (23)* |
+| **Opérateur `>>`** | Déclare une dépendance : `a >> b` = b après a | 8 |
+| **BashOperator / EmptyOperator** | Opérateur qui lance une commande shell (le code de sortie 99 fait sauter la tâche) / opérateur qui ne fait rien, utilisé comme point de jonction | 8 |
+| **Modèle Jinja `{{ }}`** | Texte rempli par Airflow à l'exécution de chaque task instance (`{{ task_instance_key_str }}`), à ne pas confondre avec une f-string remplie par Python | 8 |
+| **Cron** | Notation d'un planning en 5 champs : minute, heure, jour du mois, mois, jour de la semaine. `0 0 * * *` = chaque jour à 00:00 | 8 |
 | **Retry** | Nouvelle tentative automatique d'une tâche en échec (`retries`, `retry_delay`) | *à venir (24)* |
 | **Sensor** | Tâche qui attend un événement (fichier présent, table disponible…) | support de cours |
 
@@ -96,6 +100,7 @@ ne fonctionnent que dans la copie locale, pas sur GitHub.
 | **Service** | Entrée de `docker-compose.yaml` (`postgres`, `airflow-scheduler`…) qui donne un ou plusieurs conteneurs | 3 |
 | **Volume lié** (*bind mount*) | Dossier du poste monté dans le conteneur (`./dags:/opt/airflow/dags`). Les deux côtés voient les mêmes fichiers, qui survivent à la suppression du conteneur (expérience de la section 5) | 3, 5 |
 | **Volume nommé** | Stockage géré par Docker (`tp_airflow_sncf_postgres-db-volume`). Il survit à `down` et est supprimé par `down -v` | 3, 6 |
+| **Inode** | Numéro qui identifie un fichier ou un dossier sur le disque. Un volume lié s'accroche à l'inode au démarrage du conteneur : si le dossier est supprimé puis recréé, le conteneur voit encore l'ancien (constaté en section 9, réparé par `docker compose restart`) | 9 |
 | **Healthcheck** | Commande périodique qui déclare un conteneur `healthy` ou `unhealthy`, état affiché par `docker compose ps`. Les 7 services étaient `healthy` en 78 s | 3, 6 |
 | **Profil** | Service démarré seulement à la demande (`flower`, `airflow-cli`) | 3 |
 | **[`.env`](../.env)** | Fichier de variables lu automatiquement par Compose pour remplacer les `${...}` du YAML. Il n'est pas versionné ; son modèle [`.env.example`](../.env.example) l'est | 4 |
