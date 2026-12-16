@@ -879,3 +879,184 @@ Conséquence pratique pour la suite : tout code placé **hors** des
 fonctions `@task` est exécuté à chaque analyse, soit environ toutes les
 30 s. On n'y met donc jamais d'appel à l'API SNCF ni de lecture de
 fichier volumineux. Ce travail va dans les tâches.
+
+## Section 11 — Tester l'API hors d'Airflow
+
+### Le test de l'énoncé
+
+`dags/test_api.py` a été créé (il est ignoré par Git), puis exécuté
+**dans** le conteneur du scheduler. On vérifie ainsi l'accès réseau et
+la bibliothèque `requests` de l'image, sans faire intervenir Airflow :
+
+```
+$ docker compose exec airflow-scheduler python /opt/airflow/dags/test_api.py
+dict_keys(['total_count', 'results'])
+Nombre total annoncé : 252
+Nombre reçu : 20
+Premier enregistrement : {'serviceattente': 'Piano en libre service', 'gare': 'La Baule-Escoublac', 'trigramme': 'LBE'}
+```
+
+Le fichier a ensuite été supprimé de `dags/`. Pendant ses 6 minutes de
+présence, le DAG processor ne l'a **jamais analysé** : aucun fichier
+`logs/dag_processor/…/test_api.py.log` n'a été créé. En mode prudent
+(`dag_discovery_safe_mode = True`, valeur par défaut), Airflow ignore
+tout fichier qui ne contient pas à la fois les mots `airflow` et `dag`
+(0 occurrence ici). Sans cette protection, l'appel à l'API placé au
+premier niveau du module aurait été lancé à chaque analyse du fichier
+(voir Q7). C'est une raison de plus de ne garder dans `dags/` que de
+vrais DAG.
+
+### Exploration complète dans un notebook
+
+Un enregistrement ne suffit pas à connaître le schéma. L'exploration a
+été menée sur **tout** le jeu dans
+[notebooks/01_exploration_api_sncf.ipynb](../notebooks/01_exploration_api_sncf.ipynb),
+exécuté avec le `.venv`. Ses sorties sont versionnées : ce sont les
+preuves de cette section. Constats du 15/12/2026, 15:32 UTC :
+
+| Point vérifié | Résultat |
+|---|---|
+| Champs déclarés par les métadonnées | `serviceattente`, `gare`, `trigramme` (type `text`) |
+| Fraîcheur | `modified = 2026-12-14T06:00:43+00:00`, `update_frequency = DAILY` |
+| Licence, producteur | ODbL, Gares & Connexions |
+| Pagination | 10 enregistrements par défaut, 100 au maximum (`limit=101` → HTTP 400), `offset + limit ≤ 10 000` |
+| Extraction paginée triée (`order_by=trigramme, serviceattente`) | 252 reçus = 252 annoncés, en 3 pages |
+| Jeux de clés | un seul, `(gare, serviceattente, trigramme)`, dans les 252 enregistrements |
+| Valeurs nulles ou vides, espaces superflus | 0 |
+| Trigrammes hors du format `^[A-Z]{3}$` | aucun |
+| Doublons exacts / sur (`trigramme`, `serviceattente`) | 0 / 0 |
+| Gares, trigrammes, services distincts | 202, 202, 6 |
+| `trigramme → gare` et `gare → trigramme` | vérifiées dans les deux sens |
+| Services par gare | 1 service : 162 gares ; 2 : 32 ; 3 : 6 ; 4 : 2 (Nîmes, Paris Gare de Lyon) |
+
+### Q8 — Quelles sont les clés exactes d'un enregistrement ?
+
+Un enregistrement contient **exactement trois clés**. On les a trouvées
+dans 100 % des 252 enregistrements, et ce sont les seuls champs déclarés
+par les métadonnées du jeu :
+
+| Clé exacte | Correspond à | Exemple |
+|---|---|---|
+| `serviceattente` | le **service** d'attente | `Piano en libre service` |
+| `gare` | le nom de la **gare** | `La Baule-Escoublac` |
+| `trigramme` | le **trigramme** de la gare | `LBE` |
+
+L'enveloppe de la réponse a, elle, deux clés : `total_count` et
+`results`.
+
+### Q9 — Pourquoi est-il risqué de coder une transformation avant d'avoir observé le schéma ?
+
+Parce qu'on coderait sur des suppositions, et que plusieurs d'entre
+elles auraient été fausses ici :
+
+- **Les noms de clés ne sont pas ceux qu'on devine.** L'énoncé parle de
+  « service » ; la clé s'appelle `serviceattente`, en un seul mot. Un
+  `df["service"]` échouerait avec une `KeyError`. Pire, un `.get("service")`
+  ne lèverait aucune erreur : il renverrait `None` partout, et le
+  pipeline chargerait des données vides en paraissant réussir.
+- **Le volume n'est pas celui qu'on reçoit.** Sans `limit`, l'API renvoie
+  10 lignes sur 252 ; le test de l'énoncé en reçoit 20. Une
+  transformation validée sur ces échantillons ignorerait 92 % du jeu sans
+  le moindre message. Il faut paginer, en respectant la limite de 100 par
+  page.
+- **Un échantillon ne prouve pas un schéma.** Un premier enregistrement
+  ne dit rien des autres : clés absentes, valeurs nulles, types
+  différents. Ici, tout est homogène, mais on ne le sait que parce que
+  les 252 enregistrements ont été contrôlés.
+- **Les règles de qualité et le grain viennent de l'observation.** Le
+  format du trigramme, l'unicité de (`trigramme`, `serviceattente`) et la
+  dépendance `trigramme → gare` ont été **mesurés**. Ils fondent les
+  contrôles de la section 17 et le grain de la section 12. Des règles
+  supposées pourraient bloquer un pipeline correct, ou laisser passer
+  des données fausses.
+- **Une source ouverte évolue** (mise à jour quotidienne) : l'observation
+  initiale sert de référence. Les contrôles qualité la reprendront à
+  chaque exécution, pour détecter un changement de schéma au lieu de le
+  subir.
+
+## Section 12 — Définir le besoin métier
+
+### Les trois tables et leur grain
+
+Le **grain** d'une table est ce que représente une de ses lignes. Il se
+traduit par une **clé** : les colonnes qui identifient une ligne de façon
+unique. Les noms de colonnes ci-dessous sont ceux du DAG de l'énoncé
+(`gare` → `station`, `trigramme` → `station_code`,
+`serviceattente` → `service_type`).
+
+| Table | Grain (une ligne par…) | Clé | Lignes attendues |
+|---|---|---|---|
+| `fact_services_gare` | service disponible dans une gare | (`station_code`, `service_type`) | 252 |
+| `agg_services_par_gare` | gare | `station_code` (`station` en dépend) | 202 |
+| `agg_services_par_type` | type de service | `service_type` | 6 |
+
+### Observations réelles
+
+Mesures faites le 16/12/2026 à 9 h 15 sur l'API lue en entier (252
+enregistrements). Le jeu n'a pas bougé depuis la veille : il est toujours
+daté du 14/12/2026, alors qu'il est annoncé comme quotidien.
+
+- **Le grain de la table de faits est vérifié.** Le couple
+  (`station_code`, `service_type`) n'a **aucun doublon**, et
+  (`station`, `service_type`) non plus. Une seule colonne ne suffit pas :
+  `station_code` seul a 50 doublons (une gare peut offrir plusieurs
+  services), `service_type` seul en a 246.
+- **Les tables d'agrégats se recoupent.** La somme de `service_count`
+  vaut 252 dans les 202 lignes par gare **et** dans les 6 lignes par type.
+  Ce sont les 252 lignes de la table de faits : rien n'est perdu ni
+  compté deux fois.
+- **Services par gare** : 162 gares en ont 1, 32 en ont 2, 6 en ont 3, et
+  2 en ont 4 (NMS et PLY).
+
+### Ce qui se passe quand on mélange deux grains
+
+Les deux erreurs ont été mesurées sur les données réelles :
+
+| Calcul | Grain respecté | Grain mélangé | Écart |
+|---|---|---|---|
+| Nombre de gares | `nunique` sur la fact : **202** | `count` sur la fact : 252 | +25 % |
+| Total des services | somme sur `agg_services_par_gare` : **252** | somme après jointure fact × agrégat par gare : 376 | +49 % |
+| Moyenne de services par gare | sur l'agrégat : **1,248** | sur la jointure : 1,492 | +20 % |
+
+La jointure ne change **pas le nombre de lignes** : chaque service
+trouve une seule ligne dans l'agrégat par gare, donc la jointure a 252
+lignes, comme la table de faits (mesuré). Ce qu'elle recopie, c'est une
+**valeur** : chaque ligne reçoit le total de sa gare. Une gare qui a *n*
+services occupe *n* lignes, et chacune porte la valeur *n*. En
+additionnant la colonne, cette gare compte donc *n* × *n* au lieu de *n*.
+On retrouve 376 = 162 × 1 + 32 × 4 + 6 × 9 + 2 × 16, alors que le bon
+total compte chaque ligne une fois : 252 = 162 × 1 + 32 × 2 + 6 × 3 +
+2 × 4. Le résultat paraît plausible, mais il est faux.
+
+L'autre forme du double compte multiplie, elle, les lignes. C'est le cas
+quand la clé n'est unique d'aucun côté de la jointure : joindre la table
+de faits à elle-même sur le trigramme donne **376 lignes** (mesuré), car
+chacune des *n* lignes d'une gare rencontre ses *n* lignes. Dans les deux
+cas, le grain non respecté produit le même *n* × *n*.
+
+### Q10 — Pourquoi doit-on préciser le grain avant de construire les agrégations ?
+
+Parce qu'un agrégat ne veut dire quelque chose que si l'on sait **ce que
+compte chaque ligne de départ**.
+
+- **Le grain fixe la clé, donc le `groupby`.** « Une ligne par gare »
+  impose de regrouper sur la gare, et « une ligne par type » sur le
+  service. Sans grain écrit, rien ne guide ce choix.
+- **Le grain fixe l'opération : `count` ou `nunique`.** Compter les
+  lignes de la table de faits donne des services (252) ; compter des gares
+  exige `nunique` (202). Se tromper donne +25 % (tableau ci-dessus).
+- **Le grain rend les contrôles possibles.** Si l'on sait qu'une ligne de
+  la fact = un couple (gare, service), on peut vérifier que ce couple est
+  unique (0 doublon mesuré) : c'est le contrôle `business_key_unique` de
+  la section 17. On peut aussi vérifier que chaque agrégat redonne bien
+  252 au total. Un grain non écrit ne se contrôle pas.
+- **Le grain évite les doubles comptes.** Joindre deux tables de
+  grains différents recopie un total sur plusieurs lignes : une somme
+  faite ensuite est fausse de +49 % ici, sans aucune erreur levée. Si la
+  clé n'est unique d'aucun côté, ce sont même les lignes qui se
+  multiplient. Le grain dit quelles tables
+  peuvent être combinées, et comment.
+- **Le grain dit aux utilisateurs comment lire la table.** « 54 » dans
+  `agg_services_par_type` veut dire « 54 gares ont un point de
+  rechargement ». Ce n'est vrai que parce qu'un service n'apparaît qu'une
+  fois par gare.
