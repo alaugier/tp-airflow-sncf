@@ -973,3 +973,77 @@ elles auraient été fausses ici :
   initiale sert de référence. Les contrôles qualité la reprendront à
   chaque exécution, pour détecter un changement de schéma au lieu de le
   subir.
+
+## Section 12 — Définir le besoin métier
+
+### Les trois tables et leur grain
+
+Le **grain** d'une table est ce que représente une de ses lignes. Il se
+traduit par une **clé** : les colonnes qui identifient une ligne de façon
+unique. Les noms de colonnes ci-dessous sont ceux du DAG de l'énoncé
+(`gare` → `station`, `trigramme` → `station_code`,
+`serviceattente` → `service_type`).
+
+| Table | Grain (une ligne par…) | Clé | Lignes attendues |
+|---|---|---|---|
+| `fact_services_gare` | service disponible dans une gare | (`station_code`, `service_type`) | 252 |
+| `agg_services_par_gare` | gare | `station_code` (`station` en dépend) | 202 |
+| `agg_services_par_type` | type de service | `service_type` | 6 |
+
+### Observations réelles
+
+Mesures faites le 16/12/2026 à 9 h 15 sur l'API lue en entier (252
+enregistrements). Le jeu n'a pas bougé depuis la veille : il est toujours
+daté du 14/12/2026, alors qu'il est annoncé comme quotidien.
+
+- **Le grain de la table de faits est vérifié.** Le couple
+  (`station_code`, `service_type`) n'a **aucun doublon**, et
+  (`station`, `service_type`) non plus. Une seule colonne ne suffit pas :
+  `station_code` seul a 50 doublons (une gare peut offrir plusieurs
+  services), `service_type` seul en a 246.
+- **Les tables d'agrégats se recoupent.** La somme de `service_count`
+  vaut 252 dans les 202 lignes par gare **et** dans les 6 lignes par type.
+  Ce sont les 252 lignes de la table de faits : rien n'est perdu ni
+  compté deux fois.
+- **Services par gare** : 162 gares en ont 1, 32 en ont 2, 6 en ont 3, et
+  2 en ont 4 (NMS et PLY).
+
+### Ce qui se passe quand on mélange deux grains
+
+Les deux erreurs ont été mesurées sur les données réelles :
+
+| Calcul | Grain respecté | Grain mélangé | Écart |
+|---|---|---|---|
+| Nombre de gares | `nunique` sur la fact : **202** | `count` sur la fact : 252 | +25 % |
+| Total des services | somme sur `agg_services_par_gare` : **252** | somme après jointure fact × agrégat par gare : 376 | +49 % |
+| Moyenne de services par gare | sur l'agrégat : **1,248** | sur la jointure : 1,492 | +20 % |
+
+La jointure recopie la ligne d'une gare sur chacun de ses services : une
+gare qui en a *n* est comptée *n* × *n* fois. On retrouve 376 =
+162 × 1 + 32 × 4 + 6 × 9 + 2 × 16. Le résultat paraît plausible, mais il
+est faux.
+
+### Q10 — Pourquoi doit-on préciser le grain avant de construire les agrégations ?
+
+Parce qu'un agrégat ne veut dire quelque chose que si l'on sait **ce que
+compte chaque ligne de départ**.
+
+- **Le grain fixe la clé, donc le `groupby`.** « Une ligne par gare »
+  impose de regrouper sur la gare, et « une ligne par type » sur le
+  service. Sans grain écrit, rien ne guide ce choix.
+- **Le grain fixe l'opération : `count` ou `nunique`.** Compter les
+  lignes de la table de faits donne des services (252) ; compter des gares
+  exige `nunique` (202). Se tromper donne +25 % (tableau ci-dessus).
+- **Le grain rend les contrôles possibles.** Si l'on sait qu'une ligne de
+  la fact = un couple (gare, service), on peut vérifier que ce couple est
+  unique (0 doublon mesuré) : c'est le contrôle `business_key_unique` de
+  la section 17. On peut aussi vérifier que chaque agrégat redonne bien
+  252 au total. Un grain non écrit ne se contrôle pas.
+- **Le grain évite les doubles comptes.** Joindre ou additionner deux
+  tables de grains différents multiplie des lignes en silence : +49 %
+  mesuré ici, sans aucune erreur levée. Le grain dit quelles tables
+  peuvent être combinées, et comment.
+- **Le grain dit aux utilisateurs comment lire la table.** « 54 » dans
+  `agg_services_par_type` veut dire « 54 gares ont un point de
+  rechargement ». Ce n'est vrai que parce qu'un service n'apparaît qu'une
+  fois par gare.

@@ -116,8 +116,9 @@ ne fonctionnent que dans la copie locale, pas sur GitHub.
 | **Dépendance fonctionnelle** | A → B : une valeur de A détermine une seule valeur de B. Vérifiée sur les données : `trigramme → gare` et `gare → trigramme` | 11 |
 | **Notebook** | Fichier `.ipynb` qui alterne texte et code et conserve les sorties ; utilisé pour l'exploration de l'API | 11 |
 | **Schéma** | Liste des champs réellement renvoyés et de leurs types : `serviceattente`, `gare`, `trigramme`, tous texte | 11 |
-| **Grain** | Ce que représente *une ligne* d'une table (« un service dans une gare », « une gare »…) | *à venir (12)* |
-| **Table de faits / agrégat** | Table détaillée (`fact_services_gare`) et tables résumées calculées à partir d'elle (`agg_*`) | *à venir (12)* |
+| **Grain** | Ce que représente *une ligne* d'une table (« un service dans une gare », « une gare »…). Il se traduit par une clé unique : (`trigramme`, `serviceattente`) pour la table de faits, 0 doublon mesuré | 12 |
+| **Table de faits / agrégat** | Table détaillée (`fact_services_gare`, 252 lignes) et tables résumées calculées à partir d'elle (`agg_*` : 202 gares, 6 types). Chaque agrégat redonne le total de la table de faits (252) | 12 |
+| **Double compte** (*fan-out*) | Erreur silencieuse quand on joint ou additionne deux tables de grains différents : les lignes se multiplient. Mesuré : 376 services au lieu de 252 après une jointure fait × agrégat par gare | 12 |
 | **Clé métier** | Colonnes qui identifient une ligne du point de vue métier, et qui servent à dédoublonner | *à venir (16)* |
 | **Pagination** | Lecture d'une API par pages successives (`limit`, `offset`). API SNCF : 10 lignes par défaut, 100 au maximum, `offset + limit ≤ 10 000` | 11, *à venir (15)* |
 | **Tri stable** | Ordre déterministe (`order_by`) qui garantit que deux pages ne se chevauchent pas. Retenu : `order_by=trigramme, serviceattente` | 11, *à venir (15)* |
@@ -155,9 +156,9 @@ Tables de la base analytique (grain défini en section 12) :
 
 | Table | Grain | État |
 |---|---|---|
-| `fact_services_gare` | un service disponible dans une gare | *à venir* |
-| `agg_services_par_gare` | une gare | *à venir* |
-| `agg_services_par_type` | un type de service | *à venir* |
+| `fact_services_gare` | un service disponible dans une gare (clé `station_code`, `service_type`) ; 252 lignes attendues | *à venir* |
+| `agg_services_par_gare` | une gare (clé `station_code`) ; 202 lignes attendues | *à venir* |
+| `agg_services_par_type` | un type de service (clé `service_type`) ; 6 lignes attendues | *à venir* |
 
 ### Données techniques d'Airflow
 

@@ -55,6 +55,7 @@ Ces commandes ont servi à **trancher** un choix, plutôt qu'à le supposer.
 | `sha256sum fichier` | Empreinte du fichier : deux empreintes égales = fichiers identiques | Le compose téléchargé est bien le fichier officiel, non modifié |
 | `curl -sfI <url> \| head -1` | Code HTTP d'une URL, sans télécharger le contenu | Le fichier de contraintes 3.13 existe-t-il ? (`HTTP/2 200`) |
 | `docker run --rm --entrypoint bash apache/airflow:3.3.2 -c 'python --version; pip list'` | Ce que contient **vraiment** l'image (Python, paquets) dans un conteneur jetable | Python 3.13 et non 3.12 ; pandas déjà présent dans l'image |
+| `.venv/bin/python -I mesure.py` | Lance un script de mesure avec le Python du `.venv` (pandas, requests), sans l'activer. `-I` (mode isolé) ignore le dossier courant et les variables `PYTHON*` : un fichier local nommé comme un module (`json.py`…) ne peut pas être importé à sa place | Unicité du grain et doubles comptes mesurés sur l'API réelle (section 12) |
 | `s=$(date +%s.%N); <commande>; e=$(date +%s.%N); echo "$e - $s" \| bc` | Durée d'une commande, en secondes | Coût de `_PIP_ADDITIONAL_REQUIREMENTS` : 1,54 s → 3,13 s (section 4) |
 
 ## Fichiers
@@ -98,6 +99,9 @@ et [.env](../.env) dans le dossier courant.
 | `docker compose exec airflow-scheduler bash` | Ouvre un terminal **dans** un conteneur en cours d'exécution |
 | `docker compose run --rm --no-deps <service> <commande>` | Lance un conteneur jetable (`--rm`) sans démarrer ses dépendances (`--no-deps`). Utilisé pour l'expérience du volume en section 5 |
 | `stat -c %i dags` / `docker compose exec airflow-worker stat -c %i /opt/airflow/dags` | Numéro d'inode du dossier sur le poste / dans le conteneur. S'ils diffèrent, le volume est accroché à un ancien dossier (section 9) |
+| `docker compose ps --format '{{.Service}}\t{{.Status}}'` | État de chaque service sur une ligne. `--format` reçoit un modèle Go : `{{.Champ}}` insère un champ, `\t` une tabulation |
+| `docker inspect -f '{{.Name}} {{.HostConfig.RestartPolicy.Name}} {{.State.StartedAt}}' $(docker compose ps -aq)` | Pour chaque conteneur du projet (`ps -aq` : identifiants seuls, `-a` : y compris arrêtés), sa politique de redémarrage et son heure de démarrage (UTC). Explique pourquoi la pile repart seule au démarrage de WSL : politique `always` |
+| `uptime -s` | Heure de démarrage de la machine (ici WSL), à comparer avec `StartedAt` |
 | `docker compose restart` | Redémarre les services sans les recréer ; rattache les volumes liés aux dossiers actuels |
 | `docker volume ls` | Liste les volumes nommés (`tp_airflow_sncf_postgres-db-volume`) |
 
@@ -105,7 +109,7 @@ et [.env](../.env) dans le dossier courant.
 
 | Commande | Effet | Données conservées ? |
 |---|---|---|
-| `docker compose stop` | Arrête les conteneurs sans les supprimer | Oui, tout |
+| `docker compose stop` | Arrête les conteneurs sans les supprimer. Avec `restart: always` (compose officiel), ils **repartent** au prochain démarrage de Docker, donc de WSL | Oui, tout |
 | `docker compose down` | Arrête **et supprime** les conteneurs et le réseau | Oui : la base PostgreSQL (volume nommé), `dags/`, `data/`, `logs/` |
 | `docker compose down -v` | Supprime aussi les volumes nommés | **Non** pour la base Airflow : historique des runs et compte `airflow` perdus. `airflow-init` est à relancer |
 | `docker stop $(cat liste.txt)` | Arrête des conteneurs précis, ceux d'un autre projet par exemple | Oui. Utilisé pour DATA CORE ; `docker start $(cat liste.txt)` les relance |

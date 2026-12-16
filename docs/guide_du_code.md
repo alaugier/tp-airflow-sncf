@@ -26,7 +26,7 @@ chaque section du TP qui produit du code.
 | [.env.example](../.env.example) | Modèle du `.env` (le vrai `.env` n'est pas versionné) | section 4 |
 | [dags/](../dags/) | Fichiers de DAG lus par Airflow (`/opt/airflow/dags` dans les conteneurs) | section 2 |
 | [dags/00_prise_en_main.py](../dags/00_prise_en_main.py) | Premier DAG TaskFlow : deux tâches qui écrivent dans les logs | section 10 |
-| [notebooks/01_exploration_api_sncf.ipynb](../notebooks/01_exploration_api_sncf.ipynb) | Exploration réelle de l'API SNCF, sorties versionnées (Q8, Q9) | section 11 |
+| [notebooks/01_exploration_api_sncf.ipynb](../notebooks/01_exploration_api_sncf.ipynb) | Exploration réelle de l'API SNCF, sorties versionnées (Q8, Q9) et vérification du grain des tables cibles (Q10) | sections 11 et 12 |
 | [plugins/](../plugins/) | Extensions Airflow (inutilisé dans le TP, attendu par le compose officiel) | section 2 |
 | [config/](../config/) | Configuration Airflow montée dans les conteneurs (`airflow.cfg` non versionné) | section 2 |
 | [data/](../data/) | Données du pipeline : JSON brut, Parquet, base SQLite (seule la base est versionnée) | section 2 |

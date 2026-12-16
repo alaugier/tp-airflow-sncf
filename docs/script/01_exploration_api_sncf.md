@@ -120,3 +120,26 @@ print("trigramme -> gare vérifiée :", bool((gares_par_trigramme == 1).all()))
 le nombre de gares différentes. Si ce nombre vaut 1 partout (`.all()`),
 le trigramme **détermine** la gare : c'est une dépendance fonctionnelle,
 vérifiée sur les données au lieu d'être supposée.
+
+## 7. Vérifier un grain et mesurer un double compte
+
+```python
+for cles in (["trigramme", "serviceattente"], ["gare", "serviceattente"], ["trigramme"], ["serviceattente"]):
+    print(f"Doublons sur {cles} : {df.duplicated(cles).sum()}")
+```
+
+La boucle `for` parcourt un tuple de listes de colonnes : chaque liste est
+une **clé candidate**. `df.duplicated(cles)` renvoie une série de booléens,
+vraie pour chaque ligne dont la combinaison de valeurs a déjà été vue plus
+haut. `.sum()` compte les `True` (un booléen vaut 0 ou 1). Zéro doublon :
+la clé identifie bien chaque ligne, c'est le grain de la table.
+
+```python
+jointure = df.merge(par_gare, on=["gare", "trigramme"])
+```
+
+`merge` joint deux tables sur des colonnes communes, comme un `JOIN` SQL.
+Ici, la ligne d'une gare dans `par_gare` est recopiée sur **chacun** de ses
+services dans `df`. Le total `nb_services` est donc répété : additionné,
+il donne 376 au lieu de 252. C'est le double compte qui menace quand on
+mélange deux grains (Q10).

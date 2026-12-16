@@ -8,6 +8,7 @@
 \usepackage{booktabs}
 \usepackage{longtable}
 \usepackage{array}
+\usepackage{amssymb} % \checkmark
 \usepackage{listings}
 \usepackage{graphicx}
 \usepackage[section]{placeins}
@@ -479,6 +480,63 @@ les pages ne se chevauchent pas (figure~\ref{fig:pagination}).
 \caption{Trois pages de 100 au plus. La boucle s'arrête à la première
 page incomplète.}
 \label{fig:pagination}
+\end{figure}
+
+\subsection{Grain des tables cibles}
+Le \emph{grain} d'une table est ce que représente une de ses lignes. Il
+se traduit par une clé unique, vérifiée sur les données le 16/12/2026
+(tableau~\ref{tab:grain}).
+
+\begin{table}[htbp]
+\centering
+\small
+\begin{tabular}{>{\raggedright\arraybackslash}p{4.3cm}>{\raggedright\arraybackslash}p{3.4cm}>{\raggedright\arraybackslash}p{4.2cm}r}
+\toprule
+Table & Une ligne par\ldots & Clé (doublons mesurés) & Lignes \\
+\midrule
+\texttt{fact\_services\_gare} & service dans une gare & (trigramme, service) : 0 & 252 \\
+\texttt{agg\_services\_par\_gare} & gare & trigramme : 0 & 202 \\
+\texttt{agg\_services\_par\_type} & type de service & service : 0 & 6 \\
+\bottomrule
+\end{tabular}
+\caption{Les trois grains. Le trigramme seul a 50 doublons dans la table
+de faits, le service seul 246 : une colonne ne suffit pas. Les deux
+agrégats totalisent chacun 252 services.}
+\label{tab:grain}
+\end{table}
+
+Préciser le grain avant d'agréger (Q10) fixe la clé du \texttt{groupby},
+le choix entre \texttt{count} et \texttt{nunique}, et rend les contrôles
+possibles (unicité de la clé, totaux qui se recoupent). Sans lui, on
+mélange des grains sans qu'aucune erreur ne soit levée
+(figure~\ref{fig:fanout}) : compter les gares avec \texttt{count} donne
+252 au lieu de 202 (+25\,\%), et additionner le total par gare après une
+jointure avec la table de faits donne 376 services au lieu de 252
+(+49\,\%), car une gare à $n$ services y est comptée $n \times n$ fois :
+$162 \times 1 + 32 \times 4 + 6 \times 9 + 2 \times 16 = 376$.
+
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}[r/.style={draw, minimum width=3.8cm, minimum height=0.55cm, font=\scriptsize, fill=blue!8},
+                    g/.style={draw, minimum width=2.2cm, minimum height=0.55cm, font=\scriptsize, fill=green!12},
+                    j/.style={draw, minimum width=4.3cm, minimum height=0.55cm, font=\scriptsize, fill=red!10}]
+  \foreach \i/\s in {0/Piano, 1/Work \& Station, 2/Rechargement, 3/Distributeur} {
+    \node[r] (f\i) at (0,-0.55*\i) {NMS \quad \s};
+    \node[j] (j\i) at (9.6,-0.55*\i) {NMS \quad \s \quad \textbf{4}};
+  }
+  \node[g] (g) at (4.7,-0.825) {NMS \quad \textbf{4}};
+  \node[font=\small\bfseries, above=1mm of f0] {fact (4 lignes)};
+  \node[font=\small\bfseries, above=1mm of g, yshift=0.55cm] {agg par gare};
+  \node[font=\small\bfseries, above=1mm of j0] {jointure fact $\times$ agg};
+  \draw[->] (f1.east) -- node[above, font=\scriptsize] {groupby} (g.west);
+  \draw[->] (g.east) -- node[above, font=\scriptsize] {merge} (j1.west);
+  \node[font=\scriptsize, below=1mm of g, yshift=-0.55cm] {somme : 4 \checkmark};
+  \node[font=\scriptsize, below=1mm of j3, text=red!70!black] {somme : 4 + 4 + 4 + 4 = 16 \texttimes};
+\end{tikzpicture}
+\caption{Double compte sur la gare NMS (4 services). L'agrégat porte un
+total par gare ; recopié sur chaque service par la jointure, il est
+additionné quatre fois.}
+\label{fig:fanout}
 \end{figure}
 
 \section{Architecture du DAG}
