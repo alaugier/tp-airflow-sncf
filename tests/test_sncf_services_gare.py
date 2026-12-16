@@ -1,4 +1,4 @@
-"""Tests de non-régression du DAG ``sncf_services_gare`` (structure).
+"""Tests de non-régression du DAG ``sncf_services_gare`` (structure et tâches).
 
 Ils fixent les choix de la section 13 : un changement involontaire de
 planification, de rattrapage, de relances ou de chemins fait échouer la CI.
@@ -143,3 +143,142 @@ def test_check_api_propage_une_erreur_http(dag: Any) -> None:
         pytest.raises(requests.HTTPError),
     ):
         dag.get_task("check_api").python_callable()
+
+
+def _fausse_api(donnees: list[dict[str, str]], apres_page_1: Any = None) -> Any:
+    """Fabrique un faux ``requests.get`` qui découpe ``donnees`` comme l'API.
+
+    Chaque appel renvoie ``donnees[offset : offset + limit]``, comme l'API
+    Explore avec ``limit`` et ``offset``.
+
+    Args:
+        donnees: Enregistrements « côté serveur », déjà dans l'ordre du tri.
+        apres_page_1: Fonction appelée après le premier appel, pour modifier
+            les données entre deux pages (Q15).
+
+    Returns:
+        Une fonction à passer en ``side_effect`` de ``patch``.
+    """
+    appels = 0
+
+    def get(url: str, params: dict[str, Any], timeout: int) -> Any:
+        nonlocal appels
+        debut = params["offset"]
+        page = donnees[debut : debut + params["limit"]]
+        appels += 1
+        if appels == 1 and apres_page_1 is not None:
+            apres_page_1(donnees)
+        return _reponse_api({"total_count": len(donnees), "results": page})
+
+    return get
+
+
+def _enregistrements(nombre: int) -> list[dict[str, str]]:
+    """Fabrique ``nombre`` enregistrements distincts, triés par gare puis service.
+
+    Args:
+        nombre: Nombre d'enregistrements voulus.
+
+    Returns:
+        Des enregistrements aux trois clés du jeu SNCF.
+    """
+    return [
+        {"gare": f"Gare {i:03d}", "trigramme": f"G{i:02d}", "serviceattente": "Piano"}
+        for i in range(nombre)
+    ]
+
+
+@pytest.fixture
+def extraire(dag: Any, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Any:
+    """Renvoie la fonction de ``extract_services``, qui écrit dans ``tmp_path``.
+
+    Les constantes du DAG sont lues dans les globales du module du DAG :
+    on les remplace le temps du test, pour ne pas écrire dans /opt/airflow.
+
+    Returns:
+        La fonction Python de la tâche ``extract_services``.
+    """
+    fonction = dag.get_task("extract_services").python_callable
+    monkeypatch.setitem(fonction.__globals__, "DATA_DIR", tmp_path)
+    monkeypatch.setitem(fonction.__globals__, "RAW_FILE", tmp_path / "brut.json")
+    return fonction
+
+
+@pytest.mark.parametrize(
+    ("nombre", "appels_attendus"),
+    [
+        (252, 3),  # le jeu réel : 100 + 100 + 52, la page 3 incomplète arrête
+        (140, 2),  # 100 + 40 : s'arrête dès la page 2
+        (200, 3),  # 100 + 100 + 0 : une page vide confirme la fin
+    ],
+)
+def test_extract_services_lit_toutes_les_pages(
+    extraire: Any, tmp_path: Path, nombre: int, appels_attendus: int
+) -> None:
+    """Vérifie la pagination, l'arrêt sur la dernière page et le fichier écrit."""
+    import json
+    from unittest.mock import patch
+
+    donnees = _enregistrements(nombre)
+    with patch("requests.get", side_effect=_fausse_api(donnees)) as faux_get:
+        chemin = extraire()
+
+    assert chemin == str(tmp_path / "brut.json")
+    assert json.loads(Path(chemin).read_text(encoding="utf-8")) == donnees
+    assert faux_get.call_count == appels_attendus
+    params = [appel.kwargs["params"] for appel in faux_get.call_args_list]
+    assert [p["offset"] for p in params] == [0, 100, 200][:appels_attendus]
+    assert {p["order_by"] for p in params} == {"gare, serviceattente"}
+    assert not (tmp_path / "brut.json.tmp").exists()
+
+
+def test_extract_services_signale_le_plafond(
+    extraire: Any, caplog: pytest.LogCaptureFixture
+) -> None:
+    """Vérifie l'avertissement quand les 3 pages sont pleines (lignes au-delà)."""
+    from unittest.mock import patch
+
+    with patch("requests.get", side_effect=_fausse_api(_enregistrements(350))):
+        extraire()
+    assert "Plafond de 3 pages atteint" in caplog.text
+
+
+def test_extract_services_n_ecrit_rien_si_une_page_echoue(extraire: Any, tmp_path: Path) -> None:
+    """Vérifie qu'une erreur HTTP en page 2 fait échouer la tâche sans fichier."""
+    from unittest.mock import patch
+
+    import requests
+
+    reponses = [
+        _reponse_api({"results": _enregistrements(100)}),
+        _reponse_api({}, statut=503),
+    ]
+    with patch("requests.get", side_effect=reponses), pytest.raises(requests.HTTPError):
+        extraire()
+    assert list(tmp_path.iterdir()) == []
+
+
+def test_insertion_entre_deux_pages_duplique_une_ligne(extraire: Any) -> None:
+    """Montre la limite de la pagination par offset (Q15), même avec un tri stable.
+
+    Une ligne qui se range en tête est ajoutée après la lecture de la page 1 :
+    tout glisse d'un rang, la dernière ligne de la page 1 revient en tête de
+    la page 2. Le tri rend l'effet prévisible et détectable (doublon de clé),
+    il ne l'empêche pas : c'est le rôle du contrôle qualité (section 17).
+    """
+    import json
+    from unittest.mock import patch
+
+    donnees = _enregistrements(252)
+    nouvelle = {"gare": "Abbeville", "trigramme": "ABB", "serviceattente": "Piano"}
+    with patch(
+        "requests.get",
+        side_effect=_fausse_api(donnees, apres_page_1=lambda d: d.insert(0, nouvelle)),
+    ):
+        chemin = extraire()
+
+    lus = json.loads(Path(chemin).read_text(encoding="utf-8"))
+    cles = [(r["gare"], r["serviceattente"]) for r in lus]
+    assert len(lus) == 253  # 100 + 100 + 53 : autant que le serveur en compte…
+    assert len(set(cles)) == 252  # … mais une ligne est lue deux fois
+    assert nouvelle not in lus  # et la nouvelle n'est jamais lue

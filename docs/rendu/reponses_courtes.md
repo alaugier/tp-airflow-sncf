@@ -109,3 +109,11 @@ Une réponse vide n'est pas une erreur HTTP : mesuré, l'API renvoie 200 et
 explicite, le run serait vert et le chargement remplacerait les tables de
 la veille par des tables vides. L'exception arrête le DAG avant
 l'extraction, préserve la base et déclenche les relances prévues.
+
+## Q14
+
+Ce qu'une tâche renvoie devient un XCom, stocké dans la base de métadonnées d'Airflow. Mesuré : le chemin occupe 42 octets, le fichier JSON 28 235. Les XCom sont faits pour des métadonnées (un compte, un chemin), pas pour des données métier, qui grossissent et ralentiraient l'ordonnanceur. Le fichier reste aussi consultable et réutilisable après le run. Condition : toutes les tâches voient le même disque, ici le volume `/opt/airflow/data`.
+
+## Q15
+
+La pagination par `offset` repose sur les rangs. Si une ligne est ajoutée entre deux appels, les rangs glissent : une ligne déjà lue est relue (doublon) et une autre n'est jamais lue (oubli), sans aucune erreur HTTP. Sans tri, l'ordre n'est même pas garanti d'un appel à l'autre. Le tri stable (`gare, serviceattente`, paire unique) rend l'effet prévisible et détectable, d'où le contrôle d'unicité de la section 17.

@@ -1243,3 +1243,139 @@ passer. Sans contrôle explicite, la tâche réussirait.
 - **C'est un contrôle de la source, pas des données** : il protège tout
   le pipeline pour un coût d'une ligne demandée. Les contrôles de qualité
   détaillés viendront en section 17.
+
+### Complément : que fait exactement `limit=1` ?
+
+`limit` fixe le **nombre d'enregistrements renvoyés dans `results`**. Il
+ne change pas `total_count`, qui compte tout ce qui correspond à la
+requête côté serveur. Mesuré le 16/12/2026 (preuve 14 de l'annexe E) :
+
+| Requête | `total_count` | Lignes dans `results` | Taille de la réponse |
+|---|---|---|---|
+| `limit=1` | 252 | 1 | 129 octets |
+| `limit=3` | 252 | 3 | — |
+| sans `limit` | 252 | 10 (valeur par défaut de l'API) | — |
+| `limit=100` | 252 | 100 | 9 481 octets |
+| `limit=101` | — | refusée : `InvalidRESTParameterError`, « -1 <= limit <= 100 is expected » | — |
+
+Réponse complète à `limit=1` :
+
+```json
+{"total_count": 252,
+ "results": [{"serviceattente": "Work & Station", "gare": "Ablon", "trigramme": "ABL"}]}
+```
+
+`check_api` n'a besoin que de deux informations : l'API répond-elle, et
+annonce-t-elle au moins une ligne ? Une ligne suffit pour les deux, et
+`total_count` donne en plus le volume total **sans le télécharger** :
+70 fois moins de données qu'une page de 100. C'est l'équivalent d'un
+`SELECT COUNT(*)` accompagné d'un `LIMIT 1` en SQL. Le plafond de 100
+explique aussi la section 15 : au-delà, il faut **paginer**.
+
+## Section 15 — Tâche d'extraction paginée
+
+### Ce qui a été fait
+
+La tâche `extract_services` du [DAG](../dags/sncf_services_gare.py)
+complète les trois TODO de l'énoncé :
+
+- **tri stable** : `order_by="gare, serviceattente"`. Mesuré : la paire
+  (gare, serviceattente) est **unique** sur les 252 lignes, donc l'ordre
+  est **total** (deux lignes ne sont jamais à égalité). Un tri sur la
+  seule gare laisserait des ex æquo (40 gares ont plusieurs services),
+  dont l'ordre relatif pourrait changer d'un appel à l'autre. Le notebook
+  de la section 11 triait par (trigramme, serviceattente) : le DAG suit la
+  formulation de l'énoncé (« la gare et le service »). Les deux tris sont
+  des ordres totaux, car gare et trigramme se correspondent un pour un
+  (202 gares, 202 trigrammes, mesuré) ;
+- **accumulation** : `all_records.extend(records)` ;
+- **écriture JSON** dans `RAW_FILE`, avec `ensure_ascii=False` (les
+  accents restent lisibles : « Achères Ville » et non `Achères`).
+
+Trois ajouts, justifiés :
+
+- les paramètres sont des **constantes du module** (`PAGE_SIZE = 100`,
+  `PAGE_COUNT = 3`, `ORDER_BY`), documentées et vérifiables par les tests ;
+- l'écriture est **atomique** : le JSON est écrit dans
+  `services_gare_raw.json.tmp`, puis **renommé** (`replace`). Un
+  renommage dans un même dossier est instantané : une tâche coupée en
+  cours d'écriture laisse l'ancien fichier intact, jamais un JSON tronqué
+  que la transformation lirait ;
+- un **avertissement** si les 3 pages sont pleines (`for … else`) : la
+  boucle n'a pas trouvé la dernière page, des lignes peuvent manquer au
+  delà de 300. Aujourd'hui 252 lignes, mais le jeu peut grossir.
+
+`extract_services` est placée après `check_api` (`check_api() >>
+extract_services()`) : on n'extrait que si la source a été validée.
+
+### Observations réelles
+
+- **Run réel** `manual__2026-12-16T13:16:20` : les deux tâches réussissent
+  (`extract_services` en 0,9 s). Log : `Page 1 : 100 lignes`,
+  `Page 2 : 100 lignes`, `Page 3 : 52 lignes` (incomplète : arrêt),
+  `Extraction terminée : 252 lignes`. Fichier
+  `data/services_gare_raw.json` : 28 235 octets, 252 lignes, **252 paires
+  (gare, service) distinctes**, les 3 clés présentes sur chaque ligne,
+  propriétaire `alaugier` (grâce à `AIRFLOW_UID`).
+- **XCom**, lu dans la base d'Airflow (table `xcom`) : `check_api` →
+  `252` (3 octets), `extract_services` →
+  `"/opt/airflow/data/services_gare_raw.json"` (**42 octets**), pour un
+  fichier de 28 235 octets.
+- **Second run** `manual__2026-12-16T13:17:14` : le fichier est réécrit
+  (14:17:18) avec la **même empreinte SHA-256** ; aucun `.tmp` ne reste.
+  Relancer l'extraction remplace, elle n'accumule pas.
+- **Avec ou sans tri, sur 3 pages lues de suite, aucun doublon** :
+  252 clés distinctes dans les trois cas testés (sans `order_by`, par
+  gare puis service, par trigramme puis service). Le problème de Q15 ne
+  se voit donc pas sur un jeu figé : il a été **reproduit dans un test**,
+  avec une fausse API qui insère une ligne entre deux pages.
+- **Tests** : 17 passés, dont 6 pour l'extraction (3 cas de pagination
+  avec 252, 140 et 200 lignes ; plafond atteint ; erreur HTTP en page 2
+  sans fichier écrit ; insertion entre deux pages).
+
+### Q14 — Pourquoi la tâche renvoie-t-elle un chemin plutôt que le contenu complet des enregistrements ?
+
+Parce que ce qu'une tâche renvoie devient un **XCom**, stocké dans la
+**base de métadonnées** d'Airflow (PostgreSQL ici), et relu par la tâche
+suivante.
+
+- **Mesuré** : le chemin occupe 42 octets dans la table `xcom` ; les
+  données en font 28 235 aujourd'hui. Sur un jeu plus gros (des millions
+  de lignes), la base d'Airflow se remplirait de données métier qui n'ont
+  rien à y faire, et chaque lecture d'XCom ralentirait l'ordonnanceur.
+- **Les XCom sont faits pour des métadonnées** : un compte, un chemin, un
+  identifiant. Les données vont dans un **stockage fait pour elles**
+  (fichier, base, stockage objet) ; l'XCom dit seulement *où* elles sont.
+- **Le fichier reste après le run** : on peut l'ouvrir, le vérifier, et
+  relancer la transformation seule sans rappeler l'API.
+- **Limite à connaître** : le chemin n'a de sens que si la tâche suivante
+  voit le **même disque**. Ici c'est vrai : tous les workers montent
+  `data/` sur `/opt/airflow/data`. Avec des workers sur des machines
+  différentes, il faudrait un stockage partagé (S3, MinIO…).
+
+### Q15 — Quel problème apparaîtrait si l'API ajoutait de nouvelles données entre deux pages paginées sans tri stable ?
+
+La pagination par `offset` demande « les 100 lignes à partir du rang
+100 ». Si l'ordre ou le contenu change entre deux appels, les **rangs
+glissent** et les pages ne se raccordent plus :
+
+- **des doublons** : une ligne déjà lue en page 1 est repoussée en
+  page 2 et relue ;
+- **des oublis** : une ligne passe d'une page pas encore lue à une page
+  déjà lue, et n'est jamais lue ;
+- **sans erreur visible** : chaque appel répond 200, le nombre de lignes
+  peut même sembler juste.
+
+Sans tri, c'est pire : l'ordre n'est pas garanti **même sans nouvelle
+donnée**, et le mélange est imprévisible. Avec un tri stable, le
+résultat est reproductible et l'effet d'une insertion devient
+**prévisible et détectable**. Le test
+`test_insertion_entre_deux_pages_duplique_une_ligne` le montre : une
+ligne insérée en tête après la page 1 fait lire 253 lignes, dont
+**une en double**, et la nouvelle ligne n'est **jamais lue**.
+
+Le tri seul ne suffit donc pas : il faut aussi **contrôler l'unicité de
+la clé** après l'extraction (section 17). Les remèdes complets sont une
+pagination par clé (`where gare > dernière gare lue` plutôt qu'un
+`offset`) ou un export en un seul appel. Ici le risque est faible : le
+jeu change rarement et l'extraction dure moins d'une seconde.

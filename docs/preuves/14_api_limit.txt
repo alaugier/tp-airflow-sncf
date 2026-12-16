@@ -1,0 +1,8 @@
+# 16/12/2026 14:18:18 CET | code de sortie : 0 | avertissements FERNET_KEY masqués : 0
+alaugier@GIGABYTE:~/projets/data_eng/tp_airflow_sncf$ U='https://ressources.data.sncf.com/api/explore/v2.1/catalog/datasets/service-d-attente-en-gare-api/records'; for l in 1 3 101; do echo "--- limit=$l"; curl -s -G "$U" --data-urlencode "limit=$l" --data-urlencode 'order_by=gare, serviceattente' | python3 -m json.tool --compact --no-ensure-ascii; done
+--- limit=1
+{"total_count":252,"results":[{"serviceattente":"Work & Station","gare":"Ablon","trigramme":"ABL"}]}
+--- limit=3
+{"total_count":252,"results":[{"serviceattente":"Work & Station","gare":"Ablon","trigramme":"ABL"},{"serviceattente":"Work & Station","gare":"Achères Ville","trigramme":"ACW"},{"serviceattente":"Distributeur d'Histoires Courtes","gare":"Aéroport Charles de Gaulle 2 TGV","trigramme":"RYT"}]}
+--- limit=101
+{"error_code":"InvalidRESTParameterError","message":"Invalid value for limit API parameter: 101 was found but -1 <= limit <= 100 is expected."}

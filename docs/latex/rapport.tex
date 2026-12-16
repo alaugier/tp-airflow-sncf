@@ -466,7 +466,10 @@ page (\texttt{limit=101} : HTTP 400), et plafonne \texttt{offset +
 limit} à 10\,000. Une transformation testée sur le premier appel aurait
 ignoré 92\,\% du jeu sans erreur (Q9). L'extraction lit donc des pages de
 100, triées par \texttt{order\_by=trigramme, serviceattente} pour que
-les pages ne se chevauchent pas (figure~\ref{fig:pagination}).
+les pages ne se chevauchent pas (figure~\ref{fig:pagination}). Le DAG
+(section~\ref{sec:extract}) suit la formulation de l'énoncé et trie par
+(gare, serviceattente) : même résultat, car gare et trigramme se
+correspondent un pour un (202 et 202, mesuré).
 
 \begin{figure}[htbp]
 \centering
@@ -631,6 +634,64 @@ tables de la veille par des tables vides (Q13).
 \caption{Les deux contrôles de \texttt{check\_api}. \texttt{raise\_for\_status}
 ne couvre que le premier.}
 \label{fig:checkapi}
+\end{figure}
+
+\subsection{Extraire : \texttt{extract\_services}}\label{sec:extract}
+La deuxième tâche lit l'API par pages de 100 (le maximum accepté),
+triées par (gare, serviceattente), et s'arrête à la première page
+incomplète. Run réel : 100, 100, puis 52 lignes, soit 252 enregistrements
+et 252 paires distinctes. Trois choix la rendent sûre :
+\begin{itemize}
+\item \textbf{un chemin en XCom, pas les données} (Q14) : mesuré dans la
+base d'Airflow, l'XCom pèse 42~octets, le fichier JSON 28\,235 ;
+\item \textbf{une écriture atomique} : le JSON est écrit dans un
+\texttt{.tmp}, puis renommé ; une tâche interrompue ne laisse jamais de
+fichier tronqué. Rejouée, la tâche réécrit un fichier à l'empreinte
+SHA-256 identique ;
+\item \textbf{un avertissement si les 3 pages sont pleines} : il resterait
+peut-être des lignes au-delà de 300.
+\end{itemize}
+
+Le tri stable rend les pages reproductibles, mais ne protège pas d'une
+\textbf{insertion entre deux appels} (Q15). La pagination par
+\texttt{offset} repose sur des rangs : une ligne ajoutée en tête après
+la lecture de la page~1 décale tout d'un rang (figure~\ref{fig:offset}).
+Un test le reproduit avec une fausse API : 253 lignes lues, une en
+double, la nouvelle jamais lue. D'où le contrôle d'unicité de la clé à
+la section~17.
+
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}[
+    c/.style={draw, minimum width=1.5cm, minimum height=0.75cm, font=\scriptsize, align=center},
+    lu1/.style={c, fill=green!15}, lu2/.style={c, fill=blue!12},
+    dbl/.style={c, fill=red!20, very thick}, neuf/.style={c, fill=orange!25}]
+  \node[font=\small, anchor=east] at (-0.95,0) {appel 1};
+  \node[lu1] at (0,0) {A\\rang 0};
+  \node[lu1] at (1.5,0) {B\\rang 1};
+  \node[c, draw=none] at (3,0) {\dots};
+  \node[dbl] at (4.5,0) {C\\rang 99};
+  \node[c] at (6,0) {D\\rang 100};
+  \node[c] at (7.5,0) {E\\rang 101};
+  \node[c, draw=none] at (9,0) {\dots};
+  \node[font=\scriptsize, text=green!40!black] at (2.25,0.65) {page 1 lue : rangs 0 à 99};
+  \node[font=\small, anchor=east] at (-0.95,-1.8) {appel 2};
+  \node[neuf] at (0,-1.8) {N\\rang 0};
+  \node[c] at (1.5,-1.8) {A\\rang 1};
+  \node[c, draw=none] at (3,-1.8) {\dots};
+  \node[c] at (4.5,-1.8) {B'\\rang 99};
+  \node[dbl] at (6,-1.8) {C\\rang 100};
+  \node[lu2] at (7.5,-1.8) {D\\rang 101};
+  \node[c, draw=none] at (9,-1.8) {\dots};
+  \node[font=\scriptsize, text=blue!50!black] at (6.75,-2.45) {page 2 lue : rangs 100 à 199};
+  \node[font=\scriptsize, text=orange!60!black, align=center] at (0,-2.65) {N insérée,\\jamais lue};
+  \draw[->, red!70!black, thick] (4.5,-0.4) -- node[left, font=\scriptsize, pos=0.45] {C lue deux fois} (6,-1.4);
+\end{tikzpicture}
+\caption{Pagination par \texttt{offset} : une ligne N insérée en tête
+entre deux appels fait glisser les rangs. C, dernière ligne de la page~1,
+revient en tête de la page~2 ; N n'est jamais lue. Aucune erreur HTTP ne
+le signale.}
+\label{fig:offset}
 \end{figure}
 
 \section{Exploitation}

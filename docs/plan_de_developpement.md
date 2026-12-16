@@ -136,6 +136,9 @@ rapport court `docs/latex/rapport.tex` compilé en PDF.
 | 16/12/2026 | 13 | `pandas` et `requests` importés dans les tâches, pas en tête du DAG (écart au squelette de l'énoncé) | Code de premier niveau réexécuté à chaque analyse : 0,05 s → 0,08 à 0,12 s mesurés dans le DAG processor ; cohérent avec l'import de `sqlite3` dans la tâche de l'énoncé |
 | 16/12/2026 | 13 | Rendu Word/PDF des réponses courtes (5 lignes au plus) et annexe E des preuves d'exécution (issue #18), à la demande de l'apprenant | Les formateurs attendent des réponses brèves ; `reponses_questions.md` reste la version détaillée. Word et PDF générés en local et non versionnés (ils reproduisent l'énoncé, comme `docs/brief/`). Preuves : sorties réelles rendues en images, plus des captures d'écran de l'apprenant |
 | 16/12/2026 | 13 | Annexe « Docker et les processus sous Linux » : idée notée, à arbitrer à la clôture | Proposée par l'apprenant après Q11 ; non prioritaire devant la partie 4 |
+| 16/12/2026 | 15 | Tri de l'extraction sur (gare, serviceattente), comme l'énoncé, et non (trigramme, serviceattente) comme le notebook | Les deux paires sont uniques (ordre total) : gare ↔ trigramme est bijectif, 202/202 mesuré |
+| 16/12/2026 | 15 | Écriture atomique du JSON brut (`.tmp` puis `replace`) et avertissement si les 3 pages sont pleines (ajouts à l'énoncé) | Une tâche interrompue ne laisse pas de fichier tronqué ; un jeu qui dépasse 300 lignes ne serait plus tronqué en silence |
+| 16/12/2026 | 15 | Preuves rendues au style Windows Terminal / Ubuntu ; captures de l'apprenant collées dans la conversation et enregistrées par Claude | Remarque de l'apprenant : le premier rendu imitait un terminal macOS ; passer par la Galerie de Windows pour enregistrer une capture est laborieux |
 
 ## Découpage
 
@@ -198,6 +201,9 @@ gantt
     Section 11, milestones                :done, p3a, 2026-12-15 16:25, 45m
     Section 12, annexe pandas, v0.3.0     :done, p3b, 2026-12-16 09:07, 84m
     v0.3.0                                :milestone, m3, 2026-12-16 10:31, 0m
+    section Partie 4
+    Sections 13 et 14, rendu et preuves   :done, p4a, 2026-12-16 10:31, 123m
+    Section 15                            :done, p4b, 2026-12-16 14:12, 30m
 ```
 
 | Étape | Prévu | Réalisé | Rapport |

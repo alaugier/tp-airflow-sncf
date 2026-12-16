@@ -86,6 +86,8 @@ ne fonctionnent que dans la copie locale, pas sur GitHub.
 | **start_date / catchup** | Date de début du calendrier du DAG. Avec `catchup=True`, il rattrape tous les intervalles passés depuis cette date : 349 runs pour un DAG quotidien démarré le 01/01/2026 (calculé avec la *timetable* d'Airflow). Valeur par défaut d'Airflow 3 : `False` (`scheduler.catchup_by_default`) | 13 |
 | **default_args** | Paramètres du `@dag` appliqués à chaque tâche : ici `retries=2`, `retry_delay` de 2 min | 13 |
 | **raise_for_status** | Méthode de `requests` qui lève une erreur si le code HTTP vaut 400 ou plus. Ne voit pas une réponse 200 vide : mesuré, l'API SNCF renvoie 200 et `total_count: 0` quand rien ne correspond (Q13) | 14 |
+| **XCom (taille)** | Ce que renvoie une tâche est stocké dans la base de métadonnées : réservé aux petites valeurs (un compte, un chemin). Mesuré : 42 octets pour le chemin du JSON brut, contre 28 235 pour les données (Q14) | 15 |
+| **`patch`** (`unittest.mock`) | Remplace un nom (ici `requests.get`) **là où il est cherché à l'appel**, le temps d'un bloc `with`, puis remet l'original, même en cas d'erreur | 14, 15 |
 | **Mock** (`unittest.mock`) | Objet factice qui remplace une dépendance pendant un test (ici `requests.get`) : on teste la logique de la tâche sans réseau, y compris des cas rares comme une réponse vide | 14 |
 | **Code de premier niveau** | Code d'un fichier de DAG hors des fonctions de tâche (imports, constantes) : réexécuté à chaque analyse. Mesuré : pandas et requests importés en tête font passer l'analyse de 0,05 s à 0,08 à 0,12 s | 13 |
 | **Data interval / logical date** | Période de données traitée par un DAG Run, distincte du moment où il s'exécute | *à venir (23)* |
@@ -107,6 +109,7 @@ ne fonctionnent que dans la copie locale, pas sur GitHub.
 | **Service** | Entrée de `docker-compose.yaml` (`postgres`, `airflow-scheduler`…) qui donne un ou plusieurs conteneurs | 3 |
 | **Volume lié** (*bind mount*) | Dossier du poste monté dans le conteneur (`./dags:/opt/airflow/dags`). Les deux côtés voient les mêmes fichiers, qui survivent à la suppression du conteneur (expérience de la section 5) | 3, 5 |
 | **WORKDIR / dossier courant** | Dossier de départ des processus d'une image (`WORKDIR=/opt/airflow` pour l'image Airflow). Un chemin relatif (`./data`) se résout depuis lui, et non depuis l'emplacement du fichier : d'où les chemins absolus du DAG (Q11) | 13 |
+| **Clé Fernet** (`FERNET_KEY`) | Clé de chiffrement symétrique (AES + HMAC) avec laquelle Airflow chiffre les mots de passe des *connections* et les *variables* dans sa base. Le compose lit `${FERNET_KEY}` ; non définie dans `.env`, elle vaut une chaîne vide : Compose l'avertit (une fois par usage dans le YAML, 9 fois) et Airflow stocke ces secrets **en clair**. Sans effet ici (0 connexion, 0 variable, mesuré), à définir avant toute production (Q35) | 14 |
 | **Environnement virtuel (`.venv`)** | Dossier qui contient un Python et des paquets propres au projet, isolés du système. Ici : outils de la CI pour l'éditeur et les contrôles locaux, pas pour exécuter les DAG | 10 |
 | **Volume nommé** | Stockage géré par Docker (`tp_airflow_sncf_postgres-db-volume`). Il survit à `down` et est supprimé par `down -v` | 3, 6 |
 | **Inode** | Numéro qui identifie un fichier ou un dossier sur le disque. Un volume lié s'accroche à l'inode au démarrage du conteneur : si le dossier est supprimé puis recréé, le conteneur voit encore l'ancien (constaté en section 9, réparé par `docker compose restart`) | 9 |
@@ -131,7 +134,9 @@ ne fonctionnent que dans la copie locale, pas sur GitHub.
 | **Fonction de fenêtre** | Agrégat SQL calculé par groupe mais renvoyé sur chaque ligne, sans regrouper : `COUNT(*) OVER (PARTITION BY trigramme)`. Équivalent pandas : `transform` | annexe D |
 | **Clé métier** | Colonnes qui identifient une ligne du point de vue métier, et qui servent à dédoublonner | *à venir (16)* |
 | **Pagination** | Lecture d'une API par pages successives (`limit`, `offset`). API SNCF : 10 lignes par défaut, 100 au maximum, `offset + limit ≤ 10 000` | 11, *à venir (15)* |
-| **Tri stable** | Ordre déterministe (`order_by`) qui garantit que deux pages ne se chevauchent pas. Retenu : `order_by=trigramme, serviceattente` | 11, *à venir (15)* |
+| **Tri stable** (ordre total) | Ordre déterministe (`order_by`) sur des colonnes **uniques ensemble**, sans ex æquo : deux appels rangent les lignes pareil, les pages se raccordent. Exploration : `trigramme, serviceattente` ; DAG, selon l'énoncé : `gare, serviceattente`. Équivalents, car gare ↔ trigramme est bijectif (202/202, mesuré). Ne protège pas d'une insertion entre deux pages (Q15) | 11, 15 |
+| **Pagination par offset / par clé** | Par offset : « 100 lignes à partir du rang 200 » ; simple, mais les rangs glissent si les données changent entre deux appels (doublon, oubli). Par clé : « 100 lignes après la dernière clé lue » (`where gare > …`), insensible aux insertions | 15 |
+| **Écriture atomique** | Écrire dans un fichier temporaire puis le **renommer** (`Path.replace`) : le fichier final est toujours complet, ancien ou nouveau, jamais tronqué par une tâche interrompue | 15 |
 | **Snapshot** (photographie) | État des données à une date (`snapshot_date`) | *à venir (16)* |
 | **Contrôle qualité** | Règles bloquantes vérifiées avant chargement (non vide, non nul, format, unicité) | *à venir (17)* |
 | **Full refresh** | Rechargement complet qui remplace la table (`if_exists="replace"`) | *à venir (18)* |

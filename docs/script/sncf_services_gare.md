@@ -136,3 +136,142 @@ Les deux chaînes du message d'erreur, écrites l'une après l'autre entre
 les parenthèses, sont concaténées (même mécanisme que `API_URL`) ; la
 première est une f-string, qui insère la valeur de `total_count`.
 
+
+### Le paramètre `limit=1`, en détail
+
+`requests` transforme `params={"limit": 1}` en
+`https://ressources.data.sncf.com/.../records?limit=1`. L'API renvoie
+alors **une seule ligne** dans `results`, mais `total_count` compte
+toujours **toutes** les lignes disponibles. Mesuré le 16/12/2026 :
+
+```bash
+$ curl -s -G "$U" --data-urlencode 'limit=1'
+{"total_count": 252,
+ "results": [{"serviceattente": "Work & Station", "gare": "Ablon", "trigramme": "ABL"}]}
+
+$ curl -s -G "$U" --data-urlencode 'limit=3'     # total_count : 252, 3 lignes
+$ curl -s -G "$U"                                # total_count : 252, 10 lignes (défaut)
+$ curl -s -G "$U" --data-urlencode 'limit=101'
+{"error_code": "InvalidRESTParameterError",
+ "message": "Invalid value for limit API parameter: 101 was found but -1 <= limit <= 100 is expected."}
+```
+
+La réponse à `limit=1` pèse 129 octets ; celle à `limit=100`, 9 481.
+`check_api` veut seulement savoir si l'API répond et si elle a des
+données : une ligne suffit, et `total_count` donne le volume sans le
+télécharger. Équivalent SQL : `SELECT COUNT(*)` plus `LIMIT 1`. Le
+maximum de 100 lignes par appel impose la **pagination** de la section 15.
+
+## Section 15 — Tâche `extract_services`
+
+```python
+PAGE_SIZE = 100
+PAGE_COUNT = 3
+ORDER_BY = "gare, serviceattente"
+
+@task
+def extract_services() -> str:
+    import json
+
+    import requests
+
+    all_records: list[dict[str, str]] = []
+    for page in range(PAGE_COUNT):
+        params: dict[str, str | int] = {
+            "limit": PAGE_SIZE,
+            "offset": page * PAGE_SIZE,
+            "order_by": ORDER_BY,
+        }
+        response = requests.get(API_URL, params=params, timeout=TIMEOUT)
+        response.raise_for_status()
+        records = response.json().get("results", [])
+        all_records.extend(records)
+        logger.info("Page %s : %s lignes", page + 1, len(records))
+
+        if len(records) < PAGE_SIZE:
+            break
+    else:
+        logger.warning("Plafond de %s pages atteint : ...", PAGE_COUNT)
+
+    DATA_DIR.mkdir(parents=True, exist_ok=True)
+    temporaire = RAW_FILE.with_suffix(".json.tmp")
+    temporaire.write_text(json.dumps(all_records, ensure_ascii=False, indent=2), encoding="utf-8")
+    temporaire.replace(RAW_FILE)
+    return str(RAW_FILE)
+
+check_api() >> extract_services()
+```
+
+### 1. La pagination par `limit` et `offset`
+
+`range(PAGE_COUNT)` donne `0, 1, 2`. Chaque tour demande une **fenêtre**
+de la liste triée :
+
+| `page` | `offset` = `page * 100` | Lignes demandées | Lignes reçues (réel) |
+|---|---|---|---|
+| 0 | 0 | rangs 0 à 99 | 100 |
+| 1 | 100 | rangs 100 à 199 | 100 |
+| 2 | 200 | rangs 200 à 299 | 52 → arrêt |
+
+Une page **incomplète** (`len(records) < PAGE_SIZE`) est forcément la
+dernière : `break` sort de la boucle. Si le total tombe juste (200
+lignes), la page 3 revient vide (0 < 100) et l'arrêt se fait aussi.
+
+### 2. `for … else`
+
+Le bloc `else` d'une boucle `for` s'exécute **seulement si la boucle n'a
+pas été interrompue par `break`**. Ici : les 3 pages étaient pleines, on
+n'a jamais vu la dernière page, des lignes peuvent rester au-delà de 300.
+On le signale par un avertissement plutôt que de le taire.
+
+### 3. Le tri stable `order_by`
+
+`order_by="gare, serviceattente"` trie d'abord par gare, puis par service
+pour une même gare. Sans tri, l'API ne garantit **aucun ordre** entre
+deux appels, et les fenêtres d'`offset` pourraient se recouvrir. La paire
+est unique (252 paires pour 252 lignes, mesuré) : l'ordre est **total**,
+aucune égalité à départager. Voir Q15.
+
+### 4. `extend` et non `append`
+
+| Appel | Résultat |
+|---|---|
+| `all_records.extend(records)` | ajoute **chaque** enregistrement : une liste plate de 252 dictionnaires |
+| `all_records.append(records)` | ajouterait **la liste** entière comme un seul élément : 3 listes imbriquées |
+
+### 5. Annotations des variables
+
+`all_records: list[dict[str, str]] = []` annonce une liste de
+dictionnaires dont clés et valeurs sont des chaînes. `str | int` (le `|`
+veut dire « ou ») : les valeurs de `params` sont des chaînes ou des
+entiers. mypy vérifie ensuite que le code les respecte.
+
+### 6. Écrire le JSON de façon atomique
+
+| Instruction | Rôle |
+|---|---|
+| `DATA_DIR.mkdir(parents=True, exist_ok=True)` | Crée le dossier (et ses parents) s'il manque ; pas d'erreur s'il existe |
+| `RAW_FILE.with_suffix(".json.tmp")` | Même chemin, extension remplacée : `services_gare_raw.json.tmp` |
+| `json.dumps(..., ensure_ascii=False, indent=2)` | Convertit la liste en texte JSON ; garde les accents tels quels (« Achères » et non `Achères`) ; indente de 2 espaces pour la lecture |
+| `write_text(..., encoding="utf-8")` | Écrit le texte dans le fichier temporaire |
+| `temporaire.replace(RAW_FILE)` | **Renomme** le temporaire en fichier final, en écrasant l'ancien |
+
+Un renommage dans un même dossier est **atomique** : à tout instant, le
+fichier final est soit l'ancien complet, soit le nouveau complet. Si la
+tâche est coupée pendant l'écriture, seul le `.tmp` est abîmé. La
+relance réécrit tout : le second run réel a produit un fichier à
+l'empreinte SHA-256 identique.
+
+### 7. Renvoyer un chemin
+
+`return str(RAW_FILE)` : l'XCom contient le **chemin** (42 octets
+mesurés dans la base d'Airflow), pas les 28 235 octets de données (Q14).
+`str()` convertit le `Path` en texte, que l'XCom sait stocker.
+
+### 8. `check_api() >> extract_services()`
+
+Chaque appel **déclare** une tâche et renvoie un objet qui la
+représente ; `>>` fixe l'ordre : `extract_services` ne démarre que si
+`check_api` a réussi. Aucune donnée ne passe entre elles : c'est une
+dépendance d'**ordre**. À la section 16, la transformation recevra le
+chemin en argument, ce qui créera la dépendance toute seule.

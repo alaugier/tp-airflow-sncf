@@ -429,6 +429,41 @@ curl -s -H "Authorization: Bearer $T" \
 |---|---|
 | `curl -s -G "<url>/records" --data-urlencode "where=trigramme='ZZZ'" --data-urlencode "limit=1"` | `-G` met les paramètres dans l'URL ; `--data-urlencode` encode espaces et guillemets. Un filtre sans résultat renvoie HTTP 200 et `total_count: 0` (Q13) |
 
+### Paginer l'API SNCF
+
+| Commande | Rôle |
+|---|---|
+| `curl -s -G "<url>/records" --data-urlencode 'limit=100' --data-urlencode 'offset=100' --data-urlencode 'order_by=gare, serviceattente'` | Page 2 : 100 lignes à partir du rang 100, dans un ordre stable. `limit` va de 1 à 100 (101 : refusé, `InvalidRESTParameterError`) ; sans `limit`, 10 lignes |
+| `… \| python3 -m json.tool --compact --no-ensure-ascii` | Remet le JSON sur une ligne, accents lisibles (`Achères` et non `Ach\u00e8res`) |
+
+### Lire les XCom dans la base d'Airflow
+
+```bash
+docker compose exec -T postgres psql -U airflow -d airflow -c \
+  "select x.task_id, x.value::text, octet_length(x.value::text) as octets
+   from xcom x join dag_run r on r.id = x.dag_run_id
+   where r.run_id = '<run_id>' order by 1;"
+```
+
+| Élément | Sens |
+|---|---|
+| `docker compose exec -T postgres psql -U airflow -d airflow` | Lance le client PostgreSQL dans le conteneur de la base de métadonnées (utilisateur et base `airflow`) ; `-T` sans terminal interactif |
+| `-c "…"` | Exécute une requête et quitte |
+| `x.value::text` | `::` convertit la valeur (stockée en JSON) en texte |
+| `octet_length(…)` | Taille en octets : 42 pour le chemin du JSON brut (Q14) |
+| `join dag_run r on r.id = x.dag_run_id` | La table `xcom` référence le run par un numéro ; la jointure permet de filtrer par `run_id` lisible |
+
+À réserver à la lecture : on n'écrit jamais à la main dans la base
+d'Airflow.
+
+### Vérifier qu'un fichier est identique d'un run à l'autre
+
+| Commande | Rôle |
+|---|---|
+| `sha256sum data/services_gare_raw.json` | Calcule l'empreinte SHA-256 du fichier : identique avant et après un nouveau run = contenu identique, à l'octet près |
+| `ls -l --time-style=+%T data/` | Liste avec l'heure de modification (`%T` = `HH:MM:SS`) : prouve que le fichier a bien été **réécrit** |
+| `wc -c fichier` | Nombre d'octets du fichier |
+
 ## Secrets aléatoires
 
 | Commande | Rôle |
@@ -455,17 +490,21 @@ curl -s -H "Authorization: Bearer $T" \
 | `scripts/capturer_preuve.sh <nom> '<commande>'` | Lance la commande et enregistre sa sortie réelle dans `docs/preuves/<nom>.txt`, avec la date et le code de sortie. Les guillemets simples passent la commande entière comme **un seul argument** |
 | `.venv/bin/python scripts/rendre_preuves.py` | Dessine chaque preuve en image de terminal dans `docs/preuves/img/` |
 | `wslpath -w <chemin>` / `wslpath -u 'C:\...'` | Traduit un chemin WSL en chemin Windows (`-w`), ou l'inverse (`-u`) |
+| `explorer.exe "$(wslpath -w docs/rendu/TP_Airflow_Services_Attente_SNCF_Reponses.docx)"` | Ouvre un fichier WSL avec son application Windows par défaut (ici Word). `$( … )` exécute `wslpath` d'abord et met son résultat à la place ; les guillemets autour gardent le chemin en **un seul argument** même s'il contient des espaces. Forme générale : `explorer.exe "$(wslpath -w /chemin/linux/dossier/fichier.ext)"` |
+| `explorer.exe .` | Ouvre le dossier courant dans l'explorateur Windows (`.` = dossier courant ; un chemin relatif simple est accepté sans `wslpath`) |
 | `powershell.exe -NoProfile -Command "..."` | Lance PowerShell de Windows depuis WSL. `-NoProfile` ignore le profil de l'utilisateur : démarrage plus rapide et reproductible |
 | `cd /mnt/c && tasklist.exe /FI "IMAGENAME eq WINWORD.EXE"` | Liste les processus Word ouverts sous Windows (`/FI` : filtre). Vérifie qu'aucun Word lancé par le script n'est resté ouvert |
 
-### Faire une capture d'écran de son terminal
+### Faire une capture d'écran (terminal ou interface)
 
-1. Lancer la commande dans le terminal WSL, fenêtre assez large pour
-   éviter les retours à la ligne.
+1. Lancer la commande dans le terminal WSL (fenêtre assez large pour
+   éviter les retours à la ligne), ou afficher la page d'Airflow.
 2. `Win + Maj + S` (Outil Capture d'écran de Windows), mode
-   **rectangle**, sélectionner l'invite, la commande et sa sortie.
-3. Enregistrer l'image dans `docs/captures/` sous le nom attendu par
-   l'annexe E (`terminal_01_conteneurs.png`…). Depuis l'explorateur
-   Windows, le dossier du projet est
-   `\\wsl.localhost\Ubuntu\home\alaugier\projets\data_eng\tp_airflow_sncf\docs\captures`.
+   **rectangle** : l'image part dans le presse-papiers.
+3. La **coller dans la conversation** avec Claude (`Ctrl + V`) : Claude
+   l'enregistre dans `docs/captures/` sous le nom attendu par l'annexe E,
+   la réduit si besoin et l'insère dans le rapport. Pas besoin de passer
+   par la Galerie ni de renommer le fichier.
 
+Pour l'enregistrer soi-même, le dossier du projet vu depuis Windows est
+`\\wsl.localhost\Ubuntu\home\alaugier\projets\data_eng\tp_airflow_sncf\docs\captures`.

@@ -30,12 +30,13 @@ constats du rapport. Deux sources :
 \begin{itemize}
 \item des \textbf{rendus} : la commande est relancée par un script qui
 enregistre sa sortie dans \path{docs/preuves/}, avec la date et le code de
-sortie, puis la dessine au style d'un terminal. Le fichier texte reste la
+sortie, puis la dessine au style du terminal réellement utilisé (Windows Terminal,
+profil Ubuntu de WSL, mêmes couleurs que les captures). Le fichier texte reste la
 source vérifiable. Les avertissements \texttt{FERNET\_KEY is not set},
 répétés par \texttt{docker compose} à chaque appel (Q35), sont retirés et
 comptés dans l'en-tête ;
 \item des \textbf{captures d'écran} prises par l'apprenant dans son propre
-terminal WSL, pour les preuves clés. Elles montrent la sortie brute,
+terminal WSL ou dans l'interface d'Airflow, pour les preuves clés. Elles montrent la sortie brute,
 avertissements \texttt{FERNET\_KEY} compris.
 \end{itemize}
 
@@ -63,9 +64,24 @@ pour le worker Celery et ses sous-processus.}
 \subsection{Tâche \texttt{check\_api} (section 14, Q13)}
 \preuve{09_check_api_run}{Premier run du DAG SNCF : \texttt{check\_api} réussit,
 annonce 252 enregistrements et les pousse en XCom.}
+\capture{s14_premier_run_sncf}{Le même run dans l'interface : vue Aperçu du
+DAG \texttt{sncf\_services\_gare}, dernière exécution réussie
+(16/12/2026 12:30:57), 0 tâche et 0 run en échec, durée totale 4~s.}
 \preuve{10_api_reponse_vide}{Sans résultat, l'API répond HTTP 200 avec
 \texttt{total\_count} à 0 : \texttt{raise\_for\_status} ne voit rien, d'où
 le contrôle explicite.}
+
+\subsection{Tâche \texttt{extract\_services} (section 15, Q14, Q15)}
+\preuve{14_api_limit}{\texttt{limit} fixe le nombre de lignes renvoyées,
+pas \texttt{total\_count} (252 dans tous les cas) ; au-delà de 100,
+l'API refuse la requête.}
+\preuve{11_extract_run}{Run réel : 100, 100 puis 52 lignes ; la page
+incomplète arrête la lecture ; la tâche renvoie le chemin du fichier.}
+\preuve{12_xcom_chemin}{Les XCom dans la base d'Airflow : 42~octets pour
+le chemin, contre 28\,235 pour le fichier (Q14).}
+\preuve{13_extract_idempotente}{Deux runs successifs : le fichier est
+réécrit (14:17:18) avec la même empreinte SHA-256, sans fichier
+\texttt{.tmp} restant.}
 
 \subsection{Qualité et versions}
 \preuve{07_tests_pytest}{Les tests de non-régression passent.}

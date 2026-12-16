@@ -120,14 +120,99 @@ with patch("requests.get", return_value=reponse):
     dag.get_task("check_api").python_callable()
 ```
 
-- `MagicMock()` crée un objet **factice** qui accepte n'importe quel appel.
-  `return_value` fixe ce que renvoie une méthode, `side_effect` fait lever
-  une exception quand on l'appelle.
-- `patch("requests.get", return_value=reponse)` remplace `requests.get`
-  **le temps du bloc `with`** : la tâche reçoit la fausse réponse, sans
-  appel réseau. À la sortie du bloc, la vraie fonction est remise.
-- `dag.get_task("check_api").python_callable` est la fonction Python
-  écrite sous `@task`, appelée directement, hors d'Airflow.
+### 5.1 La fausse réponse : `MagicMock`
+
+`MagicMock()` crée un objet **factice** qui accepte n'importe quel
+attribut et n'importe quel appel. On ne règle que ce dont la tâche a
+besoin :
+
+- `reponse.json.return_value = payload` : `reponse.json()` renverra
+  `payload` ;
+- `reponse.raise_for_status.side_effect = requests.HTTPError(...)` :
+  `reponse.raise_for_status()` **lèvera** cette exception. Sans réglage,
+  la méthode ne fait rien, comme pour un vrai 200.
+
+### 5.2 Remplacer une fonction le temps d'un bloc : `patch`
+
+`patch("requests.get", return_value=reponse)` fait trois choses :
+
+1. **à l'entrée du `with`**, il garde de côté la vraie fonction
+   `requests.get`, puis la remplace, **dans le module `requests`**, par
+   un `MagicMock` qui renvoie `reponse` à chaque appel ;
+2. **pendant le bloc**, tout code qui appelle `requests.get(...)`, y
+   compris la tâche, reçoit la fausse réponse : aucun appel réseau ;
+3. **à la sortie du bloc**, même si une exception a été levée, il remet
+   la vraie fonction.
+
+Vérifié dans un interpréteur :
+
+```python
+>>> orig = requests.get
+>>> with patch("requests.get", return_value="FAUX") as m:
+...     print(requests.get is m, requests.get("https://x", params={"limit": 1}))
+...     print(m.call_count, m.call_args_list)
+True FAUX
+1 [call('https://x', params={'limit': 1})]
+>>> requests.get is orig
+True
+```
+
+C'est l'équivalent, en plus sûr, de :
+
+```python
+vraie = requests.get
+requests.get = MagicMock(return_value=reponse)
+try:
+    ...                    # le test
+finally:
+    requests.get = vraie   # toujours remis, même en cas d'erreur
+```
+
+**Pourquoi la cible est `"requests.get"`** : `patch` remplace un nom
+**là où il est cherché au moment de l'appel**. La tâche fait
+`import requests` puis `requests.get(...)` : elle va chercher l'attribut
+`get` **dans l'objet module `requests`**, au moment de l'appel. Ce module
+est unique dans le processus (`sys.modules`), c'est donc lui qu'on
+modifie. Si le DAG avait écrit `from requests import get` en tête de
+fichier, le nom `get` serait copié dans le module du DAG, et il faudrait
+patcher ce nom-là.
+
+Les trois façons de régler le faux utilisées dans le fichier :
+
+| Argument | Effet à chaque appel | Utilisé pour |
+|---|---|---|
+| `return_value=reponse` | renvoie toujours `reponse` | `check_api` (un seul appel) |
+| `side_effect=[r1, r2]` (liste) | renvoie `r1`, puis `r2`, puis erreur | page 1 correcte, page 2 en erreur 503 |
+| `side_effect=fonction` | appelle `fonction` avec les mêmes arguments et renvoie son résultat | la fausse API paginée (section 6) |
+
+`with patch(...) as faux_get` donne accès au faux, qui **enregistre ses
+appels** : `faux_get.call_count` (nombre d'appels),
+`faux_get.call_args_list` (arguments de chacun ; `appel.kwargs["params"]`
+lit les arguments nommés).
+
+### 5.3 Appeler la tâche hors d'Airflow : `dag.get_task("check_api").python_callable()`
+
+L'expression se lit de gauche à droite, chaque étape renvoie un objet :
+
+| Morceau | Ce qu'il renvoie (vérifié) |
+|---|---|
+| `dag` | l'objet `DAG` chargé par la *fixture* (`airflow.sdk.definitions.dag.DAG`) |
+| `.get_task("check_api")` | la **tâche** de ce `task_id` : un opérateur `_PythonDecoratedOperator`, créé par `@task` |
+| `.python_callable` | la **fonction Python** d'origine, écrite sous `@task` : `sncf_services_gare.<locals>.check_api` |
+| `()` | l'appelle, comme n'importe quelle fonction |
+
+`@task` enveloppe la fonction dans un opérateur, mais garde la fonction
+d'origine dans l'attribut `python_callable`. L'appeler directement teste
+**la logique de la tâche** dans le processus de pytest : pas
+d'ordonnanceur, pas de worker, pas d'XCom, pas de relance. C'est
+voulu : un test unitaire vérifie le code de la tâche ; le comportement
+d'Airflow autour (XCom, relances) est vérifié par les vrais runs.
+
+À l'inverse, appeler `check_api()` dans le DAG **ne l'exécute pas** : cela
+déclare la tâche (section 10). D'où le détour par `python_callable`.
+
+### 5.4 `pytest.raises` et `parametrize`
+
 - `pytest.raises(ValueError, match="aucun enregistrement")` fait réussir
   le test **seulement si** l'exception est levée, avec ce texte dans son
   message.
@@ -136,3 +221,70 @@ with patch("requests.get", return_value=reponse):
 - Un `with` peut ouvrir plusieurs contextes à la fois, entre
   parenthèses, séparés par des virgules.
 
+## 6. Tester l'extraction paginée (section 15)
+
+### 6.1 Une fausse API qui découpe comme la vraie
+
+```python
+def _fausse_api(donnees, apres_page_1=None):
+    appels = 0
+
+    def get(url, params, timeout):
+        nonlocal appels
+        debut = params["offset"]
+        page = donnees[debut : debut + params["limit"]]
+        appels += 1
+        if appels == 1 and apres_page_1 is not None:
+            apres_page_1(donnees)
+        return _reponse_api({"total_count": len(donnees), "results": page})
+
+    return get
+```
+
+- `_fausse_api` **fabrique** une fonction `get` et la renvoie ; elle est
+  passée en `side_effect` : chaque `requests.get(...)` de la tâche
+  appelle ce `get` avec les mêmes arguments.
+- `donnees[debut : debut + limit]` : une **tranche** de liste, exactement
+  ce que fait l'API avec `offset` et `limit`. Une tranche au-delà de la
+  fin donne une liste vide, comme l'API.
+- `nonlocal appels` : `get` **réaffecte** `appels` (`appels += 1`), une
+  variable de la fonction englobante. Sans `nonlocal`, Python créerait
+  une nouvelle variable locale et lèverait une erreur. (Modifier une
+  liste, comme `donnees.insert`, ne demande pas `nonlocal` : on ne
+  réaffecte pas le nom.)
+- `apres_page_1` : une fonction appelée après le premier appel, pour
+  **modifier les données côté serveur** entre deux pages (Q15).
+
+### 6.2 Écrire ailleurs que dans `/opt/airflow` : `monkeypatch` et `tmp_path`
+
+```python
+@pytest.fixture
+def extraire(dag, tmp_path, monkeypatch):
+    fonction = dag.get_task("extract_services").python_callable
+    monkeypatch.setitem(fonction.__globals__, "DATA_DIR", tmp_path)
+    monkeypatch.setitem(fonction.__globals__, "RAW_FILE", tmp_path / "brut.json")
+    return fonction
+```
+
+- `tmp_path` : *fixture* de pytest, un dossier temporaire **neuf pour
+  chaque test**.
+- La tâche lit `RAW_FILE` et `DATA_DIR` dans les **globales de son
+  module** : `fonction.__globals__` est ce dictionnaire. On y remplace les
+  deux constantes, sinon le test écrirait dans `/opt/airflow/data`, qui
+  n'existe pas hors du conteneur.
+- `monkeypatch.setitem` remet les anciennes valeurs **à la fin du test**,
+  comme `patch` à la sortie du `with`.
+- Une *fixture* peut dépendre d'autres *fixtures* (`dag`, `tmp_path`,
+  `monkeypatch`) : pytest les fournit par leur nom.
+
+### 6.3 Ce que vérifient les tests
+
+| Test | Données de la fausse API | Attendu |
+|---|---|---|
+| `test_extract_services_lit_toutes_les_pages` | 252, 140, 200 lignes | 3, 2, 3 appels ; offsets 0, 100, 200 ; tri `gare, serviceattente` ; fichier identique aux données ; pas de `.tmp` restant |
+| `test_extract_services_signale_le_plafond` | 350 lignes | message « Plafond de 3 pages atteint » dans les logs (`caplog`, *fixture* qui capture les logs) |
+| `test_extract_services_n_ecrit_rien_si_une_page_echoue` | page 1 correcte, page 2 en 503 | `HTTPError`, dossier vide |
+| `test_insertion_entre_deux_pages_duplique_une_ligne` | une ligne insérée en tête après la page 1 | 253 lignes lues, 252 clés distinctes, la nouvelle absente (Q15) |
+
+`[0, 100, 200][:appels_attendus]` coupe la liste attendue au nombre
+d'appels du cas : `[0, 100]` pour 2 appels.
