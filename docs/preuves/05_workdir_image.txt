@@ -1,0 +1,4 @@
+# 16/12/2026 12:01:26 CET | code de sortie : 0 | avertissements FERNET_KEY masqués : 0
+alaugier@GIGABYTE:/home/alaugier/projets/data_eng/tp_airflow_sncf$ docker image inspect apache/airflow:3.3.2 -f 'WORKDIR={{.Config.WorkingDir}}'; docker image inspect apache/airflow:3.3.2 -f '{{range .Config.Env}}{{println .}}{{end}}' | grep AIRFLOW_HOME
+WORKDIR=/opt/airflow
+AIRFLOW_HOME=/opt/airflow

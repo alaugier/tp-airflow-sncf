@@ -1,0 +1,64 @@
+% Annexe : preuves d'exécution.
+% Incluse par rapport.tex (\input{annexe_preuves}).
+% Rendus : sorties réelles capturées par scripts/capturer_preuve.sh
+% (docs/preuves/*.txt), dessinées par scripts/rendre_preuves.py.
+% Captures : prises par l'apprenant dans son terminal (docs/captures/terminal_*.png),
+% affichées dès que le fichier existe.
+
+\newcommand{\preuve}[2]{%
+  \begin{figure}[htbp]
+  \centering
+  \includegraphics[width=\textwidth]{../preuves/img/#1.png}
+  \caption{#2 \emph{Source :} \texttt{docs/preuves/\detokenize{#1}.txt}.}
+  \end{figure}}
+
+\newcommand{\capture}[2]{%
+  \IfFileExists{../captures/#1.png}{%
+    \begin{figure}[htbp]
+    \centering
+    \includegraphics[width=\textwidth]{../captures/#1.png}
+    \caption{#2 Capture d'écran de l'apprenant.}
+    \end{figure}}{%
+    \par\noindent\fbox{\parbox{\dimexpr\textwidth-2\fboxsep}{\small\emph{Capture attendue :}
+      \path{docs/captures/#1.png}. #2}}\par\medskip}}
+
+\section{Preuves d'exécution}
+\label{ann:preuves}
+
+Cette annexe montre la sortie réelle des commandes qui fondent les
+constats du rapport. Deux sources :
+\begin{itemize}
+\item des \textbf{rendus} : la commande est relancée par un script qui
+enregistre sa sortie dans \path{docs/preuves/}, avec la date et le code de
+sortie, puis la dessine au style d'un terminal. Le fichier texte reste la
+source vérifiable. Les avertissements \texttt{FERNET\_KEY is not set},
+répétés par \texttt{docker compose} à chaque appel (Q35), sont retirés et
+comptés dans l'en-tête ;
+\item des \textbf{captures d'écran} prises par l'apprenant dans son propre
+terminal WSL, pour les preuves clés.
+\end{itemize}
+
+\subsection{Environnement}
+\preuve{01_conteneurs_sains}{Les 7 services de la pile sont démarrés et
+sains (\texttt{healthy}).}
+\capture{terminal_01_conteneurs}{État des services (\texttt{docker compose ps}).}
+\preuve{02_inodes_montages}{Les dossiers montés vus du poste et du
+conteneur ont le même inode : les volumes liés sont rattachés aux bons
+dossiers (section~9).}
+
+\subsection{Les DAG}
+\preuve{03_dags_sans_erreur}{Aucune erreur d'import dans le dossier des DAG.}
+\capture{terminal_02_import_errors}{Aucune erreur d'import
+(\texttt{airflow dags list-import-errors}).}
+\preuve{04_dags_report}{Durée d'analyse, nombre de DAG et de tâches des deux fichiers du projet (les DAG d'exemple d'Airflow sont filtrés).}
+
+\subsection{Dossier courant des processus (Q11)}
+\preuve{05_workdir_image}{L'image fixe le dossier de travail et
+\texttt{AIRFLOW\_HOME} à \texttt{/opt/airflow}.}
+\preuve{06_cwd_processus}{Dossier courant réel des processus du worker :
+\texttt{/} pour le processus n\textsuperscript{o}~1, \texttt{/opt/airflow}
+pour le worker Celery et ses sous-processus.}
+
+\subsection{Qualité et versions}
+\preuve{07_tests_pytest}{Les tests de non-régression passent (5 tests).}
+\preuve{08_releases}{Les releases publiées sur GitHub, une par partie.}

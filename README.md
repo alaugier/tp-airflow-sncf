@@ -46,6 +46,14 @@ Suivi détaillé : [tableau Kanban](https://github.com/users/alaugier/projects/6
 | Capture de la Graph View après exécution réussie | `docs/captures/` | 🔄 DAG de prise en main : [s10_graphe_termine.png](docs/captures/s10_graphe_termine.png) ; DAG SNCF à venir (section 21) |
 | Réponses aux questions Q1 à Q35 | [docs/reponses_questions.md](docs/reponses_questions.md) | 🔄 Q1 à Q10 |
 
+**Rendu pour les formateurs** : des réponses courtes (5 lignes au plus),
+dans [docs/rendu/reponses_courtes.md](docs/rendu/reponses_courtes.md),
+insérées sous chaque question d'une copie de l'énoncé Word et exportées en
+PDF par `scripts/generer_rendu.py --pdf`. Le Word et le PDF reproduisent
+l'énoncé du formateur : ils sont générés en local et non versionnés.
+Les preuves d'exécution (sorties réelles des commandes) sont dans
+[docs/preuves/](docs/preuves/) et l'annexe E du rapport.
+
 ## Structure du dépôt
 
 ```
@@ -106,6 +114,7 @@ python3 -m venv .venv
 .venv/bin/pip install "apache-airflow==3.3.2" pandas requests pyarrow pytest \
   --constraint https://raw.githubusercontent.com/apache/airflow/constraints-3.3.2/constraints-3.12.txt
 .venv/bin/pip install ruff mypy pandas-stubs types-requests
+.venv/bin/pip install python-docx pillow   # rendu Word et preuves en images (outils locaux)
 
 # Vérifications, comme en CI
 source .venv/bin/activate

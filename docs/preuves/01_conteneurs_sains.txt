@@ -1,0 +1,10 @@
+# 16/12/2026 12:01:40 CET | code de sortie : 0 | avertissements FERNET_KEY masqués : 9
+alaugier@GIGABYTE:~/projets/data_eng/tp_airflow_sncf$ docker compose ps --format 'table {{.Service}}\t{{.Status}}'
+SERVICE                 STATUS
+airflow-apiserver       Up 3 hours (healthy)
+airflow-dag-processor   Up 3 hours (healthy)
+airflow-scheduler       Up 3 hours (healthy)
+airflow-triggerer       Up 3 hours (healthy)
+airflow-worker          Up 3 hours (healthy)
+postgres                Up 3 hours (healthy)
+redis                   Up 3 hours (healthy)
