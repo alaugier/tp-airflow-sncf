@@ -189,6 +189,10 @@ gantt
     section Partie 2
     Sections 7 à 10, release v0.2.0       :done, p2, 2026-12-15 13:51, 154m
     v0.2.0                                :milestone, m2, 2026-12-15 16:25, 0m
+    section Partie 3
+    Section 11, milestones                :done, p3a, 2026-12-15 16:25, 45m
+    Section 12, release v0.3.0            :done, p3b, 2026-12-16 09:07, 40m
+    v0.3.0                                :milestone, m3, 2026-12-16 09:47, 0m
 ```
 
 | Étape | Prévu | Réalisé | Rapport |
@@ -196,6 +200,7 @@ gantt
 | Amorçage | 45 min | 15 min | × 0,3 |
 | Partie 1 (6 sections) | 60 min | 211 min, soit 35 min par section | × 3,5 |
 | Partie 2 (4 sections) | 45 min | 154 min, soit 38 min par section | × 3,4 |
+| Partie 3 (2 sections) | 30 min | 85 min sur deux jours, soit 42 min par section | × 2,8 |
 
 L'écart ne vient pas de blocages techniques. Il vient de livrables
 ajoutés en cours de route (glossaire, guide du code, `docs/script/`,
