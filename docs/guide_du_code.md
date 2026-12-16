@@ -22,10 +22,12 @@ chaque section du TP qui produit du code.
 | [.github/workflows/ci.yml](../.github/workflows/ci.yml) | CI : ruff, mypy, import des DAG | amorçage |
 | [pyproject.toml](../pyproject.toml) | Configuration de ruff, mypy et pytest | amorçage |
 | [tests/test_dag_import.py](../tests/test_dag_import.py) | Test de non-régression : import des DAG | amorçage |
+| [tests/test_sncf_services_gare.py](../tests/test_sncf_services_gare.py) | Tests de non-régression du DAG SNCF : planification, relances, chemins absolus, pas d'import lourd en tête | section 13 |
 | [docker-compose.yaml](../docker-compose.yaml) | Compose **officiel** d'Airflow 3.3.2 : 8 conteneurs. Une seule ligne ajoutée : le volume `data` | sections 3 et 5 |
 | [.env.example](../.env.example) | Modèle du `.env` (le vrai `.env` n'est pas versionné) | section 4 |
 | [dags/](../dags/) | Fichiers de DAG lus par Airflow (`/opt/airflow/dags` dans les conteneurs) | section 2 |
 | [dags/00_prise_en_main.py](../dags/00_prise_en_main.py) | Premier DAG TaskFlow : deux tâches qui écrivent dans les logs | section 10 |
+| [dags/sncf_services_gare.py](../dags/sncf_services_gare.py) | DAG du pipeline SNCF (API → SQLite), construit section par section | sections 13 à 20 |
 | [notebooks/01_exploration_api_sncf.ipynb](../notebooks/01_exploration_api_sncf.ipynb) | Exploration réelle de l'API SNCF, sorties versionnées (Q8, Q9) et vérification du grain des tables cibles (Q10) | sections 11 et 12 |
 | [plugins/](../plugins/) | Extensions Airflow (inutilisé dans le TP, attendu par le compose officiel) | section 2 |
 | [config/](../config/) | Configuration Airflow montée dans les conteneurs (`airflow.cfg` non versionné) | section 2 |
@@ -44,7 +46,7 @@ pas un dossier vide. Sans lui, un clone du dépôt n'aurait pas `dags/` ni
 |---|---|
 | Installer et démarrer Airflow avec Docker Compose | [docker-compose.yaml](../docker-compose.yaml) ([explication](script/docker_compose.md)) ; [.env.example](../.env.example) ; commandes dans le [README](../README.md#démarrage) ; démarrage observé : [réponses, section 6](reponses_questions.md#section-6--initialiser-puis-démarrer-airflow) |
 | Naviguer dans l'interface, interpréter les états | [réponses, section 8](reponses_questions.md#section-8--explorer-les-vues-principales) (Q4, Q5) ; [example_bash_operator expliqué](script/example_bash_operator.md) |
-| Définir un DAG avec la TaskFlow API | [dags/00_prise_en_main.py](../dags/00_prise_en_main.py) ([explication](script/00_prise_en_main.md)) ; [réponses, section 10](reponses_questions.md#section-10--créer-un-premier-dag-minimal) (Q6, Q7) ; DAG SNCF *à venir (partie 4)* |
+| Définir un DAG avec la TaskFlow API | [dags/00_prise_en_main.py](../dags/00_prise_en_main.py) ([explication](script/00_prise_en_main.md)) ; [réponses, section 10](reponses_questions.md#section-10--créer-un-premier-dag-minimal) (Q6, Q7) ; [dags/sncf_services_gare.py](../dags/sncf_services_gare.py) ([explication](script/sncf_services_gare.md)) ; [réponses, section 13](reponses_questions.md#section-13--préparer-la-structure-du-dag) (Q11, Q12) |
 | Dépendances et petites informations via XCom | *à venir (partie 4)* |
 | Planification, retries, journaux utiles | *à venir (parties 4 et 5)* |
 | Tâches relançables sans doublons | *à venir (partie 4)* |
@@ -120,6 +122,16 @@ tâches `@task`, `dire_bonjour` puis `afficher_contexte`, écrivent dans
 les logs par un logger. La constante `DATASET_ID` donne le nom du jeu de
 données SNCF.
 
+### [dags/sncf_services_gare.py](../dags/sncf_services_gare.py)
+
+Explication détaillée : [docs/script/sncf_services_gare.md](script/sncf_services_gare.md)
+
+DAG du pipeline SNCF. Section 13 : constantes (URL de l'API, chemins
+absolus sous `/opt/airflow/data`), décorateur `@dag` (manuel,
+`catchup=False`, 2 relances espacées de 2 min), corps encore vide.
+`pandas` et `requests` seront importés dans les tâches, pas en tête du
+fichier (coût d'analyse mesuré).
+
 ### [tests/test_dag_import.py](../tests/test_dag_import.py)
 
 Explication détaillée : [docs/script/test_dag_import.md](script/test_dag_import.md)
@@ -142,6 +154,8 @@ assignations, décorateurs…) sans répéter les docstrings.
 | [ci.md](script/ci.md) | `.github/workflows/ci.yml` | YAML, expressions `${{ }}`, bloc `run: \|`, `if/then/else` shell, variables `AIRFLOW__SECTION__CLÉ` |
 | [docker_compose.md](script/docker_compose.md) | `docker-compose.yaml` | ancres `&`/`*` et fusion `<<:`, `${VAR:-défaut}`, volumes, `depends_on` avec conditions, healthcheck, `$$` dans un script bash, profils |
 | [01_exploration_api_sncf.md](script/01_exploration_api_sncf.md) | `notebooks/01_exploration_api_sncf.ipynb` | intérêt d'un notebook, expression conditionnelle, boucle `while True` de pagination, `Counter` et expression génératrice, compréhension de dictionnaire, dépendance fonctionnelle avec `groupby` |
+| [test_sncf_services_gare.md](script/test_sncf_services_gare.md) | `tests/test_sncf_services_gare.py` | fixture pytest, comparaison de dates avec fuseau, chargement d'un fichier comme module, `ast` |
+| [sncf_services_gare.md](script/sncf_services_gare.md) | `dags/sncf_services_gare.py` | chaînes concaténées sur deux lignes, `Path` et l'opérateur `/`, docstring de constante, paramètres de `@dag`, `timedelta`, imports dans les tâches |
 | [00_prise_en_main.md](script/00_prise_en_main.md) | `dags/00_prise_en_main.py` | décorateurs `@dag` et `@task`, fonctions imbriquées, constante de module, logger et `%s`, appel qui déclare une tâche sans l'exécuter, `>>` |
 | [example_bash_operator.md](script/example_bash_operator.md) | DAG d'exemple d'Airflow (dans l'image, pas dans le dépôt) | `with DAG(...)`, arguments nommés, opérateurs `>>`, boucle `for` qui crée des tâches, f-string et modèle Jinja `{{ }}`, XCom multiples, `dag=dag` hors du bloc `with` |
 | [test_dag_import.md](script/test_dag_import.md) | `tests/test_dag_import.py` | imports, constante calculée avec `Path`, fonction annotée, `if` avec sortie anticipée, décorateur, `assert` |

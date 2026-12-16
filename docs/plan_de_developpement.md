@@ -133,6 +133,7 @@ rapport court `docs/latex/rapport.tex` compilé en PDF.
 | 15/12/2026 | — | Un milestone par partie (7 milestones) au lieu du milestone unique, à la demande de l'apprenant | TP long : avancement lisible par jalon dans le Kanban, échéance propre à chaque partie, milestone fermé à chaque release |
 | 16/12/2026 | 12 | Annexe D « opérations pandas en images » et section pandas du mémento (issue #14), à la demande de l'apprenant | Visualiser `groupby`, `agg`, `merge`, `duplicated` sur un extrait réel, avec le SQL équivalent vérifié sur SQLite ; corrige au passage une formulation fausse (la jointure fait × agrégat ne multiplie pas les lignes, elle recopie une valeur) |
 | 16/12/2026 | 12 | Modèle de données (MCD, MLD, MPD) reporté après la section 18 (tâche ajoutée à l'issue #5) | Le MPD doit être lu dans la base réellement créée par `load_sqlite`, pas supposé |
+| 16/12/2026 | 13 | `pandas` et `requests` importés dans les tâches, pas en tête du DAG (écart au squelette de l'énoncé) | Code de premier niveau réexécuté à chaque analyse : 0,05 s → 0,08 à 0,12 s mesurés dans le DAG processor ; cohérent avec l'import de `sqlite3` dans la tâche de l'énoncé |
 
 ## Découpage
 

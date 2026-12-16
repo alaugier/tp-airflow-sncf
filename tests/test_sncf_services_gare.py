@@ -1,0 +1,77 @@
+"""Tests de non-régression du DAG ``sncf_services_gare`` (structure).
+
+Ils fixent les choix de la section 13 : un changement involontaire de
+planification, de rattrapage, de relances ou de chemins fait échouer la CI.
+"""
+
+from datetime import timedelta
+from pathlib import Path
+from typing import Any
+
+import pendulum
+import pytest
+
+DAGS_DIR = Path(__file__).resolve().parents[1] / "dags"
+
+
+@pytest.fixture(scope="module")
+def dag() -> Any:
+    """Charge le DAG ``sncf_services_gare`` depuis le dossier dags/.
+
+    Returns:
+        L'objet DAG construit par Airflow.
+    """
+    from airflow.dag_processing.dagbag import DagBag
+
+    dagbag = DagBag(dag_folder=str(DAGS_DIR / "sncf_services_gare.py"))
+    assert dagbag.import_errors == {}, dagbag.import_errors
+    return dagbag.dags["sncf_services_gare"]
+
+
+def test_planification_manuelle_sans_rattrapage(dag: Any) -> None:
+    """Vérifie le déclenchement manuel et l'absence de rattrapage (Q12)."""
+    assert dag.schedule is None
+    assert dag.catchup is False
+    # Airflow stocke start_date en UTC (31/12/2025 à 23 h) et garde le fuseau
+    # du DAG à part : le calendrier reste celui de Paris.
+    assert dag.start_date == pendulum.datetime(2026, 1, 1, tz="Europe/Paris")
+    assert dag.start_date.utcoffset() == timedelta(0)
+    assert dag.timezone.name == "Europe/Paris"
+
+
+def test_relances_par_defaut(dag: Any) -> None:
+    """Vérifie les 2 relances espacées de 2 minutes héritées par les tâches."""
+    assert dag.default_args["retries"] == 2
+    assert dag.default_args["retry_delay"] == timedelta(minutes=2)
+
+
+def test_chemins_absolus_dans_le_volume() -> None:
+    """Vérifie que les fichiers sont sous /opt/airflow/data, en absolu (Q11)."""
+    import importlib.util
+
+    spec = importlib.util.spec_from_file_location("dag_sncf", DAGS_DIR / "sncf_services_gare.py")
+    assert spec is not None and spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+
+    for chemin in (module.RAW_FILE, module.CLEAN_FILE, module.DB_FILE):
+        assert chemin.is_absolute()
+        assert chemin.parent == Path("/opt/airflow/data")
+
+
+def test_pas_d_import_lourd_en_tete() -> None:
+    """Vérifie que pandas et requests ne sont pas importés au premier niveau.
+
+    Le code de premier niveau est réexécuté à chaque analyse du fichier
+    (décision de la section 13).
+    """
+    import ast
+
+    arbre = ast.parse((DAGS_DIR / "sncf_services_gare.py").read_text(encoding="utf-8"))
+    modules = set()
+    for noeud in arbre.body:
+        if isinstance(noeud, ast.Import):
+            modules |= {alias.name.split(".")[0] for alias in noeud.names}
+        elif isinstance(noeud, ast.ImportFrom) and noeud.module:
+            modules.add(noeud.module.split(".")[0])
+    assert not modules & {"pandas", "requests"}

@@ -102,6 +102,8 @@ et [.env](../.env) dans le dossier courant.
 | `stat -c %i dags` / `docker compose exec airflow-worker stat -c %i /opt/airflow/dags` | Numéro d'inode du dossier sur le poste / dans le conteneur. S'ils diffèrent, le volume est accroché à un ancien dossier (section 9) |
 | `docker compose ps --format '{{.Service}}\t{{.Status}}'` | État de chaque service sur une ligne. `--format` reçoit un modèle Go : `{{.Champ}}` insère un champ, `\t` une tabulation |
 | `docker inspect -f '{{.Name}} {{.HostConfig.RestartPolicy.Name}} {{.State.StartedAt}}' $(docker compose ps -aq)` | Pour chaque conteneur du projet (`ps -aq` : identifiants seuls, `-a` : y compris arrêtés), sa politique de redémarrage et son heure de démarrage (UTC). Explique pourquoi la pile repart seule au démarrage de WSL : politique `always` |
+| `docker image inspect apache/airflow:3.3.2 -f '{{.Config.WorkingDir}}'` | Dossier courant par défaut des processus de l'image (`/opt/airflow`) : explique où se résout un chemin relatif (Q11) |
+| `docker compose logs --since 3m airflow-dag-processor \| grep sncf_services_gare.py` | Statistiques d'analyse du DAG processor sur les 3 dernières minutes (`--since`) : durée de la dernière analyse et heure (UTC) |
 | `uptime -s` | Heure de démarrage de la machine (ici WSL), à comparer avec `StartedAt` |
 | `docker compose restart` | Redémarre les services sans les recréer ; rattache les volumes liés aux dossiers actuels |
 | `docker volume ls` | Liste les volumes nommés (`tp_airflow_sncf_postgres-db-volume`) |
@@ -124,6 +126,7 @@ installé que dans les conteneurs.
 |---|---|
 | `airflow version` | Version d'Airflow (3.3.2) |
 | `airflow dags list` | DAG connus. `-o json` donne une sortie exploitable par un script |
+| `airflow dags report` | Durée d'analyse de chaque fichier de DAG, nombre de DAG et de tâches. Lance une analyse dans un processus neuf : la durée inclut tous les imports du fichier |
 | `airflow dags list-import-errors` | Fichiers de `dags/` qui ne s'importent pas (*No data found* = aucun) : **à lancer après chaque modification d'un DAG** |
 | `airflow dags trigger <dag_id>` | Déclenche un DAG Run manuel (`manual__…`) |
 | `airflow tasks test <dag_id> <task_id>` | Exécute une seule tâche sans l'enregistrer en base, pour la mise au point *(à venir)* |
@@ -150,6 +153,7 @@ Les mêmes vérifications que la CI ([ci.yml](../.github/workflows/ci.yml)),
 | `pytest -q` | Lance les tests de [tests/](../tests/), dont l'import des DAG |
 | `python3 -m venv .venv && .venv/bin/pip install ...` | Crée un environnement virtuel isolé, puis y installe les paquets avec pip (fait en section 10 : 59 s, 663 Mo) |
 | `source .venv/bin/activate` / `deactivate` | Active l'environnement : `python`, `ruff`, `mypy`, `pytest` sont alors ceux du `.venv`. Sans activation, on peut écrire `.venv/bin/ruff` |
+| `pytest -q tests/test_sncf_services_gare.py` / `pytest -q tests/fichier.py::test_nom` | Lance un seul fichier de tests, ou un seul test (`::` sépare le fichier du nom du test) |
 | `AIRFLOW_HOME=$PWD/.venv/airflow_home AIRFLOW__CORE__LOAD_EXAMPLES=False pytest -v` | Lance les tests avec une configuration Airflow jetable, placée dans le `.venv`. `VAR=valeur commande` ne définit la variable que pour cette commande |
 | `.venv/bin/jupyter nbconvert --to notebook --execute --inplace <notebook>.ipynb` | Exécute un notebook de haut en bas, sans interface, et enregistre les sorties dans le fichier (`--inplace`) |
 | `ruff check .` / `ruff format notebooks/` | ruff contrôle et formate aussi les cellules de code des `.ipynb` |

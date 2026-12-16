@@ -83,7 +83,9 @@ ne fonctionnent que dans la copie locale, pas sur GitHub.
 | **Cookie `_token` (`HttpOnly`)** | Après connexion par le formulaire, le navigateur reçoit son JWT dans un cookie `_token` qu'il renvoie à chaque appel d'API. `HttpOnly` interdit au JavaScript de la page de le lire, ce qui limite le vol de jeton | 7 |
 | **Pause** | Un DAG en pause n'est pas planifié. Le réactiver crée immédiatement le run de la dernière échéance (observé en section 8). Dans ce compose, un nouveau DAG est créé en pause (`DAGS_ARE_PAUSED_AT_CREATION`) : les 116 DAG d'exemple l'étaient au démarrage | 3, 6 |
 | **schedule** | Fréquence de déclenchement : `None` (manuel uniquement : la réactivation du DAG ne crée aucun run) ou une expression cron | 10, *à venir (23)* |
-| **start_date / catchup** | Date de début logique du DAG. Avec `catchup=True`, il rattrape tous les intervalles passés depuis cette date | *à venir (13)* |
+| **start_date / catchup** | Date de début du calendrier du DAG. Avec `catchup=True`, il rattrape tous les intervalles passés depuis cette date : 349 runs pour un DAG quotidien démarré le 01/01/2026 (calculé avec la *timetable* d'Airflow). Valeur par défaut d'Airflow 3 : `False` (`scheduler.catchup_by_default`) | 13 |
+| **default_args** | Paramètres du `@dag` appliqués à chaque tâche : ici `retries=2`, `retry_delay` de 2 min | 13 |
+| **Code de premier niveau** | Code d'un fichier de DAG hors des fonctions de tâche (imports, constantes) : réexécuté à chaque analyse. Mesuré : pandas et requests importés en tête font passer l'analyse de 0,05 s à 0,08 à 0,12 s | 13 |
 | **Data interval / logical date** | Période de données traitée par un DAG Run, distincte du moment où il s'exécute | *à venir (23)* |
 | **Opérateur `>>`** | Déclare une dépendance : `a >> b` = b après a | 8 |
 | **BashOperator / EmptyOperator** | Opérateur qui lance une commande shell (le code de sortie 99 fait sauter la tâche) / opérateur qui ne fait rien, utilisé comme point de jonction | 8 |
@@ -102,6 +104,7 @@ ne fonctionnent que dans la copie locale, pas sur GitHub.
 | **Docker Compose** | Outil qui décrit plusieurs conteneurs dans un fichier YAML ([`docker-compose.yaml`](../docker-compose.yaml)) et les démarre ensemble (`docker compose up`) | 3 |
 | **Service** | Entrée de `docker-compose.yaml` (`postgres`, `airflow-scheduler`…) qui donne un ou plusieurs conteneurs | 3 |
 | **Volume lié** (*bind mount*) | Dossier du poste monté dans le conteneur (`./dags:/opt/airflow/dags`). Les deux côtés voient les mêmes fichiers, qui survivent à la suppression du conteneur (expérience de la section 5) | 3, 5 |
+| **WORKDIR / dossier courant** | Dossier de départ des processus d'une image (`WORKDIR=/opt/airflow` pour l'image Airflow). Un chemin relatif (`./data`) se résout depuis lui, et non depuis l'emplacement du fichier : d'où les chemins absolus du DAG (Q11) | 13 |
 | **Environnement virtuel (`.venv`)** | Dossier qui contient un Python et des paquets propres au projet, isolés du système. Ici : outils de la CI pour l'éditeur et les contrôles locaux, pas pour exécuter les DAG | 10 |
 | **Volume nommé** | Stockage géré par Docker (`tp_airflow_sncf_postgres-db-volume`). Il survit à `down` et est supprimé par `down -v` | 3, 6 |
 | **Inode** | Numéro qui identifie un fichier ou un dossier sur le disque. Un volume lié s'accroche à l'inode au démarrage du conteneur : si le dossier est supprimé puis recréé, le conteneur voit encore l'ancien (constaté en section 9, réparé par `docker compose restart`) | 9 |

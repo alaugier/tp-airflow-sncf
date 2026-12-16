@@ -544,6 +544,63 @@ compte quatre fois.}
 \section{Architecture du DAG}
 % À compléter : partie 4 (tâches, dépendances, XCom, contrôles qualité).
 
+\subsection{Structure et chemins}
+Le fichier \path{dags/sncf_services_gare.py} déclare le DAG
+(\texttt{schedule=None}, \texttt{catchup=False}, 2 relances espacées de
+2~min) et ses chemins. Tous sont \textbf{absolus}, sous
+\texttt{/opt/airflow/data} : c'est là que le compose monte le dossier
+\texttt{data/} du projet, dans chaque service Airflow
+(figure~\ref{fig:chemins}).
+
+Un chemin relatif se résout depuis le dossier courant du processus, et non
+depuis le fichier du DAG. Mesuré avec un DAG jetable, une tâche tourne dans
+\texttt{/opt/airflow}, le \texttt{WORKDIR} de l'image : \texttt{./data}
+y tomberait donc par chance sur le bon dossier. Le même code lancé
+ailleurs (test sur le poste, autre image) écrirait ailleurs (Q11).
+
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}[
+    box/.style={draw, rounded corners=2pt, minimum height=0.8cm, align=center, font=\small},
+    ctr/.style={draw, rounded corners=3pt, fill=blue!5, inner sep=6pt}]
+  \node[box, fill=green!10, minimum width=4.4cm] (host) at (0,0) {\path{~/projets/.../tp_airflow_sncf/data/}\\\scriptsize poste (WSL)};
+  \node[box, fill=orange!15, minimum width=3.6cm] (w) at (7.2,0.9) {\texttt{/opt/airflow/data}\\\scriptsize airflow-worker};
+  \node[box, fill=orange!15, minimum width=3.6cm] (p) at (7.2,-0.9) {\texttt{/opt/airflow/data}\\\scriptsize autres services Airflow};
+  \draw[flow, <->] (host.east) -- node[above, font=\scriptsize, sloped] {volume lié} (w.west);
+  \draw[flow, <->] (host.east) -- (p.west);
+  \node[font=\scriptsize, align=center, below=3mm of p]
+    {dossier courant d'une tâche : \texttt{/opt/airflow} (\texttt{WORKDIR})\\
+     \texttt{./data} $\rightarrow$ \texttt{/opt/airflow/data} : vrai ici, par chance};
+\end{tikzpicture}
+\caption{Le même dossier vu du poste et des conteneurs. Le DAG utilise le
+chemin des conteneurs, en absolu.}
+\label{fig:chemins}
+\end{figure}
+
+\texttt{catchup=False} évite le rattrapage des intervalles passés : quand
+le DAG deviendra quotidien (section 23), \texttt{catchup=True} créerait
+349 runs depuis le 01/01/2026 (calcul fait avec le calendrier d'Airflow),
+qui téléchargeraient tous le même état actuel de l'API (Q12).
+
+\texttt{pandas} et \texttt{requests} sont importés dans les tâches, pas
+en tête du fichier : le code de premier niveau est réexécuté à chaque
+analyse, environ toutes les 30~s (tableau~\ref{tab:parse}).
+
+\begin{table}[htbp]
+\centering
+\small
+\begin{tabular}{lcc}
+\toprule
+Durée d'analyse du fichier & sans les deux imports & avec \\
+\midrule
+\texttt{airflow dags report} (processus neuf) & 1,1 à 1,5~ms & 0,38 à 2,7~s \\
+DAG processor (statistiques) & 0,05~s & 0,08 à 0,12~s \\
+\bottomrule
+\end{tabular}
+\caption{Coût mesuré de pandas et requests importés en tête du DAG.}
+\label{tab:parse}
+\end{table}
+
 \section{Exploitation}
 % À compléter : partie 5 (planification, retries, idempotence).
 

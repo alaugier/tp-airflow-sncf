@@ -1060,3 +1060,105 @@ compte chaque ligne de départ**.
   `agg_services_par_type` veut dire « 54 gares ont un point de
   rechargement ». Ce n'est vrai que parce qu'un service n'apparaît qu'une
   fois par gare.
+
+## Section 13 — Préparer la structure du DAG
+
+### Ce qui a été fait
+
+[dags/sncf_services_gare.py](../dags/sncf_services_gare.py) reprend la
+structure de l'énoncé : constantes (`API_URL`, `DATA_DIR`, `RAW_FILE`,
+`CLEAN_FILE`, `DB_FILE`), décorateur `@dag` (`schedule=None`,
+`start_date` le 01/01/2026 à Paris, `catchup=False`, 2 relances espacées
+de 2 min), corps vide. Docstrings et typage ajoutés (conventions du
+projet).
+
+**Un écart volontaire avec l'énoncé** : `pandas` et `requests` ne sont pas
+importés en tête de fichier. Ils le seront dans les tâches qui s'en
+servent, comme l'énoncé le fait déjà pour `sqlite3`. Raison mesurée : le
+code de premier niveau est réexécuté à chaque analyse du fichier, environ
+toutes les 30 s.
+
+| Mesure | Sans pandas ni requests en tête | Avec |
+|---|---|---|
+| `airflow dags report` (processus neuf, 3 essais) | 1,1 à 1,5 ms | 0,38 à 2,7 s |
+| Statistiques du DAG processor (3 analyses) | 0,05 s | 0,08 à 0,12 s |
+
+Le DAG processor amortit une partie du coût, mais l'analyse reste environ
+deux fois plus longue, pour des bibliothèques qui ne servent qu'à
+l'exécution des tâches.
+
+### Observations réelles
+
+- **Vérifications** : `ruff`, `mypy` sans erreur ;
+  `airflow dags list-import-errors` → *No data found* ; DAG
+  `sncf_services_gare` visible (1 DAG, 0 tâche, analysé en 1,9 ms). Un
+  nouveau fichier n'est repéré qu'au prochain balayage du dossier : ici
+  environ 3 min (`refresh_interval` de 300 s), contre 74 s en section 10.
+- **Le dossier `data/` dans les conteneurs** : monté sur
+  `/opt/airflow/data` (ligne 84 du compose). Le worker tourne sous
+  l'utilisateur `default` (UID 1000, celui de `AIRFLOW_UID`) et peut y
+  écrire (fichier de test créé puis supprimé). `/data` n'existe pas dans
+  le conteneur.
+- **Dossier courant réel d'une tâche**, mesuré avec un DAG jetable (créé,
+  déclenché, puis supprimé avec ses logs) : `os.getcwd()` vaut
+  `/opt/airflow`, et `Path("./data").resolve()` donne
+  `/opt/airflow/data`, qui existe. Ce dossier courant vient de l'image :
+  `WORKDIR=/opt/airflow` (`docker image inspect`). Le DAG processor et
+  le worker Celery tournent aussi dans `/opt/airflow`.
+- **`start_date` est converti en UTC** : Airflow stocke
+  `2025-12-31T23:00:00+00:00`, le même instant que le 01/01/2026 à 0 h à
+  Paris, et garde le fuseau du DAG à part (`dag.timezone` vaut
+  `Europe/Paris`). Les jours du calendrier restent donc ceux de Paris.
+  Ce comportement a été découvert par le test de non-régression
+  [tests/test_sncf_services_gare.py](../tests/test_sncf_services_gare.py),
+  qui fixe aussi les relances, les chemins absolus et l'absence d'import
+  lourd en tête (5 tests passés).
+
+### Q11 — Pourquoi les chemins commencent-ils par `/opt/airflow/data` et non par `./data` ?
+
+Parce que le code s'exécute **dans les conteneurs**, et qu'un chemin
+relatif dépend du **dossier courant du processus**, pas de l'emplacement
+du fichier du DAG.
+
+- **Le chemin du poste n'existe pas dans le conteneur.** `./data` sur le
+  poste désigne `~/projets/data_eng/tp_airflow_sncf/data`. Le conteneur ne
+  le voit que là où le compose le monte : `/opt/airflow/data`.
+- **`./data` se résout depuis le dossier courant.** Mesuré : ici, une
+  tâche tourne dans `/opt/airflow`, donc `./data` tomberait, **par
+  chance**, sur le bon dossier. Mais cela dépend du `WORKDIR` de l'image,
+  et non du code. Le même fichier lancé depuis un autre dossier écrirait
+  ailleurs. C'est le cas d'un test lancé sur le poste, ou d'une autre
+  image, ou d'un `cd` dans une tâche. Un chemin absolu désigne le même
+  endroit pour tous les processus.
+- **Plusieurs conteneurs doivent se mettre d'accord.** Le fichier brut
+  écrit par `extract_services` doit être relu par `transform_services`,
+  peut-être dans un autre processus. `/opt/airflow/data` est monté de la
+  même façon dans tous les services Airflow, donc le chemin est valable
+  partout.
+- **Le résultat doit être récupérable sur le poste.** Écrire sous
+  `/opt/airflow/data` place la base SQLite dans le volume lié, donc dans
+  `data/` du projet, où se trouve le livrable. Un chemin hors volume
+  (`/tmp`, par exemple) disparaîtrait avec le conteneur.
+
+### Q12 — Pourquoi `catchup=False` simplifie-t-il ce premier TP ?
+
+Parce qu'il évite que le DAG rattrape toutes les exécutions passées depuis
+`start_date`.
+
+- **Aujourd'hui, `schedule=None`** : il n'y a pas d'intervalles
+  planifiés, donc rien à rattraper. `catchup` ne change rien tant que le
+  DAG n'est pas planifié.
+- **À la section 23**, le DAG deviendra quotidien. Avec
+  `start_date` au 01/01/2026 et `catchup=True`, Airflow créerait **349
+  runs** de rattrapage, un par jour du 01/01 au 15/12. Ce nombre a été
+  calculé avec le calendrier (*timetable*) d'Airflow lui-même, sans créer
+  les runs. Avec `catchup=False`, seul le dernier intervalle est exécuté
+  (du 15/12 à 0 h au 16/12 à 0 h, heure de Paris).
+- **Ces 349 runs n'apporteraient rien** : l'API ne donne que l'état
+  actuel du jeu, sans historique. Chaque run téléchargerait les mêmes 252
+  lignes et réécrirait la même base. On aurait 349 appels à l'API pour un
+  seul résultat utile, et des logs difficiles à lire.
+- **Le comportement ne dépend pas de la configuration.** Mesuré : la
+  valeur par défaut d'Airflow 3 est déjà `False`
+  (`scheduler.catchup_by_default`). L'écrire dans le DAG rend l'intention
+  visible et protège d'un changement de configuration.
