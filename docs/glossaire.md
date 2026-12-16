@@ -118,7 +118,7 @@ ne fonctionnent que dans la copie locale, pas sur GitHub.
 | **Schéma** | Liste des champs réellement renvoyés et de leurs types : `serviceattente`, `gare`, `trigramme`, tous texte | 11 |
 | **Grain** | Ce que représente *une ligne* d'une table (« un service dans une gare », « une gare »…). Il se traduit par une clé unique : (`trigramme`, `serviceattente`) pour la table de faits, 0 doublon mesuré | 12 |
 | **Table de faits / agrégat** | Table détaillée (`fact_services_gare`, 252 lignes) et tables résumées calculées à partir d'elle (`agg_*` : 202 gares, 6 types). Chaque agrégat redonne le total de la table de faits (252) | 12 |
-| **Double compte** (*fan-out*) | Erreur silencieuse quand on joint ou additionne deux tables de grains différents : les lignes se multiplient. Mesuré : 376 services au lieu de 252 après une jointure fait × agrégat par gare | 12 |
+| **Double compte** (*fan-out*) | Erreur silencieuse quand on joint deux tables de grains différents. Jointure plusieurs-à-un (fait × agrégat par gare) : même nombre de lignes (252), mais le total d'une gare est recopié sur chacun de ses services, et la somme passe à 376. Jointure plusieurs-à-plusieurs (fait × fait sur le trigramme) : ce sont les lignes qui se multiplient (376 lignes) | 12 |
 | **Clé métier** | Colonnes qui identifient une ligne du point de vue métier, et qui servent à dédoublonner | *à venir (16)* |
 | **Pagination** | Lecture d'une API par pages successives (`limit`, `offset`). API SNCF : 10 lignes par défaut, 100 au maximum, `offset + limit ≤ 10 000` | 11, *à venir (15)* |
 | **Tri stable** | Ordre déterministe (`order_by`) qui garantit que deux pages ne se chevauchent pas. Retenu : `order_by=trigramme, serviceattente` | 11, *à venir (15)* |

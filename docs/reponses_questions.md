@@ -1018,10 +1018,21 @@ Les deux erreurs ont été mesurées sur les données réelles :
 | Total des services | somme sur `agg_services_par_gare` : **252** | somme après jointure fact × agrégat par gare : 376 | +49 % |
 | Moyenne de services par gare | sur l'agrégat : **1,248** | sur la jointure : 1,492 | +20 % |
 
-La jointure recopie la ligne d'une gare sur chacun de ses services : une
-gare qui en a *n* est comptée *n* × *n* fois. On retrouve 376 =
-162 × 1 + 32 × 4 + 6 × 9 + 2 × 16. Le résultat paraît plausible, mais il
-est faux.
+La jointure ne change **pas le nombre de lignes** : chaque service
+trouve une seule ligne dans l'agrégat par gare, donc la jointure a 252
+lignes, comme la table de faits (mesuré). Ce qu'elle recopie, c'est une
+**valeur** : chaque ligne reçoit le total de sa gare. Une gare qui a *n*
+services occupe *n* lignes, et chacune porte la valeur *n*. En
+additionnant la colonne, cette gare compte donc *n* × *n* au lieu de *n*.
+On retrouve 376 = 162 × 1 + 32 × 4 + 6 × 9 + 2 × 16, alors que le bon
+total compte chaque ligne une fois : 252 = 162 × 1 + 32 × 2 + 6 × 3 +
+2 × 4. Le résultat paraît plausible, mais il est faux.
+
+L'autre forme du double compte multiplie, elle, les lignes. C'est le cas
+quand la clé n'est unique d'aucun côté de la jointure : joindre la table
+de faits à elle-même sur le trigramme donne **376 lignes** (mesuré), car
+chacune des *n* lignes d'une gare rencontre ses *n* lignes. Dans les deux
+cas, le grain non respecté produit le même *n* × *n*.
 
 ### Q10 — Pourquoi doit-on préciser le grain avant de construire les agrégations ?
 
@@ -1039,9 +1050,11 @@ compte chaque ligne de départ**.
   unique (0 doublon mesuré) : c'est le contrôle `business_key_unique` de
   la section 17. On peut aussi vérifier que chaque agrégat redonne bien
   252 au total. Un grain non écrit ne se contrôle pas.
-- **Le grain évite les doubles comptes.** Joindre ou additionner deux
-  tables de grains différents multiplie des lignes en silence : +49 %
-  mesuré ici, sans aucune erreur levée. Le grain dit quelles tables
+- **Le grain évite les doubles comptes.** Joindre deux tables de
+  grains différents recopie un total sur plusieurs lignes : une somme
+  faite ensuite est fausse de +49 % ici, sans aucune erreur levée. Si la
+  clé n'est unique d'aucun côté, ce sont même les lignes qui se
+  multiplient. Le grain dit quelles tables
   peuvent être combinées, et comment.
 - **Le grain dit aux utilisateurs comment lire la table.** « 54 » dans
   `agg_services_par_type` veut dire « 54 gares ont un point de
