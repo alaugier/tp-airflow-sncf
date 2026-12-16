@@ -24,6 +24,7 @@ est complété à chaque partie.
 - [Interroger l'API d'Airflow](#interroger-lapi-dairflow)
 - [Secrets aléatoires](#secrets-aléatoires)
 - [Rapport LaTeX](#rapport-latex)
+- [Rendu Word et preuves d'exécution](#rendu-word-et-preuves-dexécution)
 
 ## Lire les signes de la ligne de commande
 
@@ -418,3 +419,27 @@ curl -s -H "Authorization: Bearer $T" 'http://localhost:8080/api/v2/dags?limit=1
 | `grep -E "^! \|Overfull" <dossier>/rapport.log` | Repère les erreurs (`!`) et les débordements de texte |
 | `pdftoppm -r 70 -png rapport.pdf page` | Convertit chaque page en image pour vérifier visuellement les schémas TikZ |
 | `xpdf rapport.pdf &` | Ouvre le PDF (avec XLaunch démarré côté Windows) |
+
+## Rendu Word et preuves d'exécution
+
+| Commande | Rôle |
+|---|---|
+| `.venv/bin/python scripts/generer_rendu.py` | Copie l'énoncé Word et insère sous chaque question sa réponse courte (`docs/rendu/reponses_courtes.md`). Affiche les questions encore sans réponse |
+| `.venv/bin/python scripts/generer_rendu.py --pdf` | Idem, puis fait exporter le PDF par Word sous Windows (environ 12 s) |
+| `scripts/capturer_preuve.sh <nom> '<commande>'` | Lance la commande et enregistre sa sortie réelle dans `docs/preuves/<nom>.txt`, avec la date et le code de sortie. Les guillemets simples passent la commande entière comme **un seul argument** |
+| `.venv/bin/python scripts/rendre_preuves.py` | Dessine chaque preuve en image de terminal dans `docs/preuves/img/` |
+| `wslpath -w <chemin>` / `wslpath -u 'C:\...'` | Traduit un chemin WSL en chemin Windows (`-w`), ou l'inverse (`-u`) |
+| `powershell.exe -NoProfile -Command "..."` | Lance PowerShell de Windows depuis WSL. `-NoProfile` ignore le profil de l'utilisateur : démarrage plus rapide et reproductible |
+| `cd /mnt/c && tasklist.exe /FI "IMAGENAME eq WINWORD.EXE"` | Liste les processus Word ouverts sous Windows (`/FI` : filtre). Vérifie qu'aucun Word lancé par le script n'est resté ouvert |
+
+### Faire une capture d'écran de son terminal
+
+1. Lancer la commande dans le terminal WSL, fenêtre assez large pour
+   éviter les retours à la ligne.
+2. `Win + Maj + S` (Outil Capture d'écran de Windows), mode
+   **rectangle**, sélectionner l'invite, la commande et sa sortie.
+3. Enregistrer l'image dans `docs/captures/` sous le nom attendu par
+   l'annexe E (`terminal_01_conteneurs.png`…). Depuis l'explorateur
+   Windows, le dossier du projet est
+   `\\wsl.localhost\Ubuntu\home\alaugier\projets\data_eng\tp_airflow_sncf\docs\captures`.
+

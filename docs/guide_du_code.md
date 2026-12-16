@@ -27,6 +27,10 @@ chaque section du TP qui produit du code.
 | [dags/](../dags/) | Fichiers de DAG lus par Airflow (`/opt/airflow/dags` dans les conteneurs) | section 2 |
 | [dags/00_prise_en_main.py](../dags/00_prise_en_main.py) | Premier DAG TaskFlow : deux tâches qui écrivent dans les logs | section 10 |
 | [notebooks/01_exploration_api_sncf.ipynb](../notebooks/01_exploration_api_sncf.ipynb) | Exploration réelle de l'API SNCF, sorties versionnées (Q8, Q9) et vérification du grain des tables cibles (Q10) | sections 11 et 12 |
+| [scripts/generer_rendu.py](../scripts/generer_rendu.py) | Rendu : copie de l'énoncé Word complétée des réponses courtes, PDF exporté par Word | après section 13 |
+| [scripts/capturer_preuve.sh](../scripts/capturer_preuve.sh), [scripts/rendre_preuves.py](../scripts/rendre_preuves.py) | Preuves d'exécution : sortie réelle d'une commande enregistrée, puis dessinée en image de terminal | après section 13 |
+| [docs/rendu/reponses_courtes.md](rendu/reponses_courtes.md) | Réponses courtes (5 lignes au plus), source du rendu Word | après section 13 |
+| [docs/preuves/](preuves/) | Sorties réelles des commandes (`.txt`) et leurs rendus (`img/`), annexe E du rapport | après section 13 |
 | [plugins/](../plugins/) | Extensions Airflow (inutilisé dans le TP, attendu par le compose officiel) | section 2 |
 | [config/](../config/) | Configuration Airflow montée dans les conteneurs (`airflow.cfg` non versionné) | section 2 |
 | [data/](../data/) | Données du pipeline : JSON brut, Parquet, base SQLite (seule la base est versionnée) | section 2 |
@@ -144,6 +148,7 @@ assignations, décorateurs…) sans répéter les docstrings.
 | [01_exploration_api_sncf.md](script/01_exploration_api_sncf.md) | `notebooks/01_exploration_api_sncf.ipynb` | intérêt d'un notebook, expression conditionnelle, boucle `while True` de pagination, `Counter` et expression génératrice, compréhension de dictionnaire, dépendance fonctionnelle avec `groupby` |
 | [00_prise_en_main.md](script/00_prise_en_main.md) | `dags/00_prise_en_main.py` | décorateurs `@dag` et `@task`, fonctions imbriquées, constante de module, logger et `%s`, appel qui déclare une tâche sans l'exécuter, `>>` |
 | [example_bash_operator.md](script/example_bash_operator.md) | DAG d'exemple d'Airflow (dans l'image, pas dans le dépôt) | `with DAG(...)`, arguments nommés, opérateurs `>>`, boucle `for` qui crée des tâches, f-string et modèle Jinja `{{ }}`, XCom multiples, `dag=dag` hors du bloc `with` |
+| [rendu_et_preuves.md](script/rendu_et_preuves.md) | `scripts/generer_rendu.py`, `capturer_preuve.sh`, `rendre_preuves.py` | fonction imbriquée, opérateur morse `:=`, insertion XML dans un `.docx`, `split` et `%`, dossier temporaire `with`, `set -uo pipefail`, `$?`, *here-string*, substitution `${PWD/#$HOME/~}`, `textwrap` |
 | [test_dag_import.md](script/test_dag_import.md) | `tests/test_dag_import.py` | imports, constante calculée avec `Path`, fonction annotée, `if` avec sortie anticipée, décorateur, `assert` |
 
 ## Documentation

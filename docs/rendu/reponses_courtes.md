@@ -1,0 +1,103 @@
+# Réponses courtes aux questions du TP
+
+Version **à rendre** : une réponse de 5 lignes au plus par question,
+insérée sous chaque question d'une copie de l'énoncé Word par
+[scripts/generer_rendu.py](../../scripts/generer_rendu.py). Le
+raisonnement complet, les mesures et les preuves sont dans
+[docs/reponses_questions.md](../reponses_questions.md).
+
+Format : un titre `## Qn` par question, suivi du texte de la réponse.
+Les lignes d'un paragraphe sont jointes ; une ligne vide commence un
+nouveau paragraphe.
+
+## Q1
+
+Airflow est un système de plusieurs services (interface, scheduler, DAG
+processor, worker, PostgreSQL, Redis) que Docker Compose démarre ensemble,
+avec 689 dépendances figées par les contraintes officielles. L'image
+isole le projet : sur ce poste, DATA CORE tourne avec Airflow 3.1.8 et
+Python 3.12, le TP avec Airflow 3.3.2 et Python 3.13, sans conflit.
+L'environnement est identique sur tous les postes et se supprime sans trace.
+
+## Q2
+
+Le montage rend les fichiers produits (JSON, Parquet, base SQLite)
+persistants, partagés entre les conteneurs et lisibles directement sur le
+poste. Sans lui, ils vivraient dans la couche inscriptible du conteneur et
+disparaîtraient à sa suppression : vérifié en section 5, un fichier écrit
+hors du volume est perdu, celui écrit dans `data/` est retrouvé par un
+conteneur neuf.
+
+## Q3
+
+`airflow-init` crée ce que les autres services supposent déjà présent : les
+tables de la base de métadonnées, le compte administrateur `airflow` et les
+bons droits sur les dossiers montés. Il s'exécute seul, une fois, pour
+éviter des migrations concurrentes ; le compose n'autorise le démarrage des
+autres services qu'après sa fin réussie (code 0).
+
+## Q4
+
+Le DAG est la définition du workflow (le code) ; un DAG Run est une
+exécution de ce DAG. Une Task est une étape déclarée dans le DAG ; une Task
+Instance est cette étape dans un DAG Run donné, avec son état, sa durée et
+ses logs. Exemple observé : 1 DAG de 9 tâches, 3 runs, donc 27 task
+instances.
+
+## Q5
+
+Pour les dépendances, la Graph View : elle dessine les tâches et leurs
+flèches. Pour l'historique, la Grid View : une colonne par run et une ligne
+par tâche, ce qui permet de comparer les exécutions et de repérer une tâche
+qui échoue souvent.
+
+## Q6
+
+Avec `schedule=None`, le DAG ne s'exécute que lorsqu'on le déclenche
+(vérifié : aucun run créé à sa réactivation). On choisit le moment de
+chaque essai, aucun run ne part sur une version à moitié écrite, et
+l'historique ne contient que des runs volontaires.
+
+## Q7
+
+Uniquement lors de l'exécution de la task instance, par le worker. À
+l'analyse du fichier, l'appel d'une fonction `@task` ne fait que déclarer
+la tâche. Vérifié : le message de la tâche n'apparaît qu'une fois, dans le
+log du worker, alors que le fichier a été analysé 3 fois.
+
+## Q8
+
+Trois clés : `serviceattente` (le service), `gare` (le nom de la gare) et
+`trigramme` (le code de la gare, trois lettres). Vérifié sur les 252
+enregistrements : mêmes clés partout, aucune valeur vide.
+
+## Q9
+
+Le schéma réel peut différer de l'attendu (la clé du service est
+`serviceattente`, pas `service`) et un échantillon ne le prouve pas :
+l'appel par défaut ne renvoie que 10 lignes sur 252. Observer d'abord
+permet de fonder les règles de qualité et le grain sur des faits mesurés
+plutôt que sur des suppositions.
+
+## Q10
+
+Le grain dit ce que représente une ligne ; il fixe la clé du `groupby`,
+le choix entre `count` et `nunique` et les contrôles possibles. Sans lui,
+on mélange des grains sans erreur visible : compter les gares avec
+`count` donne 252 au lieu de 202, et additionner un total par gare après
+une jointure donne 376 services au lieu de 252.
+
+## Q11
+
+Les tâches s'exécutent dans les conteneurs, où le dossier `data/` du poste
+est monté sur `/opt/airflow/data`. Un chemin relatif dépend du dossier
+courant du processus : ici `/opt/airflow` (mesuré), donc `./data`
+fonctionnerait par chance, mais plus depuis un autre dossier ou une autre
+image. Le chemin absolu est le même pour tous les services.
+
+## Q12
+
+Avec `catchup=False`, Airflow n'exécute pas les intervalles passés depuis
+`start_date`. Une fois le DAG quotidien, `catchup=True` créerait 349 runs
+depuis le 01/01/2026, qui téléchargeraient tous le même état actuel de
+l'API. Les essais restent ainsi simples à lire et à relancer.

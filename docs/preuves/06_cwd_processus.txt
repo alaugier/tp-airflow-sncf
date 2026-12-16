@@ -1,0 +1,5 @@
+# 16/12/2026 12:01:47 CET | code de sortie : 0 | avertissements FERNET_KEY masqués : 9
+alaugier@GIGABYTE:~/projets/data_eng/tp_airflow_sncf$ docker compose exec -T airflow-worker sh -c 'for p in 1 7 71; do echo "pid $p : $(readlink /proc/$p/cwd)  $(tr "\\0" " " < /proc/$p/cmdline | cut -c1-60)"; done'
+pid 1 : /  /usr/bin/dumb-init -- /entrypoint celery worker 
+pid 7 : /opt/airflow  [celeryd: celery@5dfb3ee1bafd:MainProcess] -active- (celery 
+pid 71 : /opt/airflow  [celeryd: celery@5dfb3ee1bafd:ForkPoolWorker-1]             

@@ -1,0 +1,5 @@
+# 16/12/2026 12:02:56 CET | code de sortie : 0 | avertissements FERNET_KEY masqués : 9
+alaugier@GIGABYTE:~/projets/data_eng/tp_airflow_sncf$ docker compose exec -T airflow-scheduler airflow dags report | grep -E '^file|sncf_services_gare|00_prise_en_main' | tr -s ' '
+file | duration | dag_num | task_num | dags 
+00_prise_en_main.py | 0:00:00.015447 | 1 | 2 | 00_prise_en_main 
+sncf_services_gare.py | 0:00:00.001053 | 1 | 0 | sncf_services_gare 
