@@ -478,7 +478,7 @@ l'option 3 :
 | Façon | Comment |
 |---|---|
 | 1. Terminal | `.venv/bin/python -c "import pandas as pd; df = pd.read_parquet('data/services_gare_clean.parquet'); df.info(); print(df.head(10).to_string())"` (le `.venv` a pandas 3.0.5 et pyarrow, comme le worker) |
-| 2. Notebook | Dans un notebook Jupyter (extension déjà installée), noyau `.venv` : `pd.read_parquet("../data/services_gare_clean.parquet")` en dernière ligne d'une cellule affiche le tableau |
+| 2. Notebook | Le `.parquet` **ne s'ouvre pas** comme un notebook : on le lit **depuis** un notebook. Ouvrir un `.ipynb` (par exemple `notebooks/01_exploration_api_sncf.ipynb`), noyau `.venv`, puis une cellule `import pandas as pd` et `pd.read_parquet("../data/services_gare_clean.parquet")` en dernière ligne : le tableau s'affiche sous la cellule |
 | 3. Extension **Data Wrangler** (Microsoft) | `code --install-extension ms-toolsai.datawrangler`, puis clic droit sur le fichier → *Open in Data Wrangler* : tableau navigable, filtres, statistiques par colonne. Elle s'appuie sur l'interpréteur Python choisi (prendre `.venv`) |
 
 ### Voir les XCom dans l'interface d'Airflow

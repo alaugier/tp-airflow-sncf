@@ -457,3 +457,69 @@ def test_check_quality_echoue_et_nomme_le_controle(dag, tmp_path, lignes, contro
 faux codes (`G00`, `G01`…) contenaient des chiffres : le contrôle de
 format les a refusés, à juste titre, quand le scénario complet a été
 testé.
+
+## 9. Deux détails des fabriques
+
+### Pourquoi `lambda d: d.insert(0, nouvelle)` ?
+
+```python
+side_effect=_fausse_api(donnees, apres_page_1=lambda d: d.insert(0, nouvelle))
+```
+
+- `lambda d: …` est une **fonction sans nom**, écrite sur une ligne :
+  elle reçoit `d` et exécute `d.insert(0, nouvelle)`. C'est l'équivalent
+  de `def apres(d): d.insert(0, nouvelle)`. La fausse API l'appelle
+  **une fois**, juste après avoir servi la page 1, avec sa liste
+  `donnees` : `apres_page_1(donnees)`.
+- `liste.insert(i, x)` place `x` **avant** l'élément d'indice `i` ;
+  `insert(0, …)` le met **en tête**. La liste est modifiée **sur place**
+  (c'est le même objet que la fausse API découpe ensuite) : les pages 2
+  et 3 voient la ligne ajoutée.
+- **Pourquoi la tête** : `donnees` représente la liste **triée** côté
+  serveur. La nouvelle ligne, « Abbeville », se range avant « Gare 000 »
+  dans l'ordre `gare, serviceattente` : rang 0 est sa vraie place. Et
+  c'est le cas qui montre le problème. Simulation exécutée, insertion
+  après la page 1 à différents rangs :
+
+| Rang d'insertion | Lignes lues | Distinctes | Nouvelle lue ? |
+|---|---|---|---|
+| 0, 50 ou 99 (zone **déjà lue**) | 253 | 252 | non : un doublon **et** un oubli |
+| 100, 150 ou 251 (zone pas encore lue) | 253 | 253 | oui : aucun dégât |
+
+Le problème n'apparaît que si la ligne arrive **dans une page déjà
+lue** : tout ce qui suit glisse d'un rang, la dernière ligne de la page 1
+est relue. Le rang 0 est le cas le plus simple de cette zone.
+
+### Pourquoi `for k in (2, 1, 0)` dans `_trigramme` ?
+
+```python
+return "".join(chr(65 + rang // 26**k % 26) for k in (2, 1, 0))
+```
+
+On écrit `rang` **en base 26 sur 3 chiffres**, chaque chiffre devenant
+une lettre (0 → A … 25 → Z), comme on écrit un nombre en base 10 avec
+centaines, dizaines, unités.
+
+| `k` | `26**k` | Chiffre obtenu par `rang // 26**k % 26` |
+|---|---|---|
+| 2 | 676 | le « chiffre des 676 » (le plus à gauche) |
+| 1 | 26 | le « chiffre des 26 » |
+| 0 | 1 | le « chiffre des unités » (le plus à droite) |
+
+`//` est la division entière, `% 26` garde le reste : il isole un
+chiffre. L'ordre `(2, 1, 0)` écrit les lettres **du poids fort au poids
+faible**, de gauche à droite, comme un nombre ordinaire. Vérifié :
+
+| `rang` | `(2, 1, 0)` | `(0, 1, 2)` (ordre inverse) |
+|---|---|---|
+| 0 | AAA | AAA |
+| 1 | AAB | BAA |
+| 27 | ABB | BBA |
+| 351 | ANN | NNA |
+| 17 575 | ZZZ | ZZZ |
+
+Avec l'ordre inverse, les codes resteraient distincts, mais ne
+suivraient plus l'ordre des rangs : `(2, 1, 0)` garde les codes dans
+l'ordre alphabétique, comme les gares fabriquées (`Gare 000`,
+`Gare 001`…). 26³ = 17 576 codes possibles ; les tests en fabriquent au
+plus 350, et `ZZZ` (rang 17 575) reste libre pour la ligne insérée.
