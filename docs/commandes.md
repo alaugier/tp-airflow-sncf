@@ -16,6 +16,7 @@ est complété à chaque partie.
 - [Docker Compose : démarrer, surveiller, arrêter](#docker-compose--démarrer-surveiller-arrêter)
 - [Airflow en ligne de commande](#airflow-en-ligne-de-commande)
 - [Qualité du code : lint, typage, tests](#qualité-du-code--lint-typage-tests)
+- [pandas : explorer, agréger et joindre un tableau](#pandas--explorer-agréger-et-joindre-un-tableau)
 - [Git : versionner en local](#git--versionner-en-local)
 - [GitHub CLI : issues, PR, CI, release](#github-cli--issues-pr-ci-release)
 - [Publier une release](#publier-une-release)
@@ -153,6 +154,62 @@ Les mêmes vérifications que la CI ([ci.yml](../.github/workflows/ci.yml)),
 | `.venv/bin/jupyter nbconvert --to notebook --execute --inplace <notebook>.ipynb` | Exécute un notebook de haut en bas, sans interface, et enregistre les sorties dans le fichier (`--inplace`) |
 | `ruff check .` / `ruff format notebooks/` | ruff contrôle et formate aussi les cellules de code des `.ipynb` |
 | `pip install "apache-airflow==3.3.2" --constraint <url constraints-3.13.txt>` | Installe Airflow avec les versions de dépendances testées par l'équipe Airflow |
+
+## pandas : explorer, agréger et joindre un tableau
+
+pandas manipule des tableaux en mémoire (`DataFrame`) depuis Python, dans
+le notebook comme dans le DAG. Ce ne sont pas des commandes du shell :
+elles s'écrivent dans une cellule du notebook ou dans le code de la tâche.
+L'[annexe D du rapport](latex/annexe_pandas.tex) dessine chacune de ces
+opérations sur un extrait réel de 7 lignes, avec la requête SQL
+équivalente. Chaque équivalence a été vérifiée sur SQLite.
+
+### Lire la syntaxe
+
+| Syntaxe | Ce qu'elle veut dire |
+|---|---|
+| `df["gare"]` | Une colonne : une `Series` (valeurs + index) |
+| `df[["gare", "trigramme"]]` | Plusieurs colonnes : la liste intérieure est **la liste des noms**, le résultat reste un `DataFrame` |
+| `df[df["trigramme"] == "NMS"]` | Filtre : `df["trigramme"] == "NMS"` donne une Series de booléens, et `df[...]` garde les lignes à `True` |
+| `df.loc[[7, 11]]` | Lignes choisies par leur **étiquette** d'index (et non leur position) |
+| `nom=("colonne", "fonction")` | *Agrégation nommée* dans `agg` : crée la colonne `nom` en appliquant `fonction` à `colonne` dans chaque groupe |
+| `(df.groupby(...)` ↵ `.agg(...))` | Chaînage de méthodes : chaque `.methode()` s'applique au résultat de la précédente. Les parenthèses extérieures permettent d'aller à la ligne |
+
+### Méthodes utilisées
+
+| Méthode | Rôle | Équivalent SQL | Vu en |
+|---|---|---|---|
+| `pd.DataFrame(records)` | Construit un tableau à partir d'une liste de dictionnaires (un dictionnaire = une ligne) | `CREATE TABLE` + `INSERT` | 11 |
+| `df.shape`, `len(df)` | Dimensions `(lignes, colonnes)` ; nombre de lignes | `SELECT COUNT(*)` | 11, annexe D |
+| `df.isna().sum()` | Nombre de valeurs vides par colonne | `COUNT(*) - COUNT(col)` | 11 |
+| `df.rename(columns={"gare": "station"})` | Renomme des colonnes (dictionnaire ancien → nouveau) | `SELECT gare AS station` | 11, 16 |
+| `df["col"].value_counts()` | Nombre de lignes par valeur, du plus fréquent au moins fréquent | `GROUP BY col` + `COUNT(*)` + `ORDER BY` | 11 |
+| `df["col"].unique()` / `.nunique()` | Valeurs distinctes / leur nombre | `SELECT DISTINCT` / `COUNT(DISTINCT col)` | 11 |
+| `df.groupby(cles, as_index=False).agg(...)` | Découpe en groupes (un par valeur de `cles`), applique les agrégations, rassemble une ligne par groupe. `as_index=False` garde les clés en colonnes | `GROUP BY cles` | 11, 12, 18 |
+| `size` / `count` / `nunique` | Dans `agg` : toutes les lignes / les valeurs non vides / les valeurs distinctes | `COUNT(*)` / `COUNT(col)` / `COUNT(DISTINCT col)` | 12, 18 |
+| `df.duplicated(cles).sum()` | Nombre de lignes dont la combinaison `cles` est déjà apparue plus haut (`keep="first"`) | `SUM(c - 1)` sur `GROUP BY cles` | 12, 17 |
+| `df.merge(autre, on=cles)` | Jointure : ajoute à chaque ligne les colonnes de la ligne de `autre` qui a la même clé. `how="inner"` par défaut ; `validate="many_to_one"` lève une erreur si la clé n'est pas unique à droite | `JOIN autre ON ...` | 12 |
+| `df.groupby(cle)["col"].transform("size")` | Calcule une valeur par groupe et la renvoie **sur chaque ligne** du groupe : même nombre de lignes, une colonne en plus. Remplace la jointure fait × agrégat | `COUNT(*) OVER (PARTITION BY cle)` (fonction de fenêtre) | annexe D |
+| `df.merge(df, on="trigramme")` puis filtre `a < b` | Jointure d'une table avec elle-même : forme les paires de services d'une même gare (62 paires) | `JOIN df AS b ON ... AND a.s < b.s` | annexe D |
+| `df.sort_values(["a", "b"])` | Trie les lignes | `ORDER BY a, b` | 11 |
+| `df["col"].str.fullmatch(r"[A-Z]{3}")` | Teste chaque valeur contre une expression régulière, sur toute la chaîne | `GLOB '[A-Z][A-Z][A-Z]'` (SQLite) | 11, 17 |
+| `df.to_sql("table", conn, if_exists="replace", index=False)` | Écrit le tableau dans une base SQL, en remplaçant la table | `DROP TABLE` + `CREATE TABLE` + `INSERT` | 18 |
+| `pd.read_sql("SELECT ...", conn)` | Exécute une requête et renvoie le résultat en `DataFrame` | — | 19, annexe D |
+
+### Pièges mesurés
+
+- `count` compte des **lignes non vides**, pas des valeurs distinctes : sur
+  la table de faits, `df["trigramme"].count()` donne 252, alors qu'il y a
+  202 gares (`nunique`).
+- Un `merge` entre deux grains différents **recopie** les valeurs : la
+  jointure garde 252 lignes, mais la somme de `nb_services` passe de 252 à
+  376. Aucune erreur n'est levée. La colonne recopiée sert à filtrer ou
+  à calculer ligne par ligne, pas à être additionnée.
+- Si la clé n'est unique d'aucun côté, ce sont les **lignes** qui se
+  multiplient (fait × fait sur le trigramme : 376 lignes).
+  `validate="many_to_one"` arrête ce cas par une `MergeError`.
+- `value_counts` ne départage pas les ex æquo : pour un ordre stable,
+  trier ensuite avec `sort_values`.
 
 ## Git : versionner en local
 

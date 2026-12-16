@@ -119,6 +119,11 @@ ne fonctionnent que dans la copie locale, pas sur GitHub.
 | **Grain** | Ce que représente *une ligne* d'une table (« un service dans une gare », « une gare »…). Il se traduit par une clé unique : (`trigramme`, `serviceattente`) pour la table de faits, 0 doublon mesuré | 12 |
 | **Table de faits / agrégat** | Table détaillée (`fact_services_gare`, 252 lignes) et tables résumées calculées à partir d'elle (`agg_*` : 202 gares, 6 types). Chaque agrégat redonne le total de la table de faits (252) | 12 |
 | **Double compte** (*fan-out*) | Erreur silencieuse quand on joint deux tables de grains différents. Jointure plusieurs-à-un (fait × agrégat par gare) : même nombre de lignes (252), mais le total d'une gare est recopié sur chacun de ses services, et la somme passe à 376. Jointure plusieurs-à-plusieurs (fait × fait sur le trigramme) : ce sont les lignes qui se multiplient (376 lignes) | 12 |
+| **DataFrame** / **Series** | Tableau pandas en mémoire (colonnes nommées, lignes repérées par un index) / une seule colonne avec son index. Dessinés dans l'annexe D du rapport | 11, annexe D |
+| **Découper, appliquer, rassembler** (*split-apply-combine*) | Les trois étapes d'un `groupby` : un groupe par valeur de la clé, une fonction appliquée à chacun, une ligne par groupe dans le résultat | 12, annexe D |
+| **Jointure** (`merge`, `JOIN`) | Rapproche deux tables sur une clé commune. Plusieurs-à-un : même nombre de lignes, valeurs recopiées. Plusieurs-à-plusieurs : lignes multipliées | 12, annexe D |
+| **Auto-jointure** | Jointure d'une table avec elle-même, pour former des paires (services installés ensemble dans une gare : 62 paires) | annexe D |
+| **Fonction de fenêtre** | Agrégat SQL calculé par groupe mais renvoyé sur chaque ligne, sans regrouper : `COUNT(*) OVER (PARTITION BY trigramme)`. Équivalent pandas : `transform` | annexe D |
 | **Clé métier** | Colonnes qui identifient une ligne du point de vue métier, et qui servent à dédoublonner | *à venir (16)* |
 | **Pagination** | Lecture d'une API par pages successives (`limit`, `offset`). API SNCF : 10 lignes par défaut, 100 au maximum, `offset + limit ≤ 10 000` | 11, *à venir (15)* |
 | **Tri stable** | Ordre déterministe (`order_by`) qui garantit que deux pages ne se chevauchent pas. Retenu : `order_by=trigramme, serviceattente` | 11, *à venir (15)* |

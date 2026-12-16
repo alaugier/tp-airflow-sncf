@@ -1,0 +1,561 @@
+% Annexe : les opérations pandas en images, avec la requête SQL équivalente.
+% Incluse par rapport.tex (\input{annexe_pandas}).
+% Extrait réel de 7 lignes (ANG, ARR, NMS) ; chaque équivalence pandas/SQL a
+% été vérifiée sur SQLite, sur l'extrait et sur les 252 lignes (16/12/2026).
+
+\newcommand{\et}{\char38} % esperluette dans une matrice TikZ (\& y sépare les colonnes)
+
+\tikzset{
+  df/.style={matrix of nodes, ampersand replacement=\&, nodes in empty cells,
+    column sep=-\pgflinewidth, row sep=-\pgflinewidth,
+    nodes={draw=gray!60, font=\scriptsize, minimum height=0.48cm, inner sep=2pt,
+      anchor=center, align=center, text depth=0.25ex}},
+  hd/.style={fill=gray!20, font=\scriptsize\bfseries},
+  ix/.style={fill=gray!8, text=gray!60!black, font=\scriptsize\ttfamily},
+  gA/.style={nodes={fill=orange!20}},
+  gB/.style={nodes={fill=green!15}},
+  gC/.style={nodes={fill=blue!12}},
+  vrai/.style={fill=red!25, font=\scriptsize\bfseries},
+  tot/.style={fill=yellow!25, font=\scriptsize\bfseries},
+  etape/.style={font=\small\bfseries, align=center},
+  note/.style={font=\scriptsize, align=center},
+}
+
+\section{Les opérations pandas en images}
+\label{ann:pandas}
+
+Cette annexe dessine les opérations du notebook d'exploration
+(\path{notebooks/01_exploration_api_sncf.ipynb}), qui reviendront dans le DAG
+(sections 16 à 18), et donne pour chacune la requête SQL équivalente.
+Les schémas portent sur un \textbf{extrait réel de 7 lignes} : trois gares
+de 1, 2 et 4 services. Les couleurs repèrent la gare : \colorbox{orange!20}{ANG}
+Angoulême, \colorbox{green!15}{ARR} Arras, \colorbox{blue!12}{NMS} Nîmes.
+Dans les schémas, les services sont abrégés (Rechargement, Piano,
+Distributeur, Work \& Station). Chaque requête SQL a été exécutée sur une
+base SQLite contenant le même tableau : elle donne le même résultat que
+pandas, sur l'extrait comme sur les 252 lignes.
+
+\subsection{Le DataFrame}
+
+Un \texttt{DataFrame} est un tableau en mémoire : des \textbf{colonnes}
+nommées et des lignes repérées par un \textbf{index}
+(figure~\ref{fig:pd-df}). Une colonne seule, \texttt{df["gare"]}, est une
+\texttt{Series} : une liste de valeurs qui garde l'index. En SQL, le
+DataFrame correspond à une table, et une Series à une colonne de résultat.
+
+\begin{lstlisting}[language=Python]
+df = pd.DataFrame(records)   # une ligne par enregistrement de l'API
+df.shape                     # (252, 3) : 252 lignes, 3 colonnes
+df.loc[[7, 11, 12, 162, 163, 164, 165]]   # l'extrait, par étiquettes d'index
+\end{lstlisting}
+
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}
+  \matrix (m) [df,
+    column 1/.style={nodes={text width=1.06cm}},
+    column 2/.style={nodes={text width=4.86cm}},
+    column 3/.style={nodes={text width=2.06cm}},
+    column 4/.style={nodes={text width=1.76cm}},
+    row 2/.style=gA, row 3/.style=gB, row 4/.style=gB,
+    row 5/.style=gC, row 6/.style=gC, row 7/.style=gC, row 8/.style=gC] {
+    |[hd]| \& |[hd]| serviceattente \& |[hd]| gare \& |[hd]| trigramme \\
+    |[ix]| 7 \& Rechargement portables et tablettes \& Angoulême \& ANG \\
+    |[ix]| 11 \& Piano en libre service \& Arras \& ARR \\
+    |[ix]| 12 \& Rechargement portables et tablettes \& Arras \& ARR \\
+    |[ix]| 162 \& Distributeur d'Histoires Courtes \& Nîmes \& NMS \\
+    |[ix]| 163 \& Piano en libre service \& Nîmes \& NMS \\
+    |[ix]| 164 \& Rechargement portables et tablettes \& Nîmes \& NMS \\
+    |[ix]| 165 \& Work \et{} Station \& Nîmes \& NMS \\
+  };
+  \draw[red!70!black, very thick, dashed] (m-1-3.north west) rectangle (m-8-3.south east);
+  \node[note, text=red!70!black, below=1mm of m-8-3] {\texttt{df["gare"]}\\une Series};
+  \node[note, above=4mm of m-1-2] (col) {colonnes : \texttt{df.columns}};
+  \draw[dep] (col) -- (m-1-2.north);
+  \draw[decorate, decoration={brace, amplitude=4pt}] ([xshift=-1mm]m-8-1.south west) -- ([xshift=-1mm]m-2-1.north west)
+    node[midway, left=5pt, note] {index :\\étiquette\\de chaque\\ligne};
+  \draw[decorate, decoration={brace, amplitude=4pt}] ([xshift=1mm]m-2-4.north east) -- ([xshift=1mm]m-8-4.south east)
+    node[midway, right=5pt, note, align=left] {une ligne =\\un enregistrement\\de l'API};
+\end{tikzpicture}
+\caption{L'extrait de \texttt{df} : 7 des 252 lignes. Les numéros d'index
+sont ceux du tableau complet : un filtre garde l'index d'origine.}
+\label{fig:pd-df}
+\end{figure}
+
+\subsection{Compter les valeurs : \texttt{value\_counts}}
+
+\texttt{value\_counts} compte combien de fois chaque valeur apparaît dans
+une colonne, du plus fréquent au moins fréquent. C'est un
+\texttt{GROUP BY} suivi d'un \texttt{COUNT(*)}.
+
+\begin{minipage}[t]{0.47\textwidth}
+\begin{lstlisting}[language=Python]
+df["serviceattente"].value_counts()
+\end{lstlisting}
+\begin{lstlisting}[language=SQL]
+SELECT serviceattente, COUNT(*) AS count
+FROM df
+GROUP BY serviceattente
+ORDER BY count DESC;
+\end{lstlisting}
+\end{minipage}\hfill
+\begin{minipage}[t]{0.47\textwidth}
+\vspace{2mm}
+\centering\small
+\begin{tabular}{lr}
+\toprule
+serviceattente (extrait) & count \\
+\midrule
+Rechargement & 3 \\
+Piano & 2 \\
+Distributeur & 1 \\
+Work \& Station & 1 \\
+\bottomrule
+\end{tabular}
+\end{minipage}
+
+\medskip
+L'ordre des ex \ae quo (Distributeur et Work \& Station) n'est garanti ni
+par pandas ni par SQL : pour un ordre stable, il faut un second critère
+de tri (\texttt{ORDER BY count DESC, serviceattente}).
+
+\subsection{Regrouper et agréger : \texttt{groupby} et \texttt{agg}}
+
+\texttt{groupby} suit trois étapes (figure~\ref{fig:pd-groupby}) :
+\textbf{découper} le tableau en groupes, un par valeur de la clé ;
+\textbf{appliquer} une fonction à chaque groupe ; \textbf{rassembler} les
+résultats, une ligne par groupe. On dit en anglais
+\emph{split-apply-combine}. Le résultat a pour grain la clé du
+\texttt{groupby} : ici, une ligne par gare.
+
+\begin{lstlisting}[language=Python]
+par_gare = df.groupby(["gare", "trigramme"], as_index=False).agg(
+    nb_services=("serviceattente", "size"),    # nom=(colonne, fonction)
+    nb_types=("serviceattente", "nunique"),
+)
+\end{lstlisting}
+\begin{lstlisting}[language=SQL]
+SELECT gare, trigramme,
+       COUNT(*)                       AS nb_services,
+       COUNT(DISTINCT serviceattente) AS nb_types
+FROM df
+GROUP BY gare, trigramme;
+\end{lstlisting}
+
+\texttt{agg} reçoit des \emph{agrégations nommées} : chaque argument
+\texttt{nom=("colonne", "fonction")} crée une colonne \texttt{nom} dans le
+résultat. \texttt{as\_index=False} garde les clés comme colonnes
+ordinaires, au lieu d'en faire l'index. Trois fonctions de comptage se
+ressemblent :
+
+\begin{center}
+\small
+\begin{tabular}{>{\ttfamily}l>{\raggedright\arraybackslash}p{6.4cm}>{\ttfamily}l}
+\toprule
+\normalfont pandas & Compte\ldots & \normalfont SQL \\
+\midrule
+size & toutes les lignes du groupe & COUNT(*) \\
+count & les valeurs non vides de la colonne & COUNT(colonne) \\
+nunique & les valeurs \emph{distinctes} non vides & COUNT(DISTINCT colonne) \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}
+  \matrix (L) [df,
+    column 1/.style={nodes={text width=1.86cm}},
+    column 2/.style={nodes={text width=1.66cm}},
+    column 3/.style={nodes={text width=2.26cm}},
+    row 2/.style=gA, row 3/.style=gB, row 4/.style=gB,
+    row 5/.style=gC, row 6/.style=gC, row 7/.style=gC, row 8/.style=gC] at (0,0) {
+    |[hd]| gare \& |[hd]| trigramme \& |[hd]| serviceattente \\
+    Angoulême \& ANG \& Rechargement \\
+    Arras \& ARR \& Piano \\
+    Arras \& ARR \& Rechargement \\
+    Nîmes \& NMS \& Distributeur \\
+    Nîmes \& NMS \& Piano \\
+    Nîmes \& NMS \& Rechargement \\
+    Nîmes \& NMS \& Work \et{} Station \\
+  };
+  \matrix (G1) [df, anchor=north, column 1/.style={nodes={text width=2.66cm}}, row 2/.style=gA]
+    at (5.3,2.4) { |[hd]| ANG \\ Rechargement \\ };
+  \matrix (G2) [df, below=3mm of G1, column 1/.style={nodes={text width=2.66cm}}, row 2/.style=gB, row 3/.style=gB]
+    { |[hd]| ARR \\ Piano \\ Rechargement \\ };
+  \matrix (G3) [df, below=3mm of G2, column 1/.style={nodes={text width=2.66cm}},
+    row 2/.style=gC, row 3/.style=gC, row 4/.style=gC, row 5/.style=gC]
+    { |[hd]| NMS \\ Distributeur \\ Piano \\ Rechargement \\ Work \et{} Station \\ };
+  \foreach \g in {G1, G2, G3} {
+    \draw[flow] (L.east) -- (\g.west);
+  }
+  \node[note, right=9mm of G1, fill=orange!20, draw=gray!60] (A1) {\texttt{size} = 1\\\texttt{nunique} = 1};
+  \node[note, right=9mm of G2, fill=green!15, draw=gray!60] (A2) {\texttt{size} = 2\\\texttt{nunique} = 2};
+  \node[note, right=9mm of G3, fill=blue!12, draw=gray!60] (A3) {\texttt{size} = 4\\\texttt{nunique} = 4};
+  \foreach \i in {1,2,3} { \draw[flow] (G\i.east) -- (A\i.west); }
+  \matrix (R) [df, anchor=north,
+    column 1/.style={nodes={text width=1.86cm}},
+    column 2/.style={nodes={text width=1.66cm}},
+    column 3/.style={nodes={text width=1.96cm}},
+    column 4/.style={nodes={text width=1.66cm}},
+    row 2/.style=gA, row 3/.style=gB, row 4/.style=gC]
+    at ([yshift=-9mm]G3.south) {
+    |[hd]| gare \& |[hd]| trigramme \& |[hd]| nb\_services \& |[hd]| nb\_types \\
+    Angoulême \& ANG \& 1 \& 1 \\
+    Arras \& ARR \& 2 \& 2 \\
+    Nîmes \& NMS \& 4 \& 4 \\
+  };
+  \foreach \i in {1,2,3} { \draw[thick, gray!70!black] (A\i.east) -- ++(4mm,0); }
+  \draw[flow] ([xshift=4mm]A1.east) |- (R.east);
+  \node[etape, above=2mm of L] {\texttt{df} (extrait)};
+  \node[etape, above=2mm of G1] {1. découper};
+  \node[etape, above=2mm of A1, yshift=0.9mm] {2. appliquer};
+  \node[etape, left=8mm of R] {3. rassembler\\\scriptsize une ligne par gare};
+\end{tikzpicture}
+\caption{\texttt{groupby(["gare", "trigramme"]).agg(\ldots)} sur l'extrait.
+Sur les 252 lignes, le résultat compte 202 lignes, une par gare.}
+\label{fig:pd-groupby}
+\end{figure}
+
+\begin{sloppypar}
+La table \texttt{agg\_services\_par\_type} suit le même schéma avec une
+autre clé, le service :
+\texttt{groupby("serviceattente")} en pandas,
+\texttt{GROUP BY serviceattente} en SQL. Le nombre de gares par service se
+compte alors avec \texttt{nunique} sur le trigramme
+(\texttt{COUNT(DISTINCT trigramme)}).
+\end{sloppypar}
+
+\subsection{Tester une dépendance fonctionnelle}
+
+Pour vérifier que le trigramme détermine la gare, on regroupe par
+trigramme et l'on compte les gares distinctes de chaque groupe : le
+résultat est une Series, une valeur par trigramme. La dépendance tient si
+toutes les valeurs valent 1. En SQL, on cherche directement les
+contre-exemples : une liste vide prouve la dépendance. Sur les 252 lignes,
+la Series vaut 1 partout et la requête ne renvoie aucune ligne.
+
+\begin{minipage}[t]{0.47\textwidth}
+\begin{lstlisting}[language=Python]
+n = (df.groupby("trigramme")["gare"]
+       .nunique())
+(n == 1).all()   # True
+\end{lstlisting}
+\end{minipage}\hfill
+\begin{minipage}[t]{0.47\textwidth}
+\begin{lstlisting}[language=SQL]
+SELECT trigramme FROM df
+GROUP BY trigramme
+HAVING COUNT(DISTINCT gare) > 1;
+-- 0 ligne
+\end{lstlisting}
+\end{minipage}
+
+\medskip
+\texttt{HAVING} filtre les groupes \emph{après} l'agrégation, alors que
+\texttt{WHERE} filtre les lignes \emph{avant}.
+
+\subsection{Repérer les doublons : \texttt{duplicated}}
+
+\texttt{duplicated(cles)} renvoie, pour chaque ligne, \texttt{True} si la
+même combinaison de valeurs des colonnes \texttt{cles} est déjà apparue
+plus haut (figure~\ref{fig:pd-dup}). La première occurrence n'est pas un
+doublon (\texttt{keep="first"}, par défaut). \texttt{.sum()} compte les
+\texttt{True}, car un booléen vaut 1. En SQL, une ligne est en double si
+son groupe a plus d'une ligne : chaque groupe de taille $c$ contient
+$c - 1$ doublons.
+
+\begin{minipage}[t]{0.47\textwidth}
+\begin{lstlisting}[language=Python]
+df.duplicated(["trigramme"]).sum()
+df.duplicated(["trigramme",
+               "serviceattente"]).sum()
+\end{lstlisting}
+\end{minipage}\hfill
+\begin{minipage}[t]{0.47\textwidth}
+\begin{lstlisting}[language=SQL]
+SELECT COALESCE(SUM(c - 1), 0)
+FROM (SELECT COUNT(*) AS c FROM df
+      GROUP BY trigramme);
+\end{lstlisting}
+\end{minipage}
+
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}
+  \matrix (d) [df,
+    column 1/.style={nodes={text width=1.06cm}},
+    column 2/.style={nodes={text width=1.56cm}},
+    column 3/.style={nodes={text width=2.36cm}},
+    column 4/.style={nodes={text width=2.6cm, fill=white}},
+    column 5/.style={nodes={text width=4.2cm, fill=white}},
+    row 1/.style={nodes={minimum height=0.8cm}},
+    row 2/.style=gA, row 3/.style=gB, row 4/.style=gB,
+    row 5/.style=gC, row 6/.style=gC, row 7/.style=gC, row 8/.style=gC] {
+    |[hd]| \& |[hd]| trigramme \& |[hd]| serviceattente \&
+      |[hd]| \shortstack{\texttt{duplicated}\\(trigramme)} \& |[hd]| \shortstack{\texttt{duplicated}\\(trigramme, serviceattente)} \\
+    |[ix]| 7 \& ANG \& Rechargement \& False \& False \\
+    |[ix]| 11 \& ARR \& Piano \& False \& False \\
+    |[ix]| 12 \& ARR \& Rechargement \& |[vrai]| True \& False \\
+    |[ix]| 162 \& NMS \& Distributeur \& False \& False \\
+    |[ix]| 163 \& NMS \& Piano \& |[vrai]| True \& False \\
+    |[ix]| 164 \& NMS \& Rechargement \& |[vrai]| True \& False \\
+    |[ix]| 165 \& NMS \& Work \et{} Station \& |[vrai]| True \& False \\
+    |[draw=none]| \& |[draw=none]| \& |[tot]| \texttt{.sum()} \& |[tot]| 4 \& |[tot]| 0 \\
+  };
+\end{tikzpicture}
+\caption{Deux clés candidates sur l'extrait. Le trigramme seul n'identifie
+pas une ligne (4 doublons ; 50 sur les 252 lignes). Le couple (trigramme,
+service) n'a aucun doublon : c'est la clé de \texttt{fact\_services\_gare}.}
+\label{fig:pd-dup}
+\end{figure}
+
+\subsection{Joindre deux tables : \texttt{merge}}
+
+\texttt{merge} rapproche deux tables sur des colonnes communes, comme un
+\texttt{JOIN} SQL : chaque ligne de gauche reçoit les colonnes de la ligne
+de droite qui a la même clé (figure~\ref{fig:pd-merge}). Par défaut, c'est
+une jointure interne (\texttt{how="inner"}, \texttt{INNER JOIN}). Quand
+une ligne de droite correspond à plusieurs lignes de gauche, ses valeurs
+sont \textbf{recopiées} sur chacune. La jointure garde donc le nombre de
+lignes de la table de gauche (7 ici, 252 au complet) : ce qui change,
+c'est que la colonne \texttt{nb\_services} répète le total de la gare sur
+chacun de ses services. Additionnée, elle compte ce total autant de fois
+que la gare a de lignes : c'est l'origine du double compte mesuré en
+section~\ref{sec:grain}.
+
+\begin{lstlisting}[language=Python]
+jointure = df.merge(par_gare, on=["gare", "trigramme"])
+jointure["nb_services"].sum()   # 21 sur l'extrait, 376 sur les 252 lignes
+\end{lstlisting}
+\begin{lstlisting}[language=SQL]
+SELECT SUM(g.nb_services)
+FROM df AS f
+JOIN (SELECT gare, trigramme, COUNT(*) AS nb_services
+      FROM df GROUP BY gare, trigramme) AS g
+  ON f.gare = g.gare AND f.trigramme = g.trigramme;
+\end{lstlisting}
+
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}
+  \matrix (F) [df,
+    column 1/.style={nodes={text width=1.66cm}},
+    column 2/.style={nodes={text width=2.36cm}},
+    row 2/.style=gA, row 3/.style=gB, row 4/.style=gB,
+    row 5/.style=gC, row 6/.style=gC, row 7/.style=gC, row 8/.style=gC] at (0,0) {
+    |[hd]| trigramme \& |[hd]| serviceattente \\
+    ANG \& Rechargement \\ ARR \& Piano \\ ARR \& Rechargement \\
+    NMS \& Distributeur \\ NMS \& Piano \\ NMS \& Rechargement \\ NMS \& Work \et{} Station \\
+  };
+  \matrix (P) [df,
+    column 1/.style={nodes={text width=1.66cm}},
+    column 2/.style={nodes={text width=1.86cm}},
+    row 2/.style=gA, row 3/.style=gB, row 4/.style=gC] at (4.7,0) {
+    |[hd]| trigramme \& |[hd]| nb\_services \\
+    ANG \& 1 \\ ARR \& 2 \\ NMS \& 4 \\
+  };
+  \matrix (J) [df,
+    column 1/.style={nodes={text width=1.66cm}},
+    column 2/.style={nodes={text width=2.36cm}},
+    column 3/.style={nodes={text width=1.86cm}},
+    row 2/.style=gA, row 3/.style=gB, row 4/.style=gB,
+    row 5/.style=gC, row 6/.style=gC, row 7/.style=gC, row 8/.style=gC] at (10.6,0) {
+    |[hd]| trigramme \& |[hd]| serviceattente \& |[hd]| nb\_services \\
+    ANG \& Rechargement \& 1 \\ ARR \& Piano \& 2 \\ ARR \& Rechargement \& 2 \\
+    NMS \& Distributeur \& 4 \\ NMS \& Piano \& 4 \\ NMS \& Rechargement \& 4 \\ NMS \& Work \et{} Station \& 4 \\
+  };
+  \draw[dep, orange!70!black] (P-2-2.east) -- (J-2-1.west);
+  \foreach \r in {3,4} { \draw[dep, green!50!black] (P-3-2.east) -- (J-\r-1.west); }
+  \foreach \r in {5,6,7,8} { \draw[dep, blue!60!black] (P-4-2.east) -- (J-\r-1.west); }
+  \node[etape, above=2mm of F] {\texttt{df} (fait)};
+  \node[etape, above=2mm of P] {\texttt{par\_gare}};
+  \node[etape, above=2mm of J] {\texttt{df.merge(par\_gare)}};
+  \node[note, below=2mm of F] {7 lignes};
+  \node[note, below=6mm of J] {7 lignes : autant que \texttt{df}};
+  \node[note, below=2mm of P] {somme : 1 + 2 + 4 = \textbf{7} \checkmark};
+  \node[note, below=2mm of J, text=red!70!black] {somme : 1 + 2 + 2 + 4 + 4 + 4 + 4 = \textbf{21} \texttimes};
+\end{tikzpicture}
+\caption{Jointure de la table de faits avec l'agrégat par gare, sur
+l'extrait (la colonne \texttt{gare}, qui suit le trigramme, est omise).
+Chaque flèche recopie une ligne de \texttt{par\_gare} : le total de Nîmes
+(4) se retrouve sur ses 4 services. Le nombre de lignes ne change pas
+(7), mais la somme de la colonne passe de 7 à 21, dont 16 pour Nîmes.}
+\label{fig:pd-merge}
+\end{figure}
+
+\paragraph{Quand les lignes se multiplient.} Si la clé n'est unique
+d'aucun côté, la jointure crée une ligne par \emph{couple} de lignes qui
+se correspondent. Joindre la table de faits à elle-même sur le trigramme
+(\texttt{df.merge(df, on="trigramme")}) donne ainsi 376 \emph{lignes} :
+chacune des $n$ lignes d'une gare rencontre ses $n$ lignes. On retrouve le
+même $n \times n$, cette fois en nombre de lignes. L'option
+\texttt{validate="many\_to\_one"} de \texttt{merge} protège de ce cas :
+elle lève une erreur si la clé n'est pas unique dans la table de droite.
+
+\paragraph{À quoi servent ces jointures ?} Dans ce TP, aucune n'est
+nécessaire : elles ne servent ici qu'à montrer l'erreur de grain. Toutes
+deux ont pourtant de vrais usages métier.
+
+\begin{itemize}
+\item \textbf{Fait $\times$ agrégat : enrichir ou filtrer des lignes.}
+Chaque service reçoit le contexte de sa gare. On peut alors filtrer
+(les services des gares qui en ont au moins 3 : 26 lignes, 8 gares),
+calculer une part ($1 / n$ de l'offre de la gare) ou repérer un service
+isolé ($n = 1$). La colonne recopiée sert à filtrer ou à calculer ligne
+par ligne, \emph{jamais à être additionnée}. pandas et SQL ont une
+écriture directe, sans jointure : \texttt{transform} et la
+\emph{fonction de fenêtre} \texttt{OVER (PARTITION BY \ldots)}, qui
+ajoutent le total du groupe à chaque ligne sans changer leur nombre.
+\item \textbf{Fait $\times$ fait : former des paires.} La question
+\og quels équipements sont installés ensemble~?\fg{} (analyse du panier,
+appliquée aux gares) se traite par une jointure de la table avec
+elle-même. La condition \texttt{a < b} écarte les 252 paires d'un service
+avec lui-même et ne garde qu'un sens de chaque paire : il reste 62 paires,
+dont 19 gares qui réunissent Distributeur et Piano, et 16 Piano et
+Rechargement.
+\end{itemize}
+
+\begin{lstlisting}[language=Python]
+df["nb_services"] = df.groupby("trigramme")["serviceattente"].transform("size")
+df[df["nb_services"] >= 3]                       # 26 lignes, 8 gares
+\end{lstlisting}
+\begin{lstlisting}[language=SQL]
+SELECT trigramme, serviceattente,
+       COUNT(*) OVER (PARTITION BY trigramme) AS nb_services
+FROM df;                                         -- 252 lignes
+\end{lstlisting}
+\begin{lstlisting}[language=SQL]
+SELECT a.serviceattente AS service_a, b.serviceattente AS service_b,
+       COUNT(*) AS nb_gares
+FROM df AS a
+JOIN df AS b ON a.trigramme = b.trigramme
+            AND a.serviceattente < b.serviceattente
+GROUP BY service_a, service_b
+ORDER BY nb_gares DESC;                          -- 10 combinaisons, 62 paires
+\end{lstlisting}
+
+\subsection{Les deux décompositions : 252 et 376}
+
+Regrouper le résultat du \texttt{groupby} une seconde fois, par nombre de
+services, donne la répartition des gares : 162 gares ont 1 service, 32 en
+ont 2, 6 en ont 3 et 2 en ont 4 (202 gares). Une gare à $n$ services
+occupe $n$ lignes de la table de faits, et autant dans la jointure, qui a
+le même nombre de lignes. La différence est dans la colonne
+\texttt{nb\_services} : dans la jointure, chacune de ces $n$ lignes porte
+la valeur $n$, soit $n \times n$ pour la gare quand on l'additionne. La
+première décomposition compte des \emph{lignes} (252, identique dans les
+deux tables) ; la seconde additionne une \emph{colonne} (376)
+(figure~\ref{fig:pd-decomp} et tableau~\ref{tab:pd-decomp}).
+
+\begin{figure}[!ht]
+\centering
+\begin{tikzpicture}
+  \foreach \n/\t/\x/\st [count=\k] in
+      {1/ANG/1.6/gA, 2/ARR/4.85/gB, 3/NTS/8.1/gC, 4/NMS/11.35/gC} {
+    \matrix (M\k) [df, anchor=north,
+      column 1/.style={nodes={text width=2.26cm}},
+      column 2/.style={nodes={text width=0.5cm}}] at (\x,0) {
+      |[hd]| \t \& |[hd]| $n$ \\
+    };
+  }
+  % lignes de chaque gare type : services réels de ANG, ARR, NTS, NMS
+  \matrix [df, anchor=north, column 1/.style={nodes={text width=2.26cm}},
+    column 2/.style={nodes={text width=0.5cm}}, row 1/.style=gA] at (M1.south)
+    { Rechargement \& |[vrai]| 1 \\ };
+  \matrix [df, anchor=north, column 1/.style={nodes={text width=2.26cm}},
+    column 2/.style={nodes={text width=0.5cm}}, row 1/.style=gB, row 2/.style=gB] at (M2.south)
+    { Piano \& |[vrai]| 2 \\ Rechargement \& |[vrai]| 2 \\ };
+  \matrix [df, anchor=north, column 1/.style={nodes={text width=2.26cm}},
+    column 2/.style={nodes={text width=0.5cm}}, row 1/.style=gC, row 2/.style=gC, row 3/.style=gC] at (M3.south)
+    { Distributeur \& |[vrai]| 3 \\ Piano \& |[vrai]| 3 \\ Rechargement \& |[vrai]| 3 \\ };
+  \matrix [df, anchor=north, column 1/.style={nodes={text width=2.26cm}},
+    column 2/.style={nodes={text width=0.5cm}}, row 1/.style=gC, row 2/.style=gC, row 3/.style=gC, row 4/.style=gC] at (M4.south)
+    { Distributeur \& |[vrai]| 4 \\ Piano \& |[vrai]| 4 \\ Rechargement \& |[vrai]| 4 \\ Work \et{} Station \& |[vrai]| 4 \\ };
+  % pour chaque classe : nombre de gares, lignes de fait, somme dans la jointure
+  \foreach \n/\g/\l/\s/\x in {1/162/162/162/1.6, 2/32/64/128/4.85, 3/6/18/54/8.1, 4/2/8/32/11.35} {
+    \node[note, text width=2.7cm] at (\x,-3.25) {$\n$ ligne\ifnum\n>1 s\fi{} portant $\n$\\somme : $\n \times \n$};
+    \node[note, font=\scriptsize\bfseries] at (\x,-3.85) {$\times$ \g{} gares};
+    \node[note, fill=blue!6, draw=gray!50, minimum width=2.7cm] at (\x,-4.45) {$\g \times \n = \l$};
+    \node[note, fill=red!10, draw=gray!50, minimum width=2.7cm] at (\x,-5.2) {$\g \times \n \times \n = \s$};
+  }
+  \foreach \x in {3.225, 6.475, 9.725} {
+    \node[font=\small] at (\x,-4.45) {+};
+    \node[font=\small] at (\x,-5.2) {+};
+  }
+  \node[note, anchor=east, align=right, text width=2.2cm] at (0.1,-4.45) {lignes de la\\table de faits};
+  \node[note, anchor=east, align=right, text width=2.2cm] at (0.1,-5.2) {somme après\\la jointure};
+  \node[note, font=\small\bfseries, fill=blue!6, draw=gray!50, anchor=west] at (12.85,-4.45) {= 252};
+  \node[note, font=\small\bfseries, fill=red!10, draw=gray!50, anchor=west] at (12.85,-5.2) {= 376};
+  \node[note, anchor=east, align=right, text width=2.2cm] at (0.1,-0.75) {une gare type\\par classe\\(services réels)};
+\end{tikzpicture}
+\caption{Les deux décompositions. Haut : une gare réelle par classe
+(ANG, ARR, NTS, NMS), avec en rouge la valeur \texttt{nb\_services}
+recopiée par la jointure sur chacune de ses lignes. Bas :
+$252 = 162 \times 1 + 32 \times 2 + 6 \times 3 + 2 \times 4$ compte les
+lignes ; $376 = 162 \times 1 + 32 \times 4 + 6 \times 9 + 2 \times 16$
+additionne $n$ sur $n$ lignes pour chaque gare.}
+\label{fig:pd-decomp}
+\end{figure}
+
+\begin{table}[!ht]
+\centering
+\small
+\begin{tabular}{cccc}
+\toprule
+Services par gare & Gares & Lignes de fait & Somme après jointure \\
+$n$ & & gares $\times n$ & gares $\times n \times n$ \\
+\midrule
+1 & 162 & 162 & 162 \\
+2 & 32 & 64 & 128 \\
+3 & 6 & 18 & 54 \\
+4 & 2 & 8 & 32 \\
+\midrule
+Total & 202 & \textbf{252} & \textbf{376} \\
+\bottomrule
+\end{tabular}
+\caption{Résultat de la requête ci-dessous, identique au calcul pandas.
+La jointure a 252 lignes, comme la table de faits : 376 n'est pas un
+nombre de lignes, mais la somme de \texttt{nb\_services} dans la jointure.
+Les gares à un seul service ne changent pas ($1 \times 1 = 1$) : l'erreur
+vient entièrement des 40 gares qui en ont plusieurs.}
+\label{tab:pd-decomp}
+\end{table}
+
+\begin{lstlisting}[language=Python]
+n = par_gare["nb_services"]
+n.value_counts().sort_index()
+# lignes de fait : n.sum()       -> 252
+# jointure :       (n * n).sum() -> 376
+\end{lstlisting}
+\begin{lstlisting}[language=SQL]
+SELECT nb_services AS n,
+       COUNT(*)                             AS gares,
+       COUNT(*) * nb_services               AS lignes_fact,
+       COUNT(*) * nb_services * nb_services AS somme_jointure
+FROM (SELECT trigramme, COUNT(*) AS nb_services
+      FROM df GROUP BY trigramme) AS par_gare
+GROUP BY nb_services ORDER BY n;
+\end{lstlisting}
+
+\subsection{Récapitulatif pandas et SQL}
+
+\begin{center}
+\small
+\begin{tabular}{>{\raggedright\arraybackslash}p{5.6cm}>{\raggedright\arraybackslash}p{5.4cm}>{\raggedright\arraybackslash}p{3.6cm}}
+\toprule
+pandas & SQL & Grain du résultat \\
+\midrule
+\texttt{df[["gare", "trigramme"]]} & \texttt{SELECT gare, trigramme} & inchangé \\
+\texttt{df[df["trigramme"] == "NMS"]} & \texttt{WHERE trigramme = 'NMS'} & inchangé, moins de lignes \\
+\texttt{df["col"].value\_counts()} & \texttt{GROUP BY col} + \texttt{COUNT(*)} & une ligne par valeur \\
+\texttt{groupby(cle).agg(\ldots)} & \texttt{GROUP BY cle} + agrégats & une ligne par clé \\
+\texttt{size} / \texttt{count} / \texttt{nunique} & \texttt{COUNT(*)} / \texttt{COUNT(col)} / \texttt{COUNT(DISTINCT col)} & --- \\
+filtre sur un résultat de \texttt{groupby} & \texttt{HAVING} & une ligne par clé retenue \\
+\texttt{duplicated(cles).sum()} & \texttt{SUM(c - 1)} sur \texttt{GROUP BY cles} & un nombre \\
+\texttt{merge(autre, on=cle)} & \texttt{JOIN \ldots{} ON} & celui de la table la plus fine si la clé est unique à droite ; sinon, des lignes en plus \\
+\texttt{groupby(cle)[col].transform(f)} & \texttt{f(\ldots) OVER (PARTITION BY cle)} & inchangé, une colonne en plus \\
+\texttt{sort\_values("col")} & \texttt{ORDER BY col} & inchangé \\
+\bottomrule
+\end{tabular}
+\end{center}
