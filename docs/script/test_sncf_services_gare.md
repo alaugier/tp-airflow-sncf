@@ -217,9 +217,50 @@ déclare la tâche (section 10). D'où le détour par `python_callable`.
   le test **seulement si** l'exception est levée, avec ce texte dans son
   message.
 - `@pytest.mark.parametrize` lance le même test avec plusieurs jeux de
-  données : 2 réponses valides, 3 réponses vides ou incohérentes.
+  données : 2 réponses valides, 3 réponses vides ou incohérentes (détail
+  ci-dessous).
 - Un `with` peut ouvrir **plusieurs gestionnaires de contexte** à la
   fois (détaillé ci-dessous).
+
+#### `parametrize` en détail
+
+```python
+@pytest.mark.parametrize(
+    ("payload", "attendu"),
+    [
+        ({"total_count": 252, "results": [{"trigramme": "NMS"}]}, 252),
+        ({"total_count": 1, "results": [{"trigramme": "ANG"}]}, 1),
+    ],
+)
+def test_check_api_renvoie_le_total(dag, payload, attendu): ...
+```
+
+Oui : le couple de noms `("payload", "attendu")` **parcourt** la liste
+des tuples. pytest lance le test **une fois par tuple**, en affectant le
+1ᵉʳ élément à `payload` et le 2ᵉ à `attendu`, comme un dépaquetage
+`payload, attendu = tuple` :
+
+| Lancement | `payload` | `attendu` |
+|---|---|---|
+| 1 | `{"total_count": 252, "results": [{"trigramme": "NMS"}]}` | `252` |
+| 2 | `{"total_count": 1, "results": [{"trigramme": "ANG"}]}` | `1` |
+
+Les noms doivent être ceux des **paramètres de la fonction de test** :
+c'est ainsi que pytest sait où mettre chaque valeur. Les autres
+paramètres (`dag`) restent fournis par les *fixtures*. Chaque lancement
+est un test à part entière, avec son identifiant entre crochets
+(`payload0` : premier `payload` ; `252` : la valeur d'`attendu`) ; c'est
+pourquoi pytest compte 21 tests pour 16 fonctions de test :
+
+```text
+$ pytest -v -k renvoie_le_total
+tests/test_sncf_services_gare.py::test_check_api_renvoie_le_total[payload0-252] PASSED [ 50%]
+tests/test_sncf_services_gare.py::test_check_api_renvoie_le_total[payload1-1] PASSED [100%]
+```
+
+Avec **un seul** paramètre (`"payload"`, sans tuple de noms), la liste
+contient directement les valeurs, comme dans
+`test_check_api_echoue_sans_resultat`.
 
 ### 5.5 Un `with` à plusieurs contextes
 
@@ -327,7 +368,7 @@ def extraire(dag, tmp_path, monkeypatch):
 | `test_extract_services_lit_toutes_les_pages` | 252, 140, 200 lignes | 3, 2, 3 appels ; offsets 0, 100, 200 ; tri `gare, serviceattente` ; fichier identique aux données ; pas de `.tmp` restant |
 | `test_extract_services_signale_le_plafond` | 350 lignes | message « Plafond de 3 pages atteint » dans les logs (`caplog`, *fixture* qui capture les logs) |
 | `test_extract_services_n_ecrit_rien_si_une_page_echoue` | page 1 correcte, page 2 en 503 | `HTTPError`, dossier vide |
-| `test_insertion_entre_deux_pages_duplique_une_ligne` | une ligne insérée en tête après la page 1 | 253 lignes lues, 252 clés distinctes, la nouvelle absente (Q15) |
+| `test_insertion_entre_deux_pages_duplique_une_ligne` | une ligne insérée en tête après la page 1 | 253 lignes lues, 252 clés distinctes, la nouvelle absente (Q15) ; suite du scénario jusqu'au contrôle qualité à la section 8 |
 
 `[0, 100, 200][:appels_attendus]` coupe la liste attendue au nombre
 d'appels du cas : `[0, 100]` pour 2 appels.
@@ -369,3 +410,50 @@ def test_transform_services_supprime_les_doublons_de_la_cle(transformer, tmp_pat
 | `…_supprime_les_doublons_de_la_cle` | « abl » et « ABL  » pour le même service, plus un autre service | 2 lignes : le doublon caché est retiré, l'autre service gardé |
 | `…_garde_les_codes_en_texte` | codes « 001 », « 002 » | `["001", "002"]`, zéros conservés (`dtype=False`) |
 | `…_echoue_si_une_colonne_manque` | champ `service` au lieu de `serviceattente` | `KeyError` qui nomme `serviceattente` |
+
+## 8. Tester le contrôle qualité (section 17)
+
+```python
+def _ligne(service="Piano", gare="Ablon", code="ABL"):
+    return {"service_type": service, "station": gare, "station_code": code, "snapshot_date": "2026-12-16"}
+
+@pytest.mark.parametrize(
+    ("lignes", "controle"),
+    [
+        ([], "dataset_not_empty"),
+        ([_ligne(gare=None)], "station_not_null"),
+        ([_ligne(code="AB1")], "station_code_format"),
+        ([_ligne(), _ligne(gare="Ablon bis")], "business_key_unique"),
+        ...
+    ],
+)
+def test_check_quality_echoue_et_nomme_le_controle(dag, tmp_path, lignes, controle):
+    chemin = _ecrire_propre(tmp_path, lignes)
+    with pytest.raises(ValueError, match=controle):
+        dag.get_task("check_quality").python_callable(chemin)
+```
+
+- `_ligne` fabrique une ligne **conforme par défaut** ; chaque cas ne
+  change **qu'un** argument (`gare=None`, `code="AB1"`) : le test montre
+  exactement quelle donnée fait échouer quel contrôle.
+- `_ecrire_propre` écrit un Parquet aux colonnes de la table nettoyée,
+  comme le ferait `transform_services`. Avec `lignes=[]`, le fichier a
+  les colonnes mais aucune ligne : le cas du jeu vide.
+- `match=controle` : le test vérifie que **le bon** contrôle est nommé,
+  pas seulement qu'une erreur est levée.
+- Pas de *fixture* de redirection ici : la tâche n'écrit rien, elle lit
+  le chemin qu'on lui donne.
+
+| Test | Attendu |
+|---|---|
+| `…_laisse_passer_des_donnees_conformes` | renvoie le chemin reçu |
+| `…_echoue_et_nomme_le_controle` (8 cas) | `ValueError` qui nomme le contrôle fautif ; les codes `AB1` (chiffre), `abl` (minuscules), `ABLX` (4 lettres) et nul échouent tous au format |
+| `…_liste_tous_les_controles_en_echec` | une ligne qui viole deux règles : les **deux** noms dans le message. `pytest.raises(...) as erreur` garde l'exception ; `erreur.value` est l'objet exception |
+| `test_insertion_entre_pages_passe_les_controles` | enchaîne **trois tâches** (`transformer(extraire())`) sur le scénario de Q15 : 252 lignes, contrôles au vert, la ligne insérée absente : la limite des contrôles |
+
+`_trigramme(rang)` fabrique des codes de 3 lettres (`AAA`, `AAB`…) :
+`rang // 26**k % 26` donne le chiffre de rang `k` en base 26, et
+`chr(65 + …)` la lettre correspondante (`chr(65)` = `A`). Les premiers
+faux codes (`G00`, `G01`…) contenaient des chiffres : le contrôle de
+format les a refusés, à juste titre, quand le scénario complet a été
+testé.

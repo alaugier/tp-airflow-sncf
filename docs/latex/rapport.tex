@@ -657,8 +657,10 @@ Le tri stable rend les pages reproductibles, mais ne protège pas d'une
 \texttt{offset} repose sur des rangs : une ligne ajoutée en tête après
 la lecture de la page~1 décale tout d'un rang (figure~\ref{fig:offset}).
 Un test le reproduit avec une fausse API : 253 lignes lues, une en
-double, la nouvelle jamais lue. D'où le contrôle d'unicité de la clé à
-la section~17.
+double, la nouvelle jamais lue. La transformation supprime ensuite le
+doublon : le jeu final passe tous les contrôles de la section~17 alors
+qu'il manque une ligne. Seule une comparaison au \texttt{total\_count}
+annoncé par l'API le révélerait (section~\ref{sec:quality}).
 
 \begin{figure}[htbp]
 \centering
@@ -741,13 +743,52 @@ sont identiques qu'une fois nettoyés.}
 \label{fig:transform}
 \end{figure}
 
+\subsection{Contrôler : \texttt{check\_quality}}\label{sec:quality}
+La quatrième tâche relit le Parquet et évalue cinq règles bloquantes :
+jeu non vide, gare et service renseignés, code de 3 lettres majuscules,
+clé métier unique. Elle les journalise toutes, puis lève une exception si
+au moins une échoue (figure~\ref{fig:quality}). Sans exception, la tâche
+serait réussie et le chargement remplacerait les tables par des données
+invalides (Q18). Run réel : 5 contrôles \og OK \fg{}.
+
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}[
+    ck/.style={draw, rounded corners=2pt, fill=blue!6, font=\scriptsize, align=left, text width=4.6cm, minimum height=0.55cm},
+    b/.style={draw, rounded corners=2pt, minimum height=0.75cm, align=center, font=\small}]
+  \node[b, fill=gray!12] (pq) at (0,0) {\texttt{clean.parquet}};
+  \node[ck, anchor=west] (c1) at (2.2,1.4) {\texttt{dataset\_not\_empty} : \texttt{len(df) > 0}};
+  \node[ck, below=1mm of c1] (c2) {\texttt{station\_not\_null}};
+  \node[ck, below=1mm of c2] (c3) {\texttt{service\_type\_not\_null}};
+  \node[ck, below=1mm of c3] (c4) {\texttt{station\_code\_format} : \texttt{[A-Z]\{3\}}};
+  \node[ck, below=1mm of c4, fill=green!12] (c5) {\texttt{business\_key\_unique} (TODO)};
+  \node[draw, dashed, fit=(c1)(c5), inner sep=2mm, label={[font=\scriptsize]above:tous évalués et journalisés}] (all) {};
+  \node[draw, diamond, aspect=2, fill=yellow!15, font=\scriptsize, inner sep=1pt, right=6mm of all] (q) {\texttt{failed} vide ?};
+  \node[b, fill=green!15, above right=2mm and 6mm of q, font=\scriptsize] (ok) {\texttt{return clean\_path}\\vers \texttt{load\_sqlite}};
+  \node[b, fill=red!12, below right=2mm and 6mm of q, font=\scriptsize] (ko) {\texttt{ValueError}\\liste des échecs};
+  \draw[flow] (pq) -- (all);
+  \draw[flow] (all) -- (q);
+  \draw[flow] (q) |- node[pos=0.25, left, font=\scriptsize] {oui} (ok);
+  \draw[flow] (q) |- node[pos=0.25, left, font=\scriptsize] {non} (ko);
+\end{tikzpicture}
+\caption{\texttt{check\_quality} : cinq règles évaluées ensemble, puis une
+seule décision. En vert, le contrôle à compléter (TODO de l'énoncé).}
+\label{fig:quality}
+\end{figure}
+
+Les contrôles ont une limite, établie par un test : dans le scénario de
+Q15, la déduplication efface le doublon et la ligne jamais lue ne laisse
+aucune trace. Le jeu final passe les cinq contrôles avec 252 clés pour
+253 lignes côté serveur. Seul un contrôle de \textbf{volume}, comparant
+le nombre de clés au \texttt{total\_count} de l'API, le verrait.
+
 \section{Les tests du DAG}\label{sec:tests}
 Un test unitaire appelle la fonction d'une tâche \textbf{hors
 d'Airflow} : \texttt{dag.get\_task("…").python\_callable} est la
 fonction écrite sous \texttt{@task}. Tout ce que la tâche touche hors
 d'elle-même est remplacé par une doublure : l'API par un faux
 \texttt{requests.get}, le dossier \texttt{/opt/airflow/data} par un
-dossier temporaire, l'XCom par un argument passé à la main. 21 tests
+dossier temporaire, l'XCom par un argument passé à la main. 32 tests
 passent, en 3~s, sans réseau ni conteneur.
 
 \subsection{Vue d'ensemble}
@@ -773,34 +814,41 @@ fichier brut) ; les \textbf{tests} assemblent les deux et vérifient.
   \node[fb] (api) at (0,2.8) {\texttt{\_fausse\_api}\\API paginée};
   \node[fb] (enr) at (0,1.7) {\texttt{\_enregistrements}\\$n$ lignes triées};
   \node[fb] (brut) at (0,0.6) {\texttt{\_ecrire\_brut}\\faux \texttt{raw.json}};
-  \node[titre] at (0,-0.4) {Fixtures};
-  \node[fx] (dagf) at (0,-1.1) {\texttt{dag}\\DAG chargé (\texttt{DagBag})};
-  \node[fx] (ext) at (0,-2.2) {\texttt{extraire}\\+ \texttt{tmp\_path}};
-  \node[fx] (tra) at (0,-3.3) {\texttt{transformer}\\+ \texttt{tmp\_path}};
+  \node[fb] (propre) at (0,-0.5) {\texttt{\_ecrire\_propre}, \texttt{\_ligne}\\faux \texttt{clean.parquet}};
+  \node[titre] at (0,-1.5) {Fixtures};
+  \node[fx] (dagf) at (0,-2.2) {\texttt{dag}\\DAG chargé (\texttt{DagBag})};
+  \node[fx] (ext) at (0,-3.3) {\texttt{extraire}\\+ \texttt{tmp\_path}};
+  \node[fx] (tra) at (0,-4.4) {\texttt{transformer}\\+ \texttt{tmp\_path}};
   % Colonne 2 : tests
-  \node[titre] at (5.0,4.6) {Tests (21 cas)};
+  \node[titre] at (5.0,4.6) {Tests (32 cas)};
   \node[ts] (tstruct) at (5.0,3.9) {\textbf{structure} (4) : planification, relances, chemins, imports};
   \node[ts] (tcheck) at (5.0,2.6) {\textbf{check\_api} (6 cas) : total renvoyé, réponse vide, HTTP 404};
-  \node[ts] (text) at (5.0,0.9) {\textbf{extract\_services} (6 cas) : 252 / 140 / 200 lignes, plafond, HTTP 503, insertion entre pages};
-  \node[ts] (ttra) at (5.0,-1.0) {\textbf{transform\_services} (4) : nettoyage et date, doublons, codes \og 001 \fg{}, colonne manquante};
-  \node[ts] (timp) at (5.0,-2.6) {\textbf{test\_dag\_import} (1) : aucun DAG en erreur};
+  \node[ts] (text) at (5.0,1.0) {\textbf{extract\_services} (6 cas) : 252 / 140 / 200 lignes, plafond, HTTP 503, insertion entre pages};
+  \node[ts] (ttra) at (5.0,-0.8) {\textbf{transform\_services} (4) : nettoyage et date, doublons, codes \og 001 \fg{}, colonne manquante};
+  \node[ts] (tq) at (5.0,-2.6) {\textbf{check\_quality} (11 cas) : conforme, 8 cas fautifs, échecs multiples, scénario Q15 complet};
+  \node[ts] (timp) at (5.0,-4.1) {\textbf{test\_dag\_import} (1) : aucun DAG en erreur};
   % Colonne 3 : le DAG
   \node[titre, align=center] at (10.0,5.05) {\texttt{dags/sncf\_services\_gare.py}\\[-1pt]\scriptsize\mdseries appelées par \texttt{python\_callable()}};
   \node[db] (const) at (10.0,3.9) {constantes\\\texttt{RAW\_FILE}, \texttt{PAGE\_SIZE}\dots};
   \node[tk] (kcheck) at (10.0,2.6) {\texttt{check\_api}};
-  \node[tk] (kext) at (10.0,0.9) {\texttt{extract\_services}};
-  \node[tk] (ktra) at (10.0,-1.0) {\texttt{transform\_services}};
-  \node[db] (rq) at (10.0,-2.6) {\texttt{requests.get}\\remplacé par \texttt{patch}};
+  \node[tk] (kext) at (10.0,1.0) {\texttt{extract\_services}};
+  \node[tk] (ktra) at (10.0,-0.8) {\texttt{transform\_services}};
+  \node[tk] (kq) at (10.0,-2.6) {\texttt{check\_quality}};
+  \node[db] (rq) at (10.0,-4.1) {\texttt{requests.get}\\remplacé par \texttt{patch}};
   % liens fabriques/fixtures -> tests
   \draw[lien] (rep.east) -- (tcheck.west);
   \draw[lien] (rep.east) -- (text.west);
   \draw[lien] (api.east) -- (text.west);
   \draw[lien] (enr.east) -- (text.west);
   \draw[lien] (brut.east) -- (ttra.west);
+  \draw[lien] (propre.east) -- (tq.west);
   \draw[lien] (dagf.east) -- (tstruct.west);
   \draw[lien] (dagf.east) -- (tcheck.west);
+  \draw[lien] (dagf.east) -- (tq.west);
   \draw[lien] (ext.east) -- (text.west);
+  \draw[lien] (ext.east) -- (tq.west);
   \draw[lien] (tra.east) -- (ttra.west);
+  \draw[lien] (tra.east) -- (tq.west);
   \draw[lien] (dagf.south) -- (ext.north);
   \draw[lien] (ext.south) -- (tra.north);
   % liens tests -> DAG
@@ -808,14 +856,16 @@ fichier brut) ; les \textbf{tests} assemblent les deux et vérifient.
   \draw[flow] (tcheck.east) -- (kcheck.west);
   \draw[flow] (text.east) -- (kext.west);
   \draw[flow] (ttra.east) -- (ktra.west);
+  \draw[flow] (tq.east) -- (kq.west);
   \draw[dashed, gray!70!black] (kcheck.east) -- ++(0.45,0) |- (rq.east);
   \draw[dashed, gray!70!black] (kext.east) -- ++(0.45,0);
-  \node[font=\tiny, gray!50!black, rotate=90] at (11.75,-0.85) {appellent};
+  \node[font=\tiny, gray!50!black, rotate=90] at (11.75,-1.6) {appellent};
 \end{tikzpicture}
 \caption{Carte du fichier \texttt{tests/test\_sncf\_services\_gare.py}.
-Orange : fabriques de données ; vert : fixtures (la fixture
-\texttt{transformer}, comme \texttt{extraire}, part du DAG chargé et
-redirige les chemins vers un dossier temporaire) ; bleu : groupes de
+Orange : fabriques de données ; vert : fixtures (\texttt{extraire} et
+\texttt{transformer} partent du DAG chargé et redirigent les chemins vers
+un dossier temporaire ; le scénario Q15 complet les utilise toutes les
+deux) ; bleu : groupes de
 tests ; jaune : tâches du DAG appelées par \texttt{python\_callable()}.
 En pointillés : la dépendance extérieure remplacée pendant les tests.}
 \label{fig:tests-carte}

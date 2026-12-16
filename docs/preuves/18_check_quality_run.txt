@@ -1,0 +1,13 @@
+# 16/12/2026 16:35:07 CET | code de sortie : 0 | avertissements FERNET_KEY masqués : 0
+alaugier@GIGABYTE:~/projets/data_eng/tp_airflow_sncf$ docker compose exec -T airflow-scheduler airflow tasks states-for-dag-run sncf_services_gare manual__2026-12-16T15:34:03.897628+00:00 -o plain | awk 'NR==1 {print $3, $4; next} {print $2, $3}'; grep -ho '"event": *"[^"]*"' 'logs/dag_id=sncf_services_gare/run_id=manual__2026-12-16T15:34:03.897628+00:00/task_id=check_quality/attempt=1.log' | grep -E 'OK|ECHEC|Returned'
+task_id state
+check_api success
+extract_services success
+transform_services success
+check_quality success
+"event":"OK - dataset_not_empty"
+"event":"OK - station_not_null"
+"event":"OK - service_type_not_null"
+"event":"OK - station_code_format"
+"event":"OK - business_key_unique"
+"event":"Done. Returned value was: /opt/airflow/data/services_gare_clean.parquet"

@@ -93,6 +93,14 @@ XCom transmettent un compte, puis deux chemins.}
 4 colonnes texte sans valeur nulle, aucun doublon de la clé ; 7\,509
 octets contre 28\,235 pour le JSON.}
 
+\preuve{18_check_quality_run}{Run réel : les quatre tâches réussissent ;
+\texttt{check\_quality} journalise ses cinq contrôles, tous \og OK \fg{}.}
+\capture{s16_xcom_task_instance}{L'XCom de \texttt{check\_api} dans
+l'interface : page de la task instance (clic sur une case de la grille),
+onglet \og Stockage \fg{}, sous-onglet \og XCom \fg{} : clé
+\texttt{return\_value}, valeur 252. La page de la tâche seule, tous runs
+confondus, n'a pas cet onglet.}
+
 \subsection{Qualité et versions}
 \preuve{07_tests_pytest}{Les tests de non-régression passent.}
 \preuve{08_releases}{Les releases publiées sur GitHub, une par partie.}

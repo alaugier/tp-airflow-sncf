@@ -116,7 +116,7 @@ Ce qu'une tâche renvoie devient un XCom, stocké dans la base de métadonnées 
 
 ## Q15
 
-La pagination par `offset` repose sur les rangs. Si une ligne est ajoutée entre deux appels, les rangs glissent : une ligne déjà lue est relue (doublon) et une autre n'est jamais lue (oubli), sans aucune erreur HTTP. Sans tri, l'ordre n'est même pas garanti d'un appel à l'autre. Le tri stable (`gare, serviceattente`, paire unique) rend l'effet prévisible et détectable, d'où le contrôle d'unicité de la section 17.
+La pagination par `offset` repose sur les rangs. Si une ligne est ajoutée entre deux appels, les rangs glissent : une ligne déjà lue est relue (doublon) et une autre n'est jamais lue (oubli), sans aucune erreur HTTP. Sans tri, l'ordre n'est même pas garanti d'un appel à l'autre. Le tri stable (`gare, serviceattente`, paire unique) rend l'effet reproductible, mais ne l'empêche pas ; la déduplication efface le doublon et l'oubli reste invisible. Seule une comparaison au `total_count` annoncé par l'API le révélerait.
 
 ## Q16
 
@@ -125,3 +125,7 @@ Clé retenue : (`station_code`, `service_type`), un type de service dans une gar
 ## Q17
 
 L'API ne date pas l'état qu'elle décrit : ses enregistrements n'ont aucun champ date (mesuré). `snapshot_date` note le jour de la photographie, ce qui permet la traçabilité de chaque ligne, un contrôle de fraîcheur et, si l'on accumule les photographies, le suivi des services qui apparaissent ou disparaissent. C'est une date et non un horodatage : deux runs le même jour donnent la même valeur (idempotence). Limite : c'est la date d'extraction, et le rechargement complet ne garde pas l'historique.
+
+## Q18
+
+Airflow fixe l'état d'une tâche selon sa façon de se terminer, pas selon ce qu'elle affiche. Un simple message laisserait la tâche en succès. `load_sqlite` remplacerait alors les tables par des données invalides, et le run serait vert. L'exception met la tâche en échec et bloque le chargement (`upstream_failed`), si bien que la base garde le dernier bon état. L'échec est visible et peut déclencher une alerte, et le message nomme les contrôles en échec.

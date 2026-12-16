@@ -142,6 +142,8 @@ rapport court `docs/latex/rapport.tex` compilé en PDF.
 | 16/12/2026 | 16 | Clé Fernet générée au hasard dans `.env` (nom documenté dans `.env.example`), conteneurs recréés | Sans elle, Airflow stocke en clair mots de passe des connexions et variables ; validé par l'apprenant ; supprime aussi l'avertissement répété par Compose |
 | 16/12/2026 | 16 | Clé de déduplication (`station_code`, `service_type`) ; `read_json(dtype=False)` ; `df.info` capturé dans le log | Grain de la table de faits (section 12). Mesuré : sans `dtype=False`, des codes « 001 » deviennent 1 ; `print(df.info())` ajoute « None » |
 | 16/12/2026 | 16 | Section « Les tests du DAG » dans le rapport (carte des tests, séquence d'un test, `with` à deux contextes) | Demande de l'apprenant : se représenter l'ensemble d'un fichier de tests est difficile à la seule lecture du script |
+| 16/12/2026 | 17 | Rendu Word : sous chaque script à trous, le code réel complété, extrait des DAG sans docstrings ni commentaires, repris de l'énoncé en noir, ajouté ou modifié en bleu | Demande de l'apprenant ; extraction automatique (`ast`, `tokenize`, `difflib`) plutôt qu'une copie, pour que le rendu montre toujours le code qui tourne |
+| 16/12/2026 | 17 | `check_quality` garde la `ValueError` de l'énoncé ; `AirflowFailException` (échec sans relance) notée comme option, à observer en section 22 ; contrôle de volume proposé, non ajouté | Correction de Q15 établie par un test : la déduplication efface le doublon, l'oubli n'est vu par aucun contrôle de l'énoncé |
 
 ## Découpage
 
@@ -208,6 +210,7 @@ gantt
     Sections 13 et 14, rendu et preuves   :done, p4a, 2026-12-16 10:31, 123m
     Section 15                            :done, p4b, 2026-12-16 14:12, 30m
     Section 16, clé Fernet, schémas tests :done, p4c, 2026-12-16 15:26, 25m
+    Section 17, code complété du rendu    :done, p4d, 2026-12-16 16:27, 15m
 ```
 
 | Étape | Prévu | Réalisé | Rapport |

@@ -173,6 +173,18 @@ def _fausse_api(donnees: list[dict[str, str]], apres_page_1: Any = None) -> Any:
     return get
 
 
+def _trigramme(rang: int) -> str:
+    """Fabrique un code de 3 lettres majuscules distinct par rang (AAA, AAB…).
+
+    Args:
+        rang: Numéro de l'enregistrement, de 0 à 17 575.
+
+    Returns:
+        Le code, conforme au contrôle ``station_code_format``.
+    """
+    return "".join(chr(65 + rang // 26**k % 26) for k in (2, 1, 0))
+
+
 def _enregistrements(nombre: int) -> list[dict[str, str]]:
     """Fabrique ``nombre`` enregistrements distincts, triés par gare puis service.
 
@@ -183,7 +195,7 @@ def _enregistrements(nombre: int) -> list[dict[str, str]]:
         Des enregistrements aux trois clés du jeu SNCF.
     """
     return [
-        {"gare": f"Gare {i:03d}", "trigramme": f"G{i:02d}", "serviceattente": "Piano"}
+        {"gare": f"Gare {i:03d}", "trigramme": _trigramme(i), "serviceattente": "Piano"}
         for i in range(nombre)
     ]
 
@@ -263,14 +275,14 @@ def test_insertion_entre_deux_pages_duplique_une_ligne(extraire: Any) -> None:
 
     Une ligne qui se range en tête est ajoutée après la lecture de la page 1 :
     tout glisse d'un rang, la dernière ligne de la page 1 revient en tête de
-    la page 2. Le tri rend l'effet prévisible et détectable (doublon de clé),
-    il ne l'empêche pas : c'est le rôle du contrôle qualité (section 17).
+    la page 2. Le tri rend l'effet reproductible, il ne l'empêche pas. Suite
+    du scénario : ``test_insertion_entre_pages_passe_les_controles``.
     """
     import json
     from unittest.mock import patch
 
     donnees = _enregistrements(252)
-    nouvelle = {"gare": "Abbeville", "trigramme": "ABB", "serviceattente": "Piano"}
+    nouvelle = {"gare": "Abbeville", "trigramme": "ZZZ", "serviceattente": "Piano"}
     with patch(
         "requests.get",
         side_effect=_fausse_api(donnees, apres_page_1=lambda d: d.insert(0, nouvelle)),
@@ -380,3 +392,100 @@ def test_transform_services_echoue_si_une_colonne_manque(transformer: Any, tmp_p
     brut = _ecrire_brut(tmp_path, [{"service": "Piano", "gare": "Ablon", "trigramme": "ABL"}])
     with pytest.raises(KeyError, match="serviceattente"):
         transformer(brut)
+
+
+def _ecrire_propre(dossier: Path, lignes: list[dict[str, Any]]) -> str:
+    """Écrit un faux Parquet nettoyé, comme ``transform_services``.
+
+    Args:
+        dossier: Dossier où écrire le fichier.
+        lignes: Lignes aux colonnes de la table nettoyée.
+
+    Returns:
+        Le chemin du fichier, tel que l'XCom le transmettrait.
+    """
+    import pandas as pd
+
+    colonnes = ["service_type", "station", "station_code", "snapshot_date"]
+    chemin = dossier / "propre.parquet"
+    pd.DataFrame(lignes, columns=colonnes).to_parquet(chemin, index=False)
+    return str(chemin)
+
+
+def _ligne(service: Any = "Piano", gare: Any = "Ablon", code: Any = "ABL") -> dict[str, Any]:
+    """Fabrique une ligne nettoyée, conforme par défaut.
+
+    Returns:
+        Une ligne de la table nettoyée.
+    """
+    return {
+        "service_type": service,
+        "station": gare,
+        "station_code": code,
+        "snapshot_date": "2026-12-16",
+    }
+
+
+def test_check_quality_laisse_passer_des_donnees_conformes(dag: Any, tmp_path: Path) -> None:
+    """Vérifie que des données conformes passent et que le chemin est transmis."""
+    chemin = _ecrire_propre(tmp_path, [_ligne(), _ligne(service="Baby-foot")])
+    assert dag.get_task("check_quality").python_callable(chemin) == chemin
+
+
+@pytest.mark.parametrize(
+    ("lignes", "controle"),
+    [
+        ([], "dataset_not_empty"),
+        ([_ligne(gare=None)], "station_not_null"),
+        ([_ligne(service=None)], "service_type_not_null"),
+        ([_ligne(code="AB1")], "station_code_format"),
+        ([_ligne(code="abl")], "station_code_format"),
+        ([_ligne(code="ABLX")], "station_code_format"),
+        ([_ligne(code=None)], "station_code_format"),
+        ([_ligne(), _ligne(gare="Ablon bis")], "business_key_unique"),
+    ],
+)
+def test_check_quality_echoue_et_nomme_le_controle(
+    dag: Any, tmp_path: Path, lignes: list[dict[str, Any]], controle: str
+) -> None:
+    """Vérifie chaque contrôle : une donnée fautive fait échouer la tâche (Q18)."""
+    chemin = _ecrire_propre(tmp_path, lignes)
+    with pytest.raises(ValueError, match=controle):
+        dag.get_task("check_quality").python_callable(chemin)
+
+
+def test_check_quality_liste_tous_les_controles_en_echec(dag: Any, tmp_path: Path) -> None:
+    """Vérifie que tous les contrôles sont évalués avant d'échouer, pas seulement le premier."""
+    chemin = _ecrire_propre(tmp_path, [_ligne(gare=None, code="ab")])
+    with pytest.raises(ValueError) as erreur:
+        dag.get_task("check_quality").python_callable(chemin)
+    assert "station_not_null" in str(erreur.value)
+    assert "station_code_format" in str(erreur.value)
+
+
+def test_insertion_entre_pages_passe_les_controles(
+    dag: Any, extraire: Any, transformer: Any
+) -> None:
+    """Montre ce que les contrôles ne voient pas dans le scénario de Q15.
+
+    Le doublon lu deux fois est supprimé par la déduplication de la
+    transformation ; la ligne jamais lue ne laisse aucune trace. Le jeu final
+    est cohérent (252 clés uniques, contrôles au vert) mais incomplet : le
+    serveur en comptait 253.
+    """
+    from unittest.mock import patch
+
+    import pandas as pd
+
+    donnees = _enregistrements(252)
+    nouvelle = {"gare": "Abbeville", "trigramme": "ZZZ", "serviceattente": "Piano"}
+    with patch(
+        "requests.get",
+        side_effect=_fausse_api(donnees, apres_page_1=lambda d: d.insert(0, nouvelle)),
+    ):
+        propre = transformer(extraire())
+
+    assert dag.get_task("check_quality").python_callable(propre) == propre
+    df = pd.read_parquet(propre)
+    assert len(df) == 252 and len(donnees) == 253
+    assert "ZZZ" not in set(df["station_code"])

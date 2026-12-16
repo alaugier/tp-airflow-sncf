@@ -469,6 +469,26 @@ docker compose exec -T airflow-worker python -c "import pandas as pd; df = pd.re
 | `df.info()` | Résumé : nombre de lignes, colonnes, valeurs non nulles, types |
 | `df.head(3).to_string()` | Les 3 premières lignes, en texte complet (sans coupure `…`) |
 
+### Lire un Parquet depuis VS Code (poste)
+
+Un `.parquet` est un fichier **binaire** : l'éditeur de VS Code ne
+l'affiche pas tel quel. Trois façons, sans rien installer de plus que
+l'option 3 :
+
+| Façon | Comment |
+|---|---|
+| 1. Terminal | `.venv/bin/python -c "import pandas as pd; df = pd.read_parquet('data/services_gare_clean.parquet'); df.info(); print(df.head(10).to_string())"` (le `.venv` a pandas 3.0.5 et pyarrow, comme le worker) |
+| 2. Notebook | Dans un notebook Jupyter (extension déjà installée), noyau `.venv` : `pd.read_parquet("../data/services_gare_clean.parquet")` en dernière ligne d'une cellule affiche le tableau |
+| 3. Extension **Data Wrangler** (Microsoft) | `code --install-extension ms-toolsai.datawrangler`, puis clic droit sur le fichier → *Open in Data Wrangler* : tableau navigable, filtres, statistiques par colonne. Elle s'appuie sur l'interpréteur Python choisi (prendre `.venv`) |
+
+### Voir les XCom dans l'interface d'Airflow
+
+| Page | Contenu |
+|---|---|
+| `localhost:8080/dags/<dag_id>/tasks/<task_id>` (clic sur le **nom** d'une tâche) | La tâche **tous runs confondus** : Aperçu, Task Instances, Journal d'audit. **Pas d'onglet XCom** |
+| `localhost:8080/dags/<dag_id>/runs/<run_id>/tasks/<task_id>` (clic sur une **case** de la grille) | Une **task instance** : onglets Journaux, Modèles rendus, **Stockage**, Événements d'actifs, Journal d'audit, Code, Détails. Les XCom sont dans **Stockage → XCom** (clé `return_value`, horodatage, valeur ; boutons pour modifier ou supprimer) |
+| Menu **Parcourir → XComs** | Tous les XCom, filtrables par DAG, run, tâche |
+
 ### Remettre des colonnes en ordre : `awk`
 
 | Commande | Rôle |

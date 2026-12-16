@@ -358,9 +358,23 @@ argument d'une autre. Il n'y a ni `xcom_push` ni `xcom_pull` à écrire.
    `extract_services`, on écrit la dépendance avec `>>` : l'XCom de
    `check_api` (252) est stocké, mais personne ne le lit.
 
-Pour les voir : onglet **XCom** d'une task instance dans l'interface,
-l'API REST (mémento, « Lire un XCom »), ou la requête SQL sur la table
-`xcom` (mémento, « Lire les XCom dans la base d'Airflow »).
+Pour les voir :
+
+- **dans l'interface**, l'onglet **XCom** est sur la page d'une **task
+  instance** (une tâche dans *un* run), pas sur la page de la tâche :
+  - la page `…/dags/sncf_services_gare/tasks/check_api` (clic sur le
+    **nom** de la tâche, à gauche de la grille) regroupe **tous les
+    runs** : onglets Aperçu, Task Instances, Journal d'audit, sans XCom ;
+  - un clic sur une **case** de la grille (croisement d'un run et d'une
+    tâche) ouvre `…/dags/sncf_services_gare/runs/<run_id>/tasks/check_api`,
+    dont l'onglet **Stockage** contient le sous-onglet **XCom** (à côté de
+    « Stockage d'état de tâche ») : clé `return_value`, horodatage,
+    valeur (`252` pour `check_api`). Repéré par l'apprenant, capture dans
+    l'annexe E ;
+  - le menu **Parcourir → XComs** liste les XCom de tous les DAG ;
+- par l'**API REST** (mémento, « Lire un XCom ») ;
+- par une **requête SQL** sur la table `xcom` (mémento, « Lire les XCom
+  dans la base d'Airflow »).
 
 ## Section 16 — Tâche `transform_services`
 
@@ -460,3 +474,73 @@ transmet rien.
 `# type: ignore[arg-type]` : mypy ne voit que le type déclaré, `str`, et
 reçoit un `XComArg`. La différence n'existe qu'à la déclaration ;
 l'exception est limitée à ce code d'erreur et à cette ligne.
+
+## Section 17 — Tâche `check_quality`
+
+```python
+@task
+def check_quality(clean_path: str) -> str:
+    import pandas as pd
+
+    df = pd.read_parquet(clean_path)
+    checks = {
+        "dataset_not_empty": bool(len(df) > 0),
+        "station_not_null": bool(df["station"].notna().all()),
+        "service_type_not_null": bool(df["service_type"].notna().all()),
+        "station_code_format": bool(df["station_code"].str.fullmatch(r"[A-Z]{3}", na=False).all()),
+        "business_key_unique": bool(not df.duplicated(subset=BUSINESS_KEY).any()),
+    }
+    failed = [name for name, result in checks.items() if not result]
+    for name, result in checks.items():
+        logger.info("%s - %s", "OK" if result else "ECHEC", name)
+    if failed:
+        raise ValueError(f"Contrôles en échec : {failed}")
+    return clean_path
+```
+
+### 1. Un dictionnaire de contrôles
+
+Chaque entrée associe un **nom** à un **booléen** : le contrôle est
+calculé **au moment où le dictionnaire est construit**. On obtient d'un
+coup le résultat de tous les contrôles, qu'on parcourt ensuite avec
+`checks.items()` (paires nom, résultat).
+
+### 2. Les expressions pandas
+
+| Expression | Sens | Équivalent SQL |
+|---|---|---|
+| `df["station"].notna()` | Une colonne de booléens : vrai là où la valeur n'est pas manquante | `station IS NOT NULL` |
+| `.all()` | Vrai si **toutes** les valeurs sont vraies (vrai aussi pour une colonne vide) | `NOT EXISTS (… WHERE NOT …)` |
+| `.str.fullmatch(r"[A-Z]{3}", na=False)` | Vrai si la valeur **entière** correspond au motif : 3 lettres de A à Z. `match` vérifierait seulement le début (`ABLX` passerait). `na=False` : une valeur manquante compte comme non conforme | `station_code ~ '^[A-Z]{3}$'` |
+| `df.duplicated(subset=BUSINESS_KEY)` | Vrai pour chaque ligne dont la clé a **déjà** été vue plus haut | `COUNT(*) OVER (PARTITION BY clé) > 1` |
+| `.any()` | Vrai si **au moins une** valeur est vraie ; `not … .any()` : aucun doublon | `NOT EXISTS (… GROUP BY clé HAVING COUNT(*) > 1)` |
+| `bool(...)` | Convertit le booléen numpy (`np.True_`) en `True` Python | — |
+
+`r"[A-Z]{3}"` : le `r` (*raw string*) laisse les `\` éventuels tels quels
+pour l'expression régulière ; `[A-Z]` est une lettre majuscule, `{3}` la
+répète exactement trois fois.
+
+### 3. Une compréhension de liste filtrante
+
+```python
+failed = [name for name, result in checks.items() if not result]
+```
+
+« Les noms des contrôles dont le résultat est faux ». `for name, result
+in …` dépaquette chaque paire ; `if not result` garde les échecs. Une
+liste vide est « fausse » : `if failed:` n'échoue que s'il y a au moins
+un nom.
+
+### 4. Évaluer tout, puis échouer
+
+L'ordre est voulu : **calculer** tous les contrôles, les **journaliser**,
+puis **lever** l'exception. Un `raise` au premier échec cacherait les
+suivants : on corrigerait un problème, relancerait, et découvrirait le
+deuxième. Le test `test_check_quality_liste_tous_les_controles_en_echec`
+le vérifie.
+
+### 5. Renvoyer le chemin reçu
+
+`return clean_path` : le contrôle ne modifie pas les données, il
+**laisse passer** le fichier. Le chargement reçoit ce chemin par XCom ;
+il ne peut donc pas démarrer sur un fichier non contrôlé.

@@ -1374,8 +1374,15 @@ résultat est reproductible et l'effet d'une insertion devient
 ligne insérée en tête après la page 1 fait lire 253 lignes, dont
 **une en double**, et la nouvelle ligne n'est **jamais lue**.
 
-Le tri seul ne suffit donc pas : il faut aussi **contrôler l'unicité de
-la clé** après l'extraction (section 17). Les remèdes complets sont une
+Le tri seul ne suffit donc pas. **Correction apportée en section 17** :
+j'avais d'abord écrit que le contrôle d'unicité de la clé le
+détecterait. Le test `test_insertion_entre_pages_passe_les_controles`
+montre que non : la déduplication de la transformation (section 16)
+**supprime le doublon sans bruit**, et la ligne jamais lue ne laisse
+aucune trace. Le jeu final compte 252 clés uniques, **tous les contrôles
+passent**, alors que le serveur en comptait 253. Seule une comparaison
+au **volume annoncé par l'API** (`total_count`) le révélerait : 252
+clés distinctes pour 253 annoncées. Les remèdes complets sont une
 pagination par clé (`where gare > dernière gare lue` plutôt qu'un
 `offset`) ou un export en un seul appel. Ici le risque est faible : le
 jeu change rarement et l'extraction dure moins d'une seconde.
@@ -1490,3 +1497,74 @@ où la photographie a été prise**.
 jour de la donnée chez la SNCF. Et avec le rechargement complet prévu
 en section 18 (`if_exists="replace"`), l'historique n'est pas conservé :
 la colonne prépare cette évolution, elle ne la réalise pas encore.
+
+## Section 17 — Tâche de contrôle qualité
+
+### Ce qui a été fait
+
+La tâche `check_quality` du [DAG](../dags/sncf_services_gare.py) reprend
+les quatre contrôles de l'énoncé et complète le TODO :
+
+| Contrôle | Règle | Code |
+|---|---|---|
+| `dataset_not_empty` | au moins une ligne | `len(df) > 0` |
+| `station_not_null` | aucune gare manquante | `df["station"].notna().all()` |
+| `service_type_not_null` | aucun type de service manquant | `df["service_type"].notna().all()` |
+| `station_code_format` | code de 3 lettres majuscules exactement | `str.fullmatch(r"[A-Z]{3}", na=False).all()` |
+| `business_key_unique` (TODO) | clé (`station_code`, `service_type`) unique | `not df.duplicated(subset=BUSINESS_KEY).any()` |
+
+Tous les contrôles sont **évalués**, puis **journalisés** (`OK` ou
+`ECHEC`), et seulement ensuite la tâche échoue s'il y en a au moins un en
+échec : le message les nomme **tous**. Chaque résultat est converti en
+`bool` Python : pandas renvoie des booléens numpy, qui s'affichent
+`np.True_` dès qu'on affiche le dictionnaire `checks` (vérifié). La tâche renvoie le même chemin : le
+chargement ne reçoit qu'un fichier qui a passé les contrôles.
+
+### Observations réelles
+
+- **Run réel** `manual__2026-12-16T15:34:03` : les quatre tâches
+  réussissent ; log de `check_quality` : 5 lignes `OK - …`, puis le
+  chemin du Parquet renvoyé.
+- **Tests** : 32 passés, dont 11 pour le contrôle qualité. Un cas
+  conforme passe et renvoie le chemin ; 8 cas fautifs (jeu vide, gare
+  nulle, service nul, codes `AB1`, `abl`, `ABLX`, code nul, clé en
+  double) font échouer la tâche **en nommant le bon contrôle** ; une ligne
+  qui viole deux règles fait apparaître **les deux** dans le message.
+- **Ce que les contrôles ne voient pas (correction de Q15)** : le test
+  `test_insertion_entre_pages_passe_les_controles` enchaîne extraction,
+  transformation et contrôle sur le scénario de Q15 (une ligne insérée
+  entre deux pages). Résultat : 252 clés uniques, **tous les contrôles au
+  vert**, alors que le serveur comptait 253 lignes. Le doublon a été
+  effacé par la déduplication ; l'oubli n'a laissé aucune trace. Un
+  contrôle de **volume** (nombre de clés distinctes = `total_count`
+  annoncé par l'API) le détecterait ; il n'est pas dans l'énoncé.
+- **Un trou des règles « non nul »** : `notna()` laisse passer une chaîne
+  **vide**. Une gare `"   "` devient `""` après `strip`, et passe le
+  contrôle. Aucune n'existe aujourd'hui (mesuré en section 16).
+
+### Q18 — Pourquoi faut-il lever une exception plutôt que seulement afficher un message lorsqu'un contrôle essentiel échoue ?
+
+Parce qu'Airflow décide de l'**état d'une tâche** à partir de la façon
+dont elle se termine, pas de ce qu'elle écrit. Une tâche qui affiche
+`ECHEC` puis se termine normalement est **réussie** (`success`).
+
+- **Sans exception, les données fautives seraient chargées.** La tâche
+  suivante, `load_sqlite`, démarre dès que `check_quality` réussit, et
+  remplace les tables (`if_exists="replace"`) : le dernier bon état serait
+  écrasé par des données invalides, et le run serait vert.
+- **Avec l'exception, le pipeline s'arrête au bon endroit.** La tâche
+  passe en `failed` après ses relances, `load_sqlite` et la validation
+  passent en `upstream_failed` et ne s'exécutent pas : la base garde les
+  données de la veille. L'échec est **visible** (case rouge, état du run)
+  et peut déclencher une alerte (callback, e-mail) ; personne ne lit les
+  logs d'un run vert.
+- **Le message dit quoi corriger** : `Contrôles en échec :
+  ['station_code_format']`, avec la liste complète, car tous les
+  contrôles sont évalués avant d'échouer.
+- **Une limite à connaître** : une `ValueError` déclenche les 2 relances
+  du DAG. Or un contrôle qualité en échec échouera de la même façon dans
+  2 minutes : les relances retardent l'échec sans chance de succès.
+  `airflow.sdk.exceptions.AirflowFailException` (vérifiée dans l'image :
+  « Raise when the task should be failed without retrying ») ferait
+  échouer **sans relance**. À observer au test d'échec forcé de la
+  section 22.

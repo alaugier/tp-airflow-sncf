@@ -6,7 +6,7 @@ Pipeline quotidien du TP (parties 4 et 5), écrit avec l'API TaskFlow :
 
 Section 13 : structure du DAG, constantes et chemins. Les tâches sont
 ajoutées aux sections 14 à 20 (faites : ``check_api``, ``extract_services``,
-``transform_services``).
+``transform_services``, ``check_quality``).
 
 Tous les chemins sont ceux **vus depuis les conteneurs** : le dossier
 ``data/`` du projet y est monté sur ``/opt/airflow/data``
@@ -227,13 +227,58 @@ def sncf_services_gare() -> None:
         logger.info("Schéma écrit dans %s :\n%s", CLEAN_FILE, resume.getvalue())
         return str(CLEAN_FILE)
 
+    @task
+    def check_quality(clean_path: str) -> str:
+        """Vérifie les règles bloquantes avant chargement ; échoue si l'une est fausse.
+
+        Les cinq contrôles de l'énoncé : jeu non vide, gare et type de service
+        renseignés, code de gare sur 3 lettres majuscules, clé métier unique
+        (le TODO). Tous sont évalués et journalisés avant de conclure, pour
+        voir d'un coup **tous** les contrôles en échec (Q18).
+
+        Args:
+            clean_path: Chemin du Parquet nettoyé, reçu par XCom.
+
+        Returns:
+            Le même chemin, transmis au chargement si tout est conforme.
+
+        Raises:
+            ValueError: Si au moins un contrôle échoue ; le message les nomme.
+        """
+        import pandas as pd
+
+        df = pd.read_parquet(clean_path)
+
+        # bool(...) : pandas renvoie des booléens numpy ; on les ramène au
+        # type Python pour un journal et un message lisibles.
+        checks = {
+            "dataset_not_empty": bool(len(df) > 0),
+            "station_not_null": bool(df["station"].notna().all()),
+            "service_type_not_null": bool(df["service_type"].notna().all()),
+            "station_code_format": bool(
+                df["station_code"].str.fullmatch(r"[A-Z]{3}", na=False).all()
+            ),
+            "business_key_unique": bool(not df.duplicated(subset=BUSINESS_KEY).any()),
+        }
+
+        failed = [name for name, result in checks.items() if not result]
+
+        for name, result in checks.items():
+            logger.info("%s - %s", "OK" if result else "ECHEC", name)
+
+        if failed:
+            raise ValueError(f"Contrôles en échec : {failed}")
+
+        return clean_path
+
     # Dans le corps du DAG, raw_path n'est pas encore le chemin : c'est une
     # référence (XComArg) vers l'XCom que extract_services écrira. Airflow la
     # remplace par la vraie chaîne à l'exécution ; mypy ne voit que le type
     # déclaré de la fonction, d'où l'exception ciblée.
     raw_path = extract_services()
     check_api() >> raw_path
-    transform_services(raw_path)  # type: ignore[arg-type]
+    clean_path = transform_services(raw_path)  # type: ignore[arg-type]
+    check_quality(clean_path)  # type: ignore[arg-type]
 
 
 sncf_services_gare()

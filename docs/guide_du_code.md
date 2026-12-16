@@ -22,7 +22,7 @@ chaque section du TP qui produit du code.
 | [.github/workflows/ci.yml](../.github/workflows/ci.yml) | CI : ruff, mypy, import des DAG | amorçage |
 | [pyproject.toml](../pyproject.toml) | Configuration de ruff, mypy et pytest | amorçage |
 | [tests/test_dag_import.py](../tests/test_dag_import.py) | Test de non-régression : import des DAG | amorçage |
-| [tests/test_sncf_services_gare.py](../tests/test_sncf_services_gare.py) | Tests de non-régression du DAG SNCF : planification, relances, chemins absolus, pas d'import lourd en tête ; `check_api` avec réponses simulées ; `extract_services` avec une fausse API paginée (pagination, plafond, erreur HTTP, insertion entre deux pages) ; `transform_services` sur des données volontairement sales | sections 13 à 16 ; vue d'ensemble en schémas : rapport, section « Les tests du DAG » |
+| [tests/test_sncf_services_gare.py](../tests/test_sncf_services_gare.py) | Tests de non-régression du DAG SNCF : planification, relances, chemins absolus, pas d'import lourd en tête ; `check_api` avec réponses simulées ; `extract_services` avec une fausse API paginée (pagination, plafond, erreur HTTP, insertion entre deux pages) ; `transform_services` sur des données volontairement sales ; `check_quality` (chaque règle, échecs multiples, scénario Q15 de bout en bout) | sections 13 à 17 ; vue d'ensemble en schémas : rapport, section « Les tests du DAG » |
 | [docker-compose.yaml](../docker-compose.yaml) | Compose **officiel** d'Airflow 3.3.2 : 8 conteneurs. Une seule ligne ajoutée : le volume `data` | sections 3 et 5 |
 | [.env.example](../.env.example) | Modèle du `.env` (le vrai `.env` n'est pas versionné) | section 4 |
 | [dags/](../dags/) | Fichiers de DAG lus par Airflow (`/opt/airflow/dags` dans les conteneurs) | section 2 |
@@ -54,6 +54,7 @@ pas un dossier vide. Sans lui, un clone du dépôt n'aurait pas `dags/` ni
 | Contrôler une source avant de la traiter | Tâche `check_api` de [dags/sncf_services_gare.py](../dags/sncf_services_gare.py) ; tests avec réponses simulées dans [tests/test_sncf_services_gare.py](../tests/test_sncf_services_gare.py) ; [réponses, section 14](reponses_questions.md#section-14--tâche-de-contrôle-de-lapi) (Q13) |
 | Extraire une source paginée de façon fiable | Tâche `extract_services` de [dags/sncf_services_gare.py](../dags/sncf_services_gare.py) (tri stable, arrêt sur la dernière page, écriture atomique) ; [réponses, section 15](reponses_questions.md#section-15--tâche-dextraction-paginée) (Q14, Q15) |
 | Nettoyer et normaliser des données | Tâche `transform_services` de [dags/sncf_services_gare.py](../dags/sncf_services_gare.py) (clé métier, photographie datée, Parquet) ; [réponses, section 16](reponses_questions.md#section-16--tâche-de-transformation) (Q16, Q17) |
+| Contrôler la qualité avant de charger | Tâche `check_quality` de [dags/sncf_services_gare.py](../dags/sncf_services_gare.py) ; [réponses, section 17](reponses_questions.md#section-17--tâche-de-contrôle-qualité) (Q18) |
 | Tester un pipeline sans ses dépendances | [tests/test_sncf_services_gare.py](../tests/test_sncf_services_gare.py) ([explication](script/test_sncf_services_gare.md)) ; rapport, section « Les tests du DAG » (carte, séquence, `with`) |
 | Dépendances et petites informations via XCom | *à venir (partie 4)* |
 | Planification, retries, journaux utiles | *à venir (parties 4 et 5)* |
@@ -146,6 +147,8 @@ brut de façon atomique et passe son **chemin** en XCom. Section 16 :
 `transform_services` reçoit ce chemin en argument, garde et renomme les
 trois colonnes, nettoie (`strip`, `upper`), ajoute `snapshot_date`,
 dédoublonne sur (`station_code`, `service_type`) et écrit un Parquet.
+Section 17 : `check_quality` évalue cinq règles bloquantes, les
+journalise et lève une exception si l'une échoue.
 
 ### [tests/test_dag_import.py](../tests/test_dag_import.py)
 
