@@ -109,7 +109,7 @@ ne fonctionnent que dans la copie locale, pas sur GitHub.
 | **Service** | Entrée de `docker-compose.yaml` (`postgres`, `airflow-scheduler`…) qui donne un ou plusieurs conteneurs | 3 |
 | **Volume lié** (*bind mount*) | Dossier du poste monté dans le conteneur (`./dags:/opt/airflow/dags`). Les deux côtés voient les mêmes fichiers, qui survivent à la suppression du conteneur (expérience de la section 5) | 3, 5 |
 | **WORKDIR / dossier courant** | Dossier de départ des processus d'une image (`WORKDIR=/opt/airflow` pour l'image Airflow). Un chemin relatif (`./data`) se résout depuis lui, et non depuis l'emplacement du fichier : d'où les chemins absolus du DAG (Q11) | 13 |
-| **Clé Fernet** (`FERNET_KEY`) | Clé de chiffrement symétrique (AES + HMAC) avec laquelle Airflow chiffre les mots de passe des *connections* et les *variables* dans sa base. Le compose lit `${FERNET_KEY}` ; non définie dans `.env`, elle vaut une chaîne vide : Compose l'avertit (une fois par usage dans le YAML, 9 fois) et Airflow stocke ces secrets **en clair**. Sans effet ici (0 connexion, 0 variable, mesuré), à définir avant toute production (Q35) | 14 |
+| **Clé Fernet** (`FERNET_KEY`) | Clé de chiffrement symétrique (AES + HMAC) avec laquelle Airflow chiffre les mots de passe des *connections* et les *variables* dans sa base. Le compose lit `${FERNET_KEY}` ; non définie dans `.env`, elle vaut une chaîne vide : Compose l'avertit (une fois par usage dans le YAML, 9 fois) et Airflow stocke ces secrets **en clair**. Clé générée au hasard dans `.env` le 16/12/2026 (44 caractères, jamais affichée) : l'avertissement a disparu | 14, 16 |
 | **Environnement virtuel (`.venv`)** | Dossier qui contient un Python et des paquets propres au projet, isolés du système. Ici : outils de la CI pour l'éditeur et les contrôles locaux, pas pour exécuter les DAG | 10 |
 | **Volume nommé** | Stockage géré par Docker (`tp_airflow_sncf_postgres-db-volume`). Il survit à `down` et est supprimé par `down -v` | 3, 6 |
 | **Inode** | Numéro qui identifie un fichier ou un dossier sur le disque. Un volume lié s'accroche à l'inode au démarrage du conteneur : si le dossier est supprimé puis recréé, le conteneur voit encore l'ancien (constaté en section 9, réparé par `docker compose restart`) | 9 |
@@ -132,16 +132,18 @@ ne fonctionnent que dans la copie locale, pas sur GitHub.
 | **Jointure** (`merge`, `JOIN`) | Rapproche deux tables sur une clé commune. Plusieurs-à-un : même nombre de lignes, valeurs recopiées. Plusieurs-à-plusieurs : lignes multipliées | 12, annexe D |
 | **Auto-jointure** | Jointure d'une table avec elle-même, pour former des paires (services installés ensemble dans une gare : 62 paires) | annexe D |
 | **Fonction de fenêtre** | Agrégat SQL calculé par groupe mais renvoyé sur chaque ligne, sans regrouper : `COUNT(*) OVER (PARTITION BY trigramme)`. Équivalent pandas : `transform` | annexe D |
-| **Clé métier** | Colonnes qui identifient une ligne du point de vue métier, et qui servent à dédoublonner | *à venir (16)* |
+| **Clé métier** | Colonnes qui identifient une ligne du point de vue métier, et qui servent à dédoublonner. Retenue : (`station_code`, `service_type`), un type de service dans une gare ; elle ne distingue pas deux équipements identiques (Q16) | 16 |
 | **Pagination** | Lecture d'une API par pages successives (`limit`, `offset`). API SNCF : 10 lignes par défaut, 100 au maximum, `offset + limit ≤ 10 000` | 11, *à venir (15)* |
 | **Tri stable** (ordre total) | Ordre déterministe (`order_by`) sur des colonnes **uniques ensemble**, sans ex æquo : deux appels rangent les lignes pareil, les pages se raccordent. Exploration : `trigramme, serviceattente` ; DAG, selon l'énoncé : `gare, serviceattente`. Équivalents, car gare ↔ trigramme est bijectif (202/202, mesuré). Ne protège pas d'une insertion entre deux pages (Q15) | 11, 15 |
+| **Inférence de type** (`dtype`) | pandas devine le type d'une colonne à la lecture. Mesuré : `read_json` transforme des codes « 001 », « 002 » en entiers 1, 2. `dtype=False` garde tout en texte | 16 |
+| **XComArg** | Ce que renvoie l'appel d'une tâche dans le corps du DAG : une référence vers l'XCom futur, pas la valeur. Passée en argument d'une autre tâche, elle crée la dépendance et sera remplacée par la valeur à l'exécution | 16 |
 | **Pagination par offset / par clé** | Par offset : « 100 lignes à partir du rang 200 » ; simple, mais les rangs glissent si les données changent entre deux appels (doublon, oubli). Par clé : « 100 lignes après la dernière clé lue » (`where gare > …`), insensible aux insertions | 15 |
 | **Écriture atomique** | Écrire dans un fichier temporaire puis le **renommer** (`Path.replace`) : le fichier final est toujours complet, ancien ou nouveau, jamais tronqué par une tâche interrompue | 15 |
-| **Snapshot** (photographie) | État des données à une date (`snapshot_date`) | *à venir (16)* |
+| **Snapshot** (photographie) | État des données à une date. `snapshot_date` note le jour de l'extraction, en heure de Paris : une **date**, pas un horodatage, pour que deux runs du même jour donnent la même valeur (Q17) | 16 |
 | **Contrôle qualité** | Règles bloquantes vérifiées avant chargement (non vide, non nul, format, unicité) | *à venir (17)* |
 | **Full refresh** | Rechargement complet qui remplace la table (`if_exists="replace"`) | *à venir (18)* |
 | **Idempotence** | Rejouer une tâche ou un DAG avec la même entrée produit le même état final, sans doublons | énoncé |
-| **Parquet** | Format de fichier colonne, compressé et typé, adapté à l'analytique | *à venir (16)* |
+| **Parquet** | Format de fichier en colonnes, compressé et typé, adapté à l'analytique. Mesuré : 7 509 octets pour les 252 lignes nettoyées, contre 28 235 pour le JSON brut | 16 |
 | **SQLite** | Base SQL contenue dans un seul fichier, sans serveur | *à venir (18)* |
 
 ## Topographie des données

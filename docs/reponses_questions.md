@@ -1379,3 +1379,114 @@ la clé** après l'extraction (section 17). Les remèdes complets sont une
 pagination par clé (`where gare > dernière gare lue` plutôt qu'un
 `offset`) ou un export en un seul appel. Ici le risque est faible : le
 jeu change rarement et l'extraction dure moins d'une seconde.
+
+## Section 16 — Tâche de transformation
+
+### Ce qui a été fait
+
+La tâche `transform_services` du [DAG](../dags/sncf_services_gare.py)
+complète les constantes et les trois TODO de l'énoncé :
+
+- **colonnes**, avec les noms vérifiés en section 11 (Q8) :
+  `SERVICE_COL = "serviceattente"`, `STATION_COL = "gare"`,
+  `CODE_COL = "trigramme"`, renommées en `service_type`, `station`,
+  `station_code` ;
+- **`strip`** sur les trois colonnes texte ;
+- **`upper`** sur `station_code` ;
+- **déduplication** sur la clé métier `BUSINESS_KEY =
+  ["station_code", "service_type"]` (Q16), **après** le nettoyage : « abl »
+  et « ABL  » ne deviennent identiques qu'une fois nettoyés.
+
+Elle reçoit le chemin du JSON brut **en argument** : `transform_services(raw_path)`
+où `raw_path = extract_services()`. Airflow en déduit la dépendance et lit
+l'XCom à l'exécution.
+
+Quatre écarts à l'énoncé, justifiés par une mesure ou un risque :
+
+| Écart | Raison |
+|---|---|
+| `pd.read_json(raw_path, dtype=False)` | Mesuré : par défaut, pandas devine les types ; une colonne de codes « 001 », « 002 » devient les entiers 1, 2. Avec `dtype=False`, tout reste texte |
+| `print(df.info())` remplacé par `df.info(buf=…)` puis un log | `df.info()` **écrit** son résumé et **renvoie `None`** : `print(df.info())` ajoute une ligne « None » au log |
+| Écriture du Parquet en `.tmp` puis `replace` | Même raison qu'en section 15 : jamais de fichier tronqué |
+| Nombre de doublons supprimés écrit dans le log | Rend visible une déduplication qui, sinon, ferait disparaître des lignes en silence (Q16) |
+
+### Observations réelles
+
+- **Données brutes, mesurées avant de coder** : 0 valeur nulle ou vide,
+  0 espace en bord de chaîne, 0 double espace, 252 trigrammes de 3
+  lettres tous en majuscules, 0 doublon. Le nettoyage ne change donc
+  **rien aujourd'hui** : il protège d'une dégradation future de la
+  source. Les tests l'exercent sur des données volontairement sales.
+- **Run réel** `manual__2026-12-16T14:31:34` : les trois tâches réussissent.
+  Log : `252 lignes lues, 0 doublons de la clé ['station_code',
+  'service_type'] supprimés`, puis le schéma : 252 lignes, 4 colonnes,
+  toutes de type texte (`str` en pandas 3), aucune valeur nulle.
+- **XCom des trois tâches**, lus dans la base : `252`, le chemin du
+  JSON, le chemin du Parquet.
+- **Fichiers** : JSON brut 28 235 octets, Parquet **7 509 octets** (3,8
+  fois plus petit : colonnes compressées, valeurs répétées codées une
+  fois). `snapshot_date` vaut `2026-12-16` sur les 252 lignes.
+- **Versions identiques** dans le conteneur et dans `.venv` : pandas 3.0.5,
+  pyarrow 25.0.1. Les tests locaux exercent donc le même pandas que le
+  worker.
+- **Tests** : 21 passés, dont 4 pour la transformation (nettoyage,
+  renommage et date ; déduplication après nettoyage ; codes gardés en
+  texte ; colonne manquante → `KeyError`).
+
+### Q16 — Quelle clé de déduplication choisissez-vous ? Expliquez ses limites si une gare propose deux équipements identiques.
+
+**Clé retenue : (`station_code`, `service_type`)**, soit « un type de
+service dans une gare ». C'est le grain de la table de faits (section
+12) : 0 doublon sur les 252 lignes, mesuré.
+
+- **Le code plutôt que le nom de la gare** : le code (trigramme) est un
+  identifiant court et normalisé (3 lettres majuscules). Le nom porte des
+  accents, des tirets, des variantes d'écriture possibles. Les deux se
+  correspondent un pour un aujourd'hui (202/202), mais c'est le code
+  qu'on rend fiable par `strip` et `upper`.
+- **`snapshot_date` n'est pas dans la clé** : elle est la même pour
+  toutes les lignes d'un run. Elle y entrerait si l'on gardait
+  l'historique (Q17).
+
+**Limite : deux équipements identiques dans une gare.** Le jeu ne donne
+ni identifiant d'équipement, ni quantité : deux pianos à Ablon
+produiraient **deux lignes strictement identiques**. La déduplication en
+garderait une seule :
+
+- on **sous-compterait** les équipements (1 piano au lieu de 2) ;
+- surtout, on ne peut pas distinguer un **vrai doublon** (erreur de
+  l'API, ligne envoyée deux fois) de **deux équipements réels** : la
+  donnée ne contient pas l'information.
+
+La clé mesure donc la **présence d'un type de service dans une gare**,
+pas un nombre d'équipements. C'est cohérent avec les agrégats du TP
+(nombre de *types* de services par gare), mais il faut l'écrire. Pour
+compter des équipements, il faudrait remplacer la suppression par un
+comptage (`groupby(clé).size()` dans une colonne `nb_equipements`), ou
+obtenir un identifiant d'équipement du producteur. Le log du nombre de
+lignes supprimées (0 aujourd'hui) signale le cas s'il apparaît.
+
+### Q17 — Pourquoi ajouter `snapshot_date` alors que le jeu de données décrit surtout un état courant ?
+
+Parce que l'API ne dit **pas de quand date l'état** qu'elle décrit :
+mesuré en section 11, les enregistrements n'ont que trois champs
+(service, gare, trigramme), aucune date. `snapshot_date` note **le jour
+où la photographie a été prise**.
+
+- **Traçabilité** : chaque ligne chargée dit de quel jour elle vient.
+  Si un chiffre surprend, on sait quelle extraction l'a produit.
+- **Suivre les évolutions** : en accumulant les photographies (une par
+  jour, clé (`station_code`, `service_type`, `snapshot_date`)), on voit
+  un service **apparaître ou disparaître** d'une gare, ce que l'état
+  courant seul ne permet jamais.
+- **Fraîcheur** : un contrôle peut vérifier que la donnée chargée est
+  bien celle du jour (un run bloqué laisserait une date ancienne).
+- **Idempotence** : c'est une **date**, pas un horodatage. Deux runs le
+  même jour donnent la même valeur : rejouer le pipeline ne crée pas une
+  nouvelle « version » à chaque fois. Elle est prise en heure de Paris,
+  le fuseau du DAG.
+
+**Limite** : c'est la date de l'**extraction**, pas celle de la mise à
+jour de la donnée chez la SNCF. Et avec le rechargement complet prévu
+en section 18 (`if_exists="replace"`), l'historique n'est pas conservé :
+la colonne prépare cette évolution, elle ne la réalise pas encore.

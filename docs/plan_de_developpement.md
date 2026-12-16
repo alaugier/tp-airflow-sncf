@@ -139,6 +139,9 @@ rapport court `docs/latex/rapport.tex` compilé en PDF.
 | 16/12/2026 | 15 | Tri de l'extraction sur (gare, serviceattente), comme l'énoncé, et non (trigramme, serviceattente) comme le notebook | Les deux paires sont uniques (ordre total) : gare ↔ trigramme est bijectif, 202/202 mesuré |
 | 16/12/2026 | 15 | Écriture atomique du JSON brut (`.tmp` puis `replace`) et avertissement si les 3 pages sont pleines (ajouts à l'énoncé) | Une tâche interrompue ne laisse pas de fichier tronqué ; un jeu qui dépasse 300 lignes ne serait plus tronqué en silence |
 | 16/12/2026 | 15 | Preuves rendues au style Windows Terminal / Ubuntu ; captures de l'apprenant collées dans la conversation et enregistrées par Claude | Remarque de l'apprenant : le premier rendu imitait un terminal macOS ; passer par la Galerie de Windows pour enregistrer une capture est laborieux |
+| 16/12/2026 | 16 | Clé Fernet générée au hasard dans `.env` (nom documenté dans `.env.example`), conteneurs recréés | Sans elle, Airflow stocke en clair mots de passe des connexions et variables ; validé par l'apprenant ; supprime aussi l'avertissement répété par Compose |
+| 16/12/2026 | 16 | Clé de déduplication (`station_code`, `service_type`) ; `read_json(dtype=False)` ; `df.info` capturé dans le log | Grain de la table de faits (section 12). Mesuré : sans `dtype=False`, des codes « 001 » deviennent 1 ; `print(df.info())` ajoute « None » |
+| 16/12/2026 | 16 | Section « Les tests du DAG » dans le rapport (carte des tests, séquence d'un test, `with` à deux contextes) | Demande de l'apprenant : se représenter l'ensemble d'un fichier de tests est difficile à la seule lecture du script |
 
 ## Découpage
 
@@ -204,6 +207,7 @@ gantt
     section Partie 4
     Sections 13 et 14, rendu et preuves   :done, p4a, 2026-12-16 10:31, 123m
     Section 15                            :done, p4b, 2026-12-16 14:12, 30m
+    Section 16, clé Fernet, schémas tests :done, p4c, 2026-12-16 15:26, 25m
 ```
 
 | Étape | Prévu | Réalisé | Rapport |

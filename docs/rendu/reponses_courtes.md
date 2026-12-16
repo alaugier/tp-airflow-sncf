@@ -117,3 +117,11 @@ Ce qu'une tâche renvoie devient un XCom, stocké dans la base de métadonnées 
 ## Q15
 
 La pagination par `offset` repose sur les rangs. Si une ligne est ajoutée entre deux appels, les rangs glissent : une ligne déjà lue est relue (doublon) et une autre n'est jamais lue (oubli), sans aucune erreur HTTP. Sans tri, l'ordre n'est même pas garanti d'un appel à l'autre. Le tri stable (`gare, serviceattente`, paire unique) rend l'effet prévisible et détectable, d'où le contrôle d'unicité de la section 17.
+
+## Q16
+
+Clé retenue : (`station_code`, `service_type`), un type de service dans une gare, soit le grain de la table de faits (0 doublon mesuré sur 252 lignes). Le code de gare est préféré au nom, car il est court et normalisé. Limite : le jeu n'a ni identifiant d'équipement ni quantité. Deux pianos dans la même gare donneraient deux lignes identiques, fusionnées en une : on sous-compterait, sans pouvoir distinguer un vrai doublon de deux équipements. La clé mesure la présence d'un type de service, pas un nombre d'équipements.
+
+## Q17
+
+L'API ne date pas l'état qu'elle décrit : ses enregistrements n'ont aucun champ date (mesuré). `snapshot_date` note le jour de la photographie, ce qui permet la traçabilité de chaque ligne, un contrôle de fraîcheur et, si l'on accumule les photographies, le suivi des services qui apparaissent ou disparaissent. C'est une date et non un horodatage : deux runs le même jour donnent la même valeur (idempotence). Limite : c'est la date d'extraction, et le rechargement complet ne garde pas l'historique.

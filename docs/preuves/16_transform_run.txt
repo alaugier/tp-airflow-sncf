@@ -1,0 +1,12 @@
+# 16/12/2026 15:32:53 CET | code de sortie : 0 | avertissements FERNET_KEY masqués : 0
+alaugier@GIGABYTE:~/projets/data_eng/tp_airflow_sncf$ docker compose exec -T airflow-scheduler airflow tasks states-for-dag-run sncf_services_gare manual__2026-12-16T14:31:34.512787+00:00 -o plain | awk 'NR==1 {print $3, $4; next} {print $2, $3}'; docker compose exec -T postgres psql -U airflow -d airflow -c "select x.task_id, x.value::text as valeur from xcom x join dag_run r on r.id = x.dag_run_id where r.run_id = 'manual__2026-12-16T14:31:34.512787+00:00' order by 1;"
+task_id state
+extract_services success
+check_api success
+transform_services success
+      task_id       |                     valeur                      
+--------------------+-------------------------------------------------
+ check_api          | 252
+ extract_services   | "/opt/airflow/data/services_gare_raw.json"
+ transform_services | "/opt/airflow/data/services_gare_clean.parquet"
+(3 rows)

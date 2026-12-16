@@ -282,3 +282,101 @@ def test_insertion_entre_deux_pages_duplique_une_ligne(extraire: Any) -> None:
     assert len(lus) == 253  # 100 + 100 + 53 : autant que le serveur en compte…
     assert len(set(cles)) == 252  # … mais une ligne est lue deux fois
     assert nouvelle not in lus  # et la nouvelle n'est jamais lue
+
+
+@pytest.fixture
+def transformer(dag: Any, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Any:
+    """Renvoie la fonction de ``transform_services``, qui écrit dans ``tmp_path``.
+
+    Returns:
+        La fonction Python de la tâche ``transform_services``.
+    """
+    fonction = dag.get_task("transform_services").python_callable
+    monkeypatch.setitem(fonction.__globals__, "CLEAN_FILE", tmp_path / "propre.parquet")
+    return fonction
+
+
+def _ecrire_brut(dossier: Path, enregistrements: list[dict[str, str]]) -> str:
+    """Écrit un faux fichier brut, comme ``extract_services``.
+
+    Args:
+        dossier: Dossier où écrire le fichier.
+        enregistrements: Enregistrements au format de l'API.
+
+    Returns:
+        Le chemin du fichier, tel que l'XCom le transmettrait.
+    """
+    import json
+
+    chemin = dossier / "brut.json"
+    chemin.write_text(json.dumps(enregistrements, ensure_ascii=False), encoding="utf-8")
+    return str(chemin)
+
+
+def test_transform_services_nettoie_renomme_et_date(transformer: Any, tmp_path: Path) -> None:
+    """Vérifie colonnes, nettoyage des chaînes, majuscules et date de photographie."""
+    import pandas as pd
+
+    brut = _ecrire_brut(
+        tmp_path,
+        [
+            {"serviceattente": " Piano en libre service ", "gare": " Ablon", "trigramme": "abl "},
+            {"serviceattente": "Baby-foot", "gare": "Nantes", "trigramme": "NTS", "autre": "x"},
+        ],
+    )
+    chemin = transformer(brut)
+
+    df = pd.read_parquet(chemin)
+    assert list(df.columns) == ["service_type", "station", "station_code", "snapshot_date"]
+    assert df.loc[0, "service_type"] == "Piano en libre service"
+    assert df.loc[0, "station"] == "Ablon"
+    assert df.loc[0, "station_code"] == "ABL"
+    aujourd_hui = pd.Timestamp.now(tz="Europe/Paris").date().isoformat()
+    assert set(df["snapshot_date"]) == {aujourd_hui}
+    assert not (tmp_path / "propre.parquet.tmp").exists()
+
+
+def test_transform_services_supprime_les_doublons_de_la_cle(
+    transformer: Any, tmp_path: Path
+) -> None:
+    """Vérifie la déduplication sur (station_code, service_type), après nettoyage (Q16).
+
+    « abl » et « ABL  » ne deviennent identiques qu'après strip et upper :
+    la déduplication doit venir après le nettoyage. Deux services différents
+    dans la même gare, eux, sont gardés.
+    """
+    import pandas as pd
+
+    brut = _ecrire_brut(
+        tmp_path,
+        [
+            {"serviceattente": "Piano", "gare": "Ablon", "trigramme": "abl"},
+            {"serviceattente": "Piano ", "gare": "Ablon", "trigramme": "ABL  "},
+            {"serviceattente": "Baby-foot", "gare": "Ablon", "trigramme": "ABL"},
+        ],
+    )
+    df = pd.read_parquet(transformer(brut))
+    assert len(df) == 2
+    assert not df.duplicated(["station_code", "service_type"]).any()
+
+
+def test_transform_services_garde_les_codes_en_texte(transformer: Any, tmp_path: Path) -> None:
+    """Vérifie qu'un code numérique garde ses zéros (``dtype=False``)."""
+    import pandas as pd
+
+    brut = _ecrire_brut(
+        tmp_path,
+        [
+            {"serviceattente": "Piano", "gare": "Gare 1", "trigramme": "001"},
+            {"serviceattente": "Piano", "gare": "Gare 2", "trigramme": "002"},
+        ],
+    )
+    df = pd.read_parquet(transformer(brut))
+    assert df["station_code"].tolist() == ["001", "002"]
+
+
+def test_transform_services_echoue_si_une_colonne_manque(transformer: Any, tmp_path: Path) -> None:
+    """Vérifie qu'un changement de nom de champ dans l'API arrête la tâche."""
+    brut = _ecrire_brut(tmp_path, [{"service": "Piano", "gare": "Ablon", "trigramme": "ABL"}])
+    with pytest.raises(KeyError, match="serviceattente"):
+        transformer(brut)

@@ -54,7 +54,8 @@ remonte à la racine du dépôt.
 variable est utilisée dans `docker-compose.yaml` (9 fois). Il ne dit rien
 de la commande capturée et noierait la preuve ; il est donc retiré, mais
 **compté dans l'en-tête** pour que rien ne soit caché. Explication de
-l'avertissement : glossaire, « Clé Fernet ».
+l'avertissement : glossaire, « Clé Fernet ». Depuis la génération de la
+clé dans `.env` (16/12/2026, preuve 15), le compteur vaut 0.
 
 ## Points de syntaxe
 

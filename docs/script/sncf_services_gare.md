@@ -275,3 +275,188 @@ représente ; `>>` fixe l'ordre : `extract_services` ne démarre que si
 `check_api` a réussi. Aucune donnée ne passe entre elles : c'est une
 dépendance d'**ordre**. À la section 16, la transformation recevra le
 chemin en argument, ce qui créera la dépendance toute seule.
+
+### 9. Qui trie : `ORDER_BY` ou l'API ?
+
+`ORDER_BY = "gare, serviceattente"` n'est qu'une **chaîne de caractères**.
+Le tri est fait **par le serveur de l'API SNCF**, quand il reçoit cette
+chaîne dans le paramètre `order_by` de l'URL :
+
+```text
+…/records?limit=100&offset=100&order_by=gare%2C+serviceattente
+```
+
+Le serveur trie **les 252 lignes**, puis découpe la fenêtre demandée
+(`offset`, `limit`). Trier côté Python, après coup, ne servirait à rien :
+chaque page aurait déjà été tirée d'un ordre non garanti. La constante
+sert seulement à écrire ce choix **une fois**, avec sa justification
+(docstring), et à pouvoir le tester (`{p["order_by"] for p in params}`).
+
+### 10. La bibliothèque `json`
+
+`json` fait partie de Python (aucune installation). Elle convertit dans
+les deux sens entre **objets Python** et **texte JSON**.
+
+| Fonction | Sens | Utilisée |
+|---|---|---|
+| `json.dumps(objet)` | objet Python → **texte** JSON (*dump string*) | DAG : écrire le fichier brut |
+| `json.loads(texte)` | **texte** JSON → objet Python (*load string*) | tests : relire le fichier |
+| `json.dump(objet, fichier)` / `json.load(fichier)` | Les mêmes, mais écrivent / lisent directement un fichier ouvert | non |
+| `response.json()` | Méthode de **requests** (pas de `json`) : décode le corps de la réponse HTTP, comme `json.loads(response.text)` | DAG : lire chaque page |
+
+Oui : `json.dumps(all_records)` transforme la **liste de dictionnaires**
+en **une seule chaîne** de texte. Vérifié :
+
+```python
+>>> all_records = [{"serviceattente": "Work & Station", "gare": "Achères Ville", "trigramme": "ACW"}]
+>>> json.dumps(all_records)
+'[{"serviceattente": "Work & Station", "gare": "Achères Ville", "trigramme": "ACW"}]'
+>>> json.dumps(all_records, ensure_ascii=False)
+'[{"serviceattente": "Work & Station", "gare": "Achères Ville", "trigramme": "ACW"}]'
+>>> json.loads(json.dumps(all_records)) == all_records      # aller-retour sans perte
+True
+>>> json.dumps({"n": 252, "ok": True, "vide": None, "t": (1, 2)})
+'{"n": 252, "ok": true, "vide": null, "t": [1, 2]}'
+```
+
+| Python | JSON |
+|---|---|
+| `list`, `tuple` | tableau `[ … ]` (un tuple revient en liste) |
+| `dict` (clés `str`) | objet `{ … }` |
+| `str` | chaîne entre guillemets doubles |
+| `int`, `float` | nombre |
+| `True` / `False` / `None` | `true` / `false` / `null` |
+
+Options utilisées : `ensure_ascii=False` garde les accents tels quels
+(sinon `è` pour « è ») ; `indent=2` met un élément par ligne, avec
+2 espaces d'indentation, pour lire le fichier à l'œil. L'écriture se fait
+ensuite avec `Path.write_text(texte, encoding="utf-8")` : `dumps` produit
+le texte, `write_text` l'écrit.
+
+### 11. Où les XCom sont-ils matérialisés ?
+
+**Nulle part dans le code du DAG, et c'est voulu** : avec TaskFlow, un
+XCom naît d'un `return` et se consomme en passant un résultat de tâche en
+argument d'une autre. Il n'y a ni `xcom_push` ni `xcom_pull` à écrire.
+
+1. **Écriture.** La tâche se termine par `return str(RAW_FILE)`. Le
+   décorateur `@task` récupère cette valeur, et le processus de la tâche,
+   dans le worker, l'envoie à l'**API d'exécution** d'Airflow
+   (`airflow-apiserver`, `/execution/`), qui l'enregistre dans la **table
+   `xcom` de la base de métadonnées** PostgreSQL, sous la clé
+   `return_value`, sérialisée en JSON. Log de la tâche :
+   `Done. Returned value was: /opt/airflow/data/services_gare_raw.json`,
+   puis `Pushing xcom`. Lu dans la base (preuve 12 de l'annexe E) :
+   `extract_services | "/opt/airflow/data/services_gare_raw.json" | 42 octets`.
+2. **Lecture.** Dans le corps du DAG, `extract_services()` ne renvoie pas
+   le chemin mais une **référence** au futur XCom (un `XComArg`). Écrire
+   `transform_services(raw_path)` (section 16) avec cette référence fait
+   deux choses : Airflow ajoute la dépendance
+   `extract_services >> transform_services`, et, **à l'exécution**, il
+   lit l'XCom dans la base et passe sa valeur (le chemin) en argument.
+3. **Sans données échangées**, comme entre `check_api` et
+   `extract_services`, on écrit la dépendance avec `>>` : l'XCom de
+   `check_api` (252) est stocké, mais personne ne le lit.
+
+Pour les voir : onglet **XCom** d'une task instance dans l'interface,
+l'API REST (mémento, « Lire un XCom »), ou la requête SQL sur la table
+`xcom` (mémento, « Lire les XCom dans la base d'Airflow »).
+
+## Section 16 — Tâche `transform_services`
+
+```python
+BUSINESS_KEY = ["station_code", "service_type"]
+
+@task
+def transform_services(raw_path: str) -> str:
+    import io
+
+    import pandas as pd
+
+    df = pd.read_json(raw_path, dtype=False)
+    SERVICE_COL = "serviceattente"
+    STATION_COL = "gare"
+    CODE_COL = "trigramme"
+    selected = [SERVICE_COL, STATION_COL, CODE_COL]
+    df = df[selected].copy()
+    df = df.rename(columns={SERVICE_COL: "service_type", STATION_COL: "station", CODE_COL: "station_code"})
+    for colonne in ("service_type", "station", "station_code"):
+        df[colonne] = df[colonne].str.strip()
+    df["station_code"] = df["station_code"].str.upper()
+    df["snapshot_date"] = pd.Timestamp.now(tz="Europe/Paris").date().isoformat()
+    avant = len(df)
+    df = df.drop_duplicates(subset=BUSINESS_KEY, keep="first").reset_index(drop=True)
+    ...
+    temporaire = CLEAN_FILE.with_suffix(".parquet.tmp")
+    df.to_parquet(temporaire, index=False)
+    temporaire.replace(CLEAN_FILE)
+    resume = io.StringIO()
+    df.info(buf=resume)
+    logger.info("Schéma écrit dans %s :\n%s", CLEAN_FILE, resume.getvalue())
+    return str(CLEAN_FILE)
+
+raw_path = extract_services()
+check_api() >> raw_path
+transform_services(raw_path)  # type: ignore[arg-type]
+```
+
+### 1. Ligne à ligne
+
+| Instruction | Effet | Équivalent SQL |
+|---|---|---|
+| `pd.read_json(raw_path, dtype=False)` | Lit le fichier JSON (liste d'objets) en tableau : une ligne par objet, une colonne par clé. `dtype=False` : aucun type deviné, tout reste texte | — |
+| `df[selected]` | Garde les colonnes listées, **dans cet ordre** ; une colonne absente lève `KeyError` | `SELECT serviceattente, gare, trigramme` |
+| `.copy()` | Fait une vraie copie : les modifications suivantes ne touchent pas un « morceau » du tableau d'origine (évite l'avertissement `SettingWithCopyWarning`) | — |
+| `df.rename(columns={ancien: nouveau})` | Renomme des colonnes ; renvoie un **nouveau** tableau | `AS service_type` |
+| `df[c].str.strip()` | `.str` applique une méthode de chaîne à **chaque** valeur de la colonne ; `strip` retire espaces, tabulations et retours à la ligne aux deux bords | `TRIM(c)` |
+| `.str.upper()` | Met chaque valeur en majuscules | `UPPER(c)` |
+| `df["snapshot_date"] = valeur` | Crée une colonne ; une valeur unique est **recopiée** sur toutes les lignes | `'2026-12-16' AS snapshot_date` |
+| `pd.Timestamp.now(tz="Europe/Paris")` | Instant présent, à l'heure de Paris | `NOW()` |
+| `.date().isoformat()` | Garde le jour, écrit `AAAA-MM-JJ` : `"2026-12-16"` | `CAST(… AS DATE)` |
+| `drop_duplicates(subset=BUSINESS_KEY, keep="first")` | Supprime les lignes dont la **clé** a déjà été vue ; garde la première | `ROW_NUMBER() OVER (PARTITION BY clé) = 1` |
+| `.reset_index(drop=True)` | Renumérote les lignes 0, 1, 2… ; `drop=True` jette l'ancienne numérotation au lieu d'en faire une colonne | — |
+| `df.to_parquet(chemin, index=False)` | Écrit au format Parquet (moteur `pyarrow`) ; `index=False` n'écrit pas la numérotation des lignes | — |
+
+### 2. Pourquoi nettoyer **avant** de dédoublonner
+
+`drop_duplicates` compare les valeurs **exactes**. « abl » et « ABL  »
+sont différentes tant qu'elles n'ont pas été nettoyées : dédoublonner
+d'abord laisserait passer le doublon. Le test
+`test_transform_services_supprime_les_doublons_de_la_cle` le vérifie.
+
+### 3. Les constantes en majuscules **dans** la fonction
+
+`SERVICE_COL`, `STATION_COL`, `CODE_COL` sont écrites comme le squelette
+de l'énoncé : en majuscules (convention des constantes), mais locales à
+la tâche, car elles ne servent qu'à elle. `BUSINESS_KEY`, elle, est au
+niveau du module : la section 17 (contrôle d'unicité) en aura besoin.
+
+### 4. `df.info()` ne renvoie rien
+
+```python
+>>> print(df.info())
+<class 'pandas.DataFrame'>
+RangeIndex: 252 entries, 0 to 251
+...
+None
+```
+
+`info` **écrit** son résumé (par défaut à l'écran) et **renvoie
+`None`** : `print(df.info())` affiche donc le résumé, **puis** « None ».
+`io.StringIO()` crée un **fichier en mémoire** ; `df.info(buf=resume)`
+écrit dedans, et `resume.getvalue()` rend le texte, envoyé au logger
+comme les autres messages.
+
+### 5. Le chemin arrive par argument : l'XCom consommé
+
+`transform_services(raw_path: str)` attend un chemin. Dans le corps du
+DAG, `raw_path = extract_services()` est une **référence** à l'XCom
+futur ; `transform_services(raw_path)` crée la dépendance
+`extract_services >> transform_services`, et Airflow lit l'XCom dans la
+base au moment d'exécuter la tâche (voir section 15, point 11).
+`check_api() >> raw_path` garde l'ordre avec la première tâche, qui ne
+transmet rien.
+
+`# type: ignore[arg-type]` : mypy ne voit que le type déclaré, `str`, et
+reçoit un `XComArg`. La différence n'existe qu'à la déclaration ;
+l'exception est limitée à ce code d'erreur et à cette ligne.

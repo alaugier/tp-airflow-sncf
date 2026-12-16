@@ -663,35 +663,237 @@ la section~17.
 \begin{figure}[htbp]
 \centering
 \begin{tikzpicture}[
-    c/.style={draw, minimum width=1.5cm, minimum height=0.75cm, font=\scriptsize, align=center},
+    c/.style={draw, minimum width=1.45cm, minimum height=0.75cm, font=\scriptsize, align=center},
     lu1/.style={c, fill=green!15}, lu2/.style={c, fill=blue!12},
     dbl/.style={c, fill=red!20, very thick}, neuf/.style={c, fill=orange!25}]
+  % Une colonne par rang ; une même lettre désigne toujours la même ligne de données.
+  \foreach \x/\r in {0/0, 1.45/1, 4.35/98, 5.8/99, 7.25/100, 8.7/101}
+    \node[font=\scriptsize, text=gray] at (\x,0.7) {rang \r};
   \node[font=\small, anchor=east] at (-0.95,0) {appel 1};
-  \node[lu1] at (0,0) {A\\rang 0};
-  \node[lu1] at (1.5,0) {B\\rang 1};
-  \node[c, draw=none] at (3,0) {\dots};
-  \node[dbl] at (4.5,0) {C\\rang 99};
-  \node[c] at (6,0) {D\\rang 100};
-  \node[c] at (7.5,0) {E\\rang 101};
-  \node[c, draw=none] at (9,0) {\dots};
-  \node[font=\scriptsize, text=green!40!black] at (2.25,0.65) {page 1 lue : rangs 0 à 99};
-  \node[font=\small, anchor=east] at (-0.95,-1.8) {appel 2};
-  \node[neuf] at (0,-1.8) {N\\rang 0};
-  \node[c] at (1.5,-1.8) {A\\rang 1};
-  \node[c, draw=none] at (3,-1.8) {\dots};
-  \node[c] at (4.5,-1.8) {B'\\rang 99};
-  \node[dbl] at (6,-1.8) {C\\rang 100};
-  \node[lu2] at (7.5,-1.8) {D\\rang 101};
-  \node[c, draw=none] at (9,-1.8) {\dots};
-  \node[font=\scriptsize, text=blue!50!black] at (6.75,-2.45) {page 2 lue : rangs 100 à 199};
+  \node[lu1] at (0,0) {A};
+  \node[lu1] at (1.45,0) {B};
+  \node[c, draw=none] at (2.9,0) {\dots};
+  \node[lu1] at (4.35,0) {Y};
+  \node[dbl] at (5.8,0) {C};
+  \node[c] at (7.25,0) {D};
+  \node[c] at (8.7,0) {E};
+  \node[font=\scriptsize, text=green!40!black] at (2.2,-0.6) {page 1 lue : rangs 0 à 99};
+  \node[font=\small, anchor=east] at (-0.95,-1.9) {appel 2};
+  \node[neuf] at (0,-1.9) {N};
+  \node[c] at (1.45,-1.9) {A};
+  \node[c, draw=none] at (2.9,-1.9) {\dots};
+  \node[c] at (4.35,-1.9) {X};
+  \node[c] at (5.8,-1.9) {Y};
+  \node[dbl] at (7.25,-1.9) {C};
+  \node[lu2] at (8.7,-1.9) {D};
+  \node[font=\scriptsize, text=blue!50!black, anchor=west] at (6.55,-2.5) {page 2 lue : rangs 100 à 199};
   \node[font=\scriptsize, text=orange!60!black, align=center] at (0,-2.65) {N insérée,\\jamais lue};
-  \draw[->, red!70!black, thick] (4.5,-0.4) -- node[left, font=\scriptsize, pos=0.45] {C lue deux fois} (6,-1.4);
+  \draw[->, red!70!black, thick] (5.8,-0.4) -- node[right, font=\scriptsize, pos=0.45] {C lue deux fois} (7.25,-1.5);
 \end{tikzpicture}
-\caption{Pagination par \texttt{offset} : une ligne N insérée en tête
-entre deux appels fait glisser les rangs. C, dernière ligne de la page~1,
-revient en tête de la page~2 ; N n'est jamais lue. Aucune erreur HTTP ne
-le signale.}
+\caption{Pagination par \texttt{offset} : une colonne par rang, une
+lettre par ligne de données (X, Y, C\dots{} sont les lignes des rangs 97,
+98, 99 à l'appel~1). Une ligne N insérée en tête entre deux appels décale
+chaque ligne d'un rang. C, dernière ligne de la page~1, revient en tête
+de la page~2 ; N n'est jamais lue. Aucune erreur HTTP ne le signale.}
 \label{fig:offset}
+\end{figure}
+
+\subsection{Transformer : \texttt{transform\_services}}\label{sec:transform}
+La troisième tâche reçoit en argument le chemin du JSON brut : c'est
+l'XCom d'\texttt{extract\_services}, lu par Airflow au moment de
+l'exécution. Elle garde les trois colonnes sous des noms stables
+(\texttt{service\_type}, \texttt{station}, \texttt{station\_code}),
+retire les espaces en bord de chaîne, met le code en majuscules, ajoute
+\texttt{snapshot\_date} (Q17), puis supprime les doublons de la clé
+métier (\texttt{station\_code}, \texttt{service\_type}) (Q16). Elle écrit
+un Parquet et renvoie son chemin (figure~\ref{fig:transform}).
+
+Mesuré avant de coder : les données brutes sont déjà propres (aucun
+espace en trop, aucun code en minuscules, aucun doublon). Le nettoyage
+est donc \textbf{défensif} ; seuls les tests, sur des données
+volontairement sales, l'exercent. Deux pièges évités, constatés :
+\texttt{read\_json} transforme des codes \og 001 \fg{} en entier 1 sans
+\texttt{dtype=False}, et \texttt{print(df.info())} ajoute un
+\og None \fg{} au log, car \texttt{info} renvoie \texttt{None}.
+
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}[
+    st/.style={draw, rounded corners=2pt, minimum height=0.8cm, align=center, font=\scriptsize, fill=blue!6, text width=2.05cm},
+    fi/.style={draw, align=center, font=\scriptsize, fill=gray!12, text width=2.2cm, minimum height=0.9cm}]
+  \node[fi] (json) at (0,0) {\texttt{raw.json}\\252 lignes, 28\,235 o};
+  \node[st, right=4mm of json] (sel) {colonnes et\\renommage};
+  \node[st, right=4mm of sel] (net) {\texttt{strip}\\\texttt{upper}};
+  \node[st, right=4mm of net] (snap) {+ \texttt{snapshot\_date}\\2026-12-16};
+  \node[st, right=4mm of snap] (dedup) {doublons de\\la clé : 0};
+  \node[fi, below=8mm of dedup] (pq) {\texttt{clean.parquet}\\252 lignes, 7\,509 o};
+  \draw[flow] (json) -- (sel);
+  \draw[flow] (sel) -- (net);
+  \draw[flow] (net) -- (snap);
+  \draw[flow] (snap) -- (dedup);
+  \draw[flow] (dedup) -- (pq);
+  \node[font=\scriptsize, align=left, anchor=east] at ([xshift=-4mm]pq.west) {XCom : le chemin du Parquet\\vers \texttt{check\_quality} (section 17)};
+  \node[font=\scriptsize, align=center, above=1mm of json] {XCom d'\texttt{extract\_services}};
+\end{tikzpicture}
+\caption{\texttt{transform\_services} sur le run réel du 16/12/2026. Le
+nettoyage précède la déduplication : \og abl \fg{} et \og ABL~~\fg{} ne
+sont identiques qu'une fois nettoyés.}
+\label{fig:transform}
+\end{figure}
+
+\section{Les tests du DAG}\label{sec:tests}
+Un test unitaire appelle la fonction d'une tâche \textbf{hors
+d'Airflow} : \texttt{dag.get\_task("…").python\_callable} est la
+fonction écrite sous \texttt{@task}. Tout ce que la tâche touche hors
+d'elle-même est remplacé par une doublure : l'API par un faux
+\texttt{requests.get}, le dossier \texttt{/opt/airflow/data} par un
+dossier temporaire, l'XCom par un argument passé à la main. 21 tests
+passent, en 3~s, sans réseau ni conteneur.
+
+\subsection{Vue d'ensemble}
+La figure~\ref{fig:tests-carte} relie les blocs du fichier de tests aux
+tâches qu'ils exercent. Les \textbf{fixtures} préparent (le DAG chargé,
+une tâche branchée sur un dossier temporaire) ; les \textbf{fabriques}
+produisent des données de test (une réponse HTTP, une API paginée, un
+fichier brut) ; les \textbf{tests} assemblent les deux et vérifient.
+
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}[
+    fx/.style={draw, rounded corners=2pt, fill=green!12, align=center, font=\scriptsize, text width=2.9cm, minimum height=0.75cm},
+    fb/.style={draw, rounded corners=2pt, fill=orange!15, align=center, font=\scriptsize, text width=2.9cm, minimum height=0.75cm},
+    ts/.style={draw, rounded corners=2pt, fill=blue!8, align=left, font=\scriptsize, text width=4.0cm},
+    tk/.style={draw, thick, fill=yellow!15, align=center, font=\scriptsize, text width=2.6cm, minimum height=0.85cm},
+    db/.style={draw, dashed, fill=gray!8, align=center, font=\scriptsize, text width=2.6cm, minimum height=0.75cm},
+    lien/.style={-{Stealth[length=1.6mm]}, gray!70!black},
+    titre/.style={font=\small\bfseries}]
+  % Colonne 1 : fabriques et fixtures
+  \node[titre] at (0,4.6) {Fabriques};
+  \node[fb] (rep) at (0,3.9) {\texttt{\_reponse\_api}\\fausse réponse HTTP};
+  \node[fb] (api) at (0,2.8) {\texttt{\_fausse\_api}\\API paginée};
+  \node[fb] (enr) at (0,1.7) {\texttt{\_enregistrements}\\$n$ lignes triées};
+  \node[fb] (brut) at (0,0.6) {\texttt{\_ecrire\_brut}\\faux \texttt{raw.json}};
+  \node[titre] at (0,-0.4) {Fixtures};
+  \node[fx] (dagf) at (0,-1.1) {\texttt{dag}\\DAG chargé (\texttt{DagBag})};
+  \node[fx] (ext) at (0,-2.2) {\texttt{extraire}\\+ \texttt{tmp\_path}};
+  \node[fx] (tra) at (0,-3.3) {\texttt{transformer}\\+ \texttt{tmp\_path}};
+  % Colonne 2 : tests
+  \node[titre] at (5.0,4.6) {Tests (21 cas)};
+  \node[ts] (tstruct) at (5.0,3.9) {\textbf{structure} (4) : planification, relances, chemins, imports};
+  \node[ts] (tcheck) at (5.0,2.6) {\textbf{check\_api} (6 cas) : total renvoyé, réponse vide, HTTP 404};
+  \node[ts] (text) at (5.0,0.9) {\textbf{extract\_services} (6 cas) : 252 / 140 / 200 lignes, plafond, HTTP 503, insertion entre pages};
+  \node[ts] (ttra) at (5.0,-1.0) {\textbf{transform\_services} (4) : nettoyage et date, doublons, codes \og 001 \fg{}, colonne manquante};
+  \node[ts] (timp) at (5.0,-2.6) {\textbf{test\_dag\_import} (1) : aucun DAG en erreur};
+  % Colonne 3 : le DAG
+  \node[titre, align=center] at (10.0,5.05) {\texttt{dags/sncf\_services\_gare.py}\\[-1pt]\scriptsize\mdseries appelées par \texttt{python\_callable()}};
+  \node[db] (const) at (10.0,3.9) {constantes\\\texttt{RAW\_FILE}, \texttt{PAGE\_SIZE}\dots};
+  \node[tk] (kcheck) at (10.0,2.6) {\texttt{check\_api}};
+  \node[tk] (kext) at (10.0,0.9) {\texttt{extract\_services}};
+  \node[tk] (ktra) at (10.0,-1.0) {\texttt{transform\_services}};
+  \node[db] (rq) at (10.0,-2.6) {\texttt{requests.get}\\remplacé par \texttt{patch}};
+  % liens fabriques/fixtures -> tests
+  \draw[lien] (rep.east) -- (tcheck.west);
+  \draw[lien] (rep.east) -- (text.west);
+  \draw[lien] (api.east) -- (text.west);
+  \draw[lien] (enr.east) -- (text.west);
+  \draw[lien] (brut.east) -- (ttra.west);
+  \draw[lien] (dagf.east) -- (tstruct.west);
+  \draw[lien] (dagf.east) -- (tcheck.west);
+  \draw[lien] (ext.east) -- (text.west);
+  \draw[lien] (tra.east) -- (ttra.west);
+  \draw[lien] (dagf.south) -- (ext.north);
+  \draw[lien] (ext.south) -- (tra.north);
+  % liens tests -> DAG
+  \draw[flow] (tstruct.east) -- (const.west);
+  \draw[flow] (tcheck.east) -- (kcheck.west);
+  \draw[flow] (text.east) -- (kext.west);
+  \draw[flow] (ttra.east) -- (ktra.west);
+  \draw[dashed, gray!70!black] (kcheck.east) -- ++(0.45,0) |- (rq.east);
+  \draw[dashed, gray!70!black] (kext.east) -- ++(0.45,0);
+  \node[font=\tiny, gray!50!black, rotate=90] at (11.75,-0.85) {appellent};
+\end{tikzpicture}
+\caption{Carte du fichier \texttt{tests/test\_sncf\_services\_gare.py}.
+Orange : fabriques de données ; vert : fixtures (la fixture
+\texttt{transformer}, comme \texttt{extraire}, part du DAG chargé et
+redirige les chemins vers un dossier temporaire) ; bleu : groupes de
+tests ; jaune : tâches du DAG appelées par \texttt{python\_callable()}.
+En pointillés : la dépendance extérieure remplacée pendant les tests.}
+\label{fig:tests-carte}
+\end{figure}
+
+\subsection{Un test de l'intérieur : la pagination}
+La figure~\ref{fig:tests-pagination} déroule
+\texttt{test\_extract\_services\_lit\_toutes\_les\_pages} pour le cas
+réel de 252 lignes. Le test ne connaît pas l'API : il fabrique 252
+lignes, installe une fausse API qui les découpe comme la vraie
+(\texttt{donnees[offset : offset + limit]}), appelle la tâche, puis
+interroge le faux sur ce qu'il a reçu.
+
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}[
+    ent/.style={draw, fill=gray!12, font=\scriptsize\bfseries, minimum width=2.9cm, minimum height=0.6cm, align=center},
+    msg/.style={-{Stealth[length=1.6mm]}, thick},
+    ret/.style={-{Stealth[length=1.6mm]}, dashed},
+    lbl/.style={font=\scriptsize, fill=white, inner sep=1pt}]
+  \node[ent] (t) at (0,0) {le test};
+  \node[ent] (f) at (4.3,0) {faux \texttt{requests.get}\\\scriptsize\mdseries \texttt{\_fausse\_api}};
+  \node[ent] (k) at (8.6,0) {\texttt{extract\_services}};
+  \node[ent] (d) at (12.4,0) {\texttt{tmp\_path}};
+  \foreach \n in {t,f,k,d} \draw[gray] (\n.south) -- ++(0,-6.7);
+  \draw[msg] (0,-1.35) -- node[lbl, above, align=center] {\texttt{patch(side\_effect=}\\\texttt{\_fausse\_api(252 lignes))}} (4.3,-1.35);
+  \draw[msg] (0,-1.95) -- node[lbl, above, pos=0.75] {\texttt{extraire()}} (8.6,-1.95);
+  \draw[msg] (8.6,-2.5) -- node[lbl, above] {\texttt{get(offset=0, limit=100, order\_by=…)}} (4.3,-2.5);
+  \draw[ret] (4.3,-3.0) -- node[lbl, above] {100 lignes} (8.6,-3.0);
+  \draw[msg] (8.6,-3.7) -- node[lbl, above] {\texttt{get(offset=100, …)}} (4.3,-3.7);
+  \draw[ret] (4.3,-4.2) -- node[lbl, above] {100 lignes} (8.6,-4.2);
+  \draw[msg] (8.6,-4.9) -- node[lbl, above] {\texttt{get(offset=200, …)}} (4.3,-4.9);
+  \draw[ret] (4.3,-5.4) -- node[lbl, above] {52 lignes : $52 < 100$, \texttt{break}} (8.6,-5.4);
+  \draw[msg] (8.6,-6.1) -- node[lbl, above] {écrit \texttt{.tmp} puis \texttt{replace}} (12.4,-6.1);
+  \draw[ret] (8.6,-6.7) -- node[lbl, above, pos=0.25] {chemin du fichier} (0,-6.7);
+  \node[draw, fill=yellow!12, font=\scriptsize, align=left, text width=7.5cm, anchor=north west] at (-1.4,-7.25)
+    {\textbf{assert} : fichier $=$ 252 lignes fabriquées ;\\
+     \texttt{faux\_get.call\_count} $=$ 3 ; offsets $=$ [0, 100, 200] ;\\
+     tri \texttt{gare, serviceattente} demandé à chaque appel ;\\
+     aucun \texttt{.tmp} restant};
+\end{tikzpicture}
+\caption{Diagramme de séquence de
+\texttt{test\_extract\_services\_lit\_toutes\_les\_pages}. Le temps
+descend ; trait plein : appel, tirets : réponse. Le faux enregistre ses
+appels, ce qui permet de vérifier après coup ce que la tâche a demandé.}
+\label{fig:tests-pagination}
+\end{figure}
+
+\subsection{Deux contextes dans un même \texttt{with}}
+Les tests d'erreur ouvrent deux gestionnaires de contexte dans un seul
+\texttt{with}. Ce ne sont pas deux commandes lancées l'une après
+l'autre : chacun \textbf{prépare} quelque chose à l'entrée et le
+\textbf{défait} à la sortie, et le corps s'exécute quand les deux sont
+actifs (figure~\ref{fig:tests-with}). C'est l'équivalent de deux
+\texttt{with} imbriqués.
+
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}[lbl/.style={font=\scriptsize, align=left}]
+  \node[draw, thick, fill=orange!8, minimum width=11.5cm, minimum height=3.6cm, anchor=north west] (out) at (0,0) {};
+  \node[lbl, anchor=north west] at (0.15,-0.1) {\texttt{patch("requests.get", \dots{} 404 \dots)}};
+  \node[lbl, anchor=north east, text=orange!50!black] at (11.35,-0.1) {entrée : installe le faux};
+  \node[draw, thick, fill=red!6, minimum width=10.7cm, minimum height=2.3cm, anchor=north west] (in) at (0.4,-0.65) {};
+  \node[lbl, anchor=north west] at (0.55,-0.75) {\texttt{pytest.raises(requests.HTTPError)}};
+  \node[lbl, anchor=north east, text=red!50!black] at (10.95,-0.75) {entrée : commence à surveiller};
+  \node[draw, fill=blue!8, minimum width=9.9cm, minimum height=0.9cm, anchor=north west, lbl, align=left, text width=9.6cm] (body) at (0.8,-1.3)
+    {corps : \texttt{dag.get\_task("check\_api").python\_callable()}\\
+     $\rightarrow$ faux \texttt{requests.get} $\rightarrow$ \texttt{raise\_for\_status()} lève \texttt{HTTPError}};
+  \node[lbl, anchor=south east, text=red!50!black] at (10.95,-2.9) {sortie : \texttt{HTTPError} attrapée $\Rightarrow$ test réussi (sinon : échec)};
+  \node[lbl, anchor=south east, text=orange!50!black] at (11.35,-3.55) {sortie : remet la vraie fonction};
+  \draw[-{Stealth[length=1.8mm]}, thick] (-0.4,-0.2) -- node[left, font=\scriptsize, align=right] {ouverture\\dans l'ordre} (-0.4,-1.5);
+  \draw[-{Stealth[length=1.8mm]}, thick] (-0.4,-2.0) -- node[left, font=\scriptsize, align=right] {fermeture\\en ordre\\inverse} (-0.4,-3.4);
+\end{tikzpicture}
+\caption{Le \texttt{with} à deux contextes du test d'erreur HTTP de
+\texttt{check\_api} : \texttt{patch} renvoie une fausse réponse 404,
+\texttt{pytest.raises} attend l'erreur. Le faux doit être installé avant
+l'appel, et l'exception attrapée à l'intérieur du bloc.}
+\label{fig:tests-with}
 \end{figure}
 
 \section{Exploitation}

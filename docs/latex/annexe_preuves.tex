@@ -33,8 +33,8 @@ enregistre sa sortie dans \path{docs/preuves/}, avec la date et le code de
 sortie, puis la dessine au style du terminal réellement utilisé (Windows Terminal,
 profil Ubuntu de WSL, mêmes couleurs que les captures). Le fichier texte reste la
 source vérifiable. Les avertissements \texttt{FERNET\_KEY is not set},
-répétés par \texttt{docker compose} à chaque appel (Q35), sont retirés et
-comptés dans l'en-tête ;
+répétés par \texttt{docker compose} à chaque appel, sont retirés et
+comptés dans l'en-tête (0 depuis la création de la clé, preuve 15) ;
 \item des \textbf{captures d'écran} prises par l'apprenant dans son propre
 terminal WSL ou dans l'interface d'Airflow, pour les preuves clés. Elles montrent la sortie brute,
 avertissements \texttt{FERNET\_KEY} compris.
@@ -82,6 +82,16 @@ le chemin, contre 28\,235 pour le fichier (Q14).}
 \preuve{13_extract_idempotente}{Deux runs successifs : le fichier est
 réécrit (14:17:18) avec la même empreinte SHA-256, sans fichier
 \texttt{.tmp} restant.}
+
+\subsection{Clé Fernet et tâche \texttt{transform\_services} (section 16)}
+\preuve{15_fernet_cle}{Après génération d'une clé Fernet aléatoire dans
+\texttt{.env} et recréation des conteneurs : services sains, plus aucun
+avertissement \texttt{FERNET\_KEY}, clé valide (valeur jamais affichée).}
+\preuve{16_transform_run}{Run réel : les trois tâches réussissent ; les
+XCom transmettent un compte, puis deux chemins.}
+\preuve{17_parquet_contenu}{Le Parquet relu dans le worker : 252 lignes,
+4 colonnes texte sans valeur nulle, aucun doublon de la clé ; 7\,509
+octets contre 28\,235 pour le JSON.}
 
 \subsection{Qualité et versions}
 \preuve{07_tests_pytest}{Les tests de non-régression passent.}

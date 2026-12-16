@@ -218,8 +218,51 @@ déclare la tâche (section 10). D'où le détour par `python_callable`.
   message.
 - `@pytest.mark.parametrize` lance le même test avec plusieurs jeux de
   données : 2 réponses valides, 3 réponses vides ou incohérentes.
-- Un `with` peut ouvrir plusieurs contextes à la fois, entre
-  parenthèses, séparés par des virgules.
+- Un `with` peut ouvrir **plusieurs gestionnaires de contexte** à la
+  fois (détaillé ci-dessous).
+
+### 5.5 Un `with` à plusieurs contextes
+
+```python
+with (
+    patch("requests.get", return_value=_reponse_api({}, statut=404)),
+    pytest.raises(requests.HTTPError),
+):
+    dag.get_task("check_api").python_callable()
+```
+
+Les parenthèses ne contiennent pas des « commandes à lancer » : elles
+contiennent une **liste de gestionnaires de contexte**, séparés par des
+virgules (écriture permise depuis Python 3.10, la virgule finale est
+autorisée). Un gestionnaire de contexte est un objet qui sait **préparer
+quelque chose à l'entrée** du bloc et **le défaire à la sortie** :
+
+| Gestionnaire | À l'entrée | À la sortie |
+|---|---|---|
+| `patch(...)` | remplace `requests.get` par le faux | remet la vraie fonction |
+| `pytest.raises(HTTPError)` | rien | vérifie qu'une `HTTPError` a été levée dans le bloc : l'attrape (test réussi) ; sinon, fait échouer le test |
+
+Le **corps** du `with` (ici l'appel de la tâche) s'exécute quand **les
+deux** sont actifs. Ils sont ouverts dans l'ordre écrit, et refermés dans
+l'ordre **inverse**. C'est exactement l'équivalent de deux `with`
+imbriqués :
+
+```python
+with patch("requests.get", return_value=_reponse_api({}, statut=404)):
+    with pytest.raises(requests.HTTPError):
+        dag.get_task("check_api").python_callable()
+```
+
+Déroulé : `patch` installe le faux → `pytest.raises` commence à
+surveiller → la tâche appelle le faux `requests.get`, puis
+`raise_for_status()` lève `HTTPError` → `pytest.raises` l'attrape et
+valide → `patch` remet la vraie fonction. L'ordre compte : le faux doit
+être installé **avant** l'appel, et l'exception doit être attrapée
+**dans** le bloc.
+
+Les parenthèses servent aussi à **couper la ligne** proprement : sans
+elles, deux gestionnaires longs tiendraient sur une ligne trop longue
+pour ruff.
 
 ## 6. Tester l'extraction paginée (section 15)
 
@@ -288,3 +331,41 @@ def extraire(dag, tmp_path, monkeypatch):
 
 `[0, 100, 200][:appels_attendus]` coupe la liste attendue au nombre
 d'appels du cas : `[0, 100]` pour 2 appels.
+
+## 7. Tester la transformation (section 16)
+
+Même principe que pour l'extraction, sans aucun faux : la tâche ne fait
+pas d'appel réseau, elle lit un fichier. Le test **fabrique ce fichier**.
+
+```python
+def _ecrire_brut(dossier, enregistrements):
+    chemin = dossier / "brut.json"
+    chemin.write_text(json.dumps(enregistrements, ensure_ascii=False), encoding="utf-8")
+    return str(chemin)
+
+def test_transform_services_supprime_les_doublons_de_la_cle(transformer, tmp_path):
+    brut = _ecrire_brut(tmp_path, [
+        {"serviceattente": "Piano", "gare": "Ablon", "trigramme": "abl"},
+        {"serviceattente": "Piano ", "gare": "Ablon", "trigramme": "ABL  "},
+        {"serviceattente": "Baby-foot", "gare": "Ablon", "trigramme": "ABL"},
+    ])
+    df = pd.read_parquet(transformer(brut))
+    assert len(df) == 2
+```
+
+- `_ecrire_brut` joue le rôle d'`extract_services` : il écrit un JSON au
+  même format et renvoie son chemin, **comme l'XCom le transmettrait**.
+- `transformer` est une *fixture* sur le modèle d'`extraire` : la
+  fonction de la tâche, avec `CLEAN_FILE` redirigé vers `tmp_path`.
+- `transformer(brut)` : on passe le chemin **à la main**, là où Airflow
+  le lirait dans l'XCom.
+- Les données sont **volontairement sales** (espaces, minuscules,
+  doublon caché, colonne en trop) : les vraies données étant propres
+  (mesuré), seul un jeu fabriqué exerce le nettoyage.
+
+| Test | Données fabriquées | Attendu |
+|---|---|---|
+| `…_nettoie_renomme_et_date` | espaces, minuscules, une colonne `autre` en trop | 4 colonnes dans l'ordre, valeurs nettoyées, `ABL`, date du jour à Paris, pas de `.tmp` |
+| `…_supprime_les_doublons_de_la_cle` | « abl » et « ABL  » pour le même service, plus un autre service | 2 lignes : le doublon caché est retiré, l'autre service gardé |
+| `…_garde_les_codes_en_texte` | codes « 001 », « 002 » | `["001", "002"]`, zéros conservés (`dtype=False`) |
+| `…_echoue_si_une_colonne_manque` | champ `service` au lieu de `serviceattente` | `KeyError` qui nomme `serviceattente` |

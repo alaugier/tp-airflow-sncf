@@ -456,6 +456,25 @@ docker compose exec -T postgres psql -U airflow -d airflow -c \
 À réserver à la lecture : on n'écrit jamais à la main dans la base
 d'Airflow.
 
+### Lire le Parquet produit par la transformation
+
+```bash
+docker compose exec -T airflow-worker python -c "import pandas as pd; df = pd.read_parquet('/opt/airflow/data/services_gare_clean.parquet'); df.info(); print(df.head(3).to_string())"
+```
+
+| Élément | Sens |
+|---|---|
+| `docker compose exec -T airflow-worker python -c "…"` | Lance un court programme Python **dans le worker** : même pandas que la tâche (3.0.5), et chemin vu du conteneur |
+| `pd.read_parquet(chemin)` | Relit le fichier Parquet en tableau, types compris |
+| `df.info()` | Résumé : nombre de lignes, colonnes, valeurs non nulles, types |
+| `df.head(3).to_string()` | Les 3 premières lignes, en texte complet (sans coupure `…`) |
+
+### Remettre des colonnes en ordre : `awk`
+
+| Commande | Rôle |
+|---|---|
+| `… -o plain \| awk 'NR==1 {print $3, $4; next} {print $2, $3}'` | `awk` traite le texte **ligne par ligne**, découpé en champs (`$1`, `$2`…) sur les espaces. `NR==1` : la première ligne (l'en-tête), dont on affiche les champs 3 et 4 ; `next` passe à la ligne suivante. Les autres lignes ont une colonne vide de moins (la date logique d'un run manuel), d'où les champs 2 et 3 |
+
 ### Vérifier qu'un fichier est identique d'un run à l'autre
 
 | Commande | Rôle |
@@ -471,6 +490,9 @@ d'Airflow.
 | `openssl rand -hex 32` | Tire 32 octets au hasard et les affiche en 64 caractères hexadécimaux : une clé de 256 bits |
 | `echo "AIRFLOW__API_AUTH__JWT_SECRET=$(openssl rand -hex 32)" >> .env` | Ajoute la clé au `.env` sans jamais l'afficher. Option présentée dans le rapport, **non appliquée** dans ce TP local |
 | `python3 -c "import secrets; print(secrets.token_hex(32))"` | Même résultat avec la bibliothèque standard de Python |
+| `python3 -c "import base64,os;print('FERNET_KEY='+base64.urlsafe_b64encode(os.urandom(32)).decode())" >> .env` | Génère une **clé Fernet** (appliqué le 16/12/2026) : `os.urandom(32)` tire 32 octets au hasard, `urlsafe_b64encode` les écrit en base64 « sûr pour les URL » (44 caractères, `-` et `_` au lieu de `+` et `/`), format exigé par Fernet. `>>` ajoute la ligne au `.env` sans l'afficher |
+| `grep -c '^FERNET_KEY=' .env` | Vérifie la présence de la variable **sans afficher sa valeur** (`-c` compte les lignes ; `^` = début de ligne) |
+| `docker compose up -d` | Recrée seulement les conteneurs dont la configuration a changé (ici, une variable d'environnement), puis vérifier `docker compose ps` : plus d'avertissement `FERNET_KEY` |
 
 ## Rapport LaTeX
 

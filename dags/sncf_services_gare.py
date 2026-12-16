@@ -5,7 +5,8 @@ Pipeline quotidien du TP (parties 4 et 5), écrit avec l'API TaskFlow :
 ``check_quality`` → ``load_sqlite`` → ``validate_business_result``.
 
 Section 13 : structure du DAG, constantes et chemins. Les tâches sont
-ajoutées aux sections 14 à 20 (faites : ``check_api``, ``extract_services``).
+ajoutées aux sections 14 à 20 (faites : ``check_api``, ``extract_services``,
+``transform_services``).
 
 Tous les chemins sont ceux **vus depuis les conteneurs** : le dossier
 ``data/`` du projet y est monté sur ``/opt/airflow/data``
@@ -48,6 +49,9 @@ PAGE_COUNT = 3
 
 ORDER_BY = "gare, serviceattente"
 """Tri stable : la paire (gare, service) est unique, l'ordre est donc total (Q15)."""
+
+BUSINESS_KEY = ["station_code", "service_type"]
+"""Clé métier de la table de faits : un type de service dans une gare (Q16)."""
 
 logger = logging.getLogger(__name__)
 
@@ -150,7 +154,86 @@ def sncf_services_gare() -> None:
         logger.info("Extraction terminée : %s lignes dans %s", len(all_records), RAW_FILE)
         return str(RAW_FILE)
 
-    check_api() >> extract_services()
+    @task
+    def transform_services(raw_path: str) -> str:
+        """Nettoie les enregistrements bruts et les écrit en Parquet.
+
+        Garde les trois colonnes utiles sous des noms stables, retire les
+        espaces en bord de chaîne, met le code de gare en majuscules, date
+        la photographie (Q17) et supprime les doublons de la clé métier
+        (Q16). Mesuré le 16/12/2026 : les données brutes sont déjà propres
+        (0 espace en bord, 0 code en minuscules, 0 doublon) ; ces étapes
+        protègent contre une dégradation future de la source.
+
+        Args:
+            raw_path: Chemin du JSON brut, reçu par XCom de ``extract_services``.
+
+        Returns:
+            Le chemin du fichier Parquet écrit, transmis par XCom.
+
+        Raises:
+            KeyError: Si une colonne attendue manque dans les données brutes.
+        """
+        import io
+
+        import pandas as pd
+
+        # dtype=False : pas de conversion de type devinée par pandas, tout
+        # reste texte. Mesuré : sans lui, une colonne de codes « 001 », « 002 »
+        # devient les entiers 1, 2 (zéros perdus).
+        df = pd.read_json(raw_path, dtype=False)
+
+        # Noms vérifiés sur l'API (section 11, Q8), pas supposés.
+        SERVICE_COL = "serviceattente"
+        STATION_COL = "gare"
+        CODE_COL = "trigramme"
+
+        selected = [SERVICE_COL, STATION_COL, CODE_COL]
+        df = df[selected].copy()
+
+        df = df.rename(
+            columns={
+                SERVICE_COL: "service_type",
+                STATION_COL: "station",
+                CODE_COL: "station_code",
+            }
+        )
+
+        for colonne in ("service_type", "station", "station_code"):
+            df[colonne] = df[colonne].str.strip()
+
+        df["station_code"] = df["station_code"].str.upper()
+
+        # Une photographie quotidienne permet de suivre les évolutions.
+        df["snapshot_date"] = pd.Timestamp.now(tz="Europe/Paris").date().isoformat()
+
+        avant = len(df)
+        df = df.drop_duplicates(subset=BUSINESS_KEY, keep="first").reset_index(drop=True)
+        logger.info(
+            "Transformation : %s lignes lues, %s doublons de la clé %s supprimés",
+            avant,
+            avant - len(df),
+            BUSINESS_KEY,
+        )
+
+        temporaire = CLEAN_FILE.with_suffix(".parquet.tmp")
+        df.to_parquet(temporaire, index=False)
+        temporaire.replace(CLEAN_FILE)
+
+        # df.info() écrit son résumé et renvoie None : print(df.info())
+        # afficherait « None » en plus. On le capture dans un tampon texte.
+        resume = io.StringIO()
+        df.info(buf=resume)
+        logger.info("Schéma écrit dans %s :\n%s", CLEAN_FILE, resume.getvalue())
+        return str(CLEAN_FILE)
+
+    # Dans le corps du DAG, raw_path n'est pas encore le chemin : c'est une
+    # référence (XComArg) vers l'XCom que extract_services écrira. Airflow la
+    # remplace par la vraie chaîne à l'exécution ; mypy ne voit que le type
+    # déclaré de la fonction, d'où l'exception ciblée.
+    raw_path = extract_services()
+    check_api() >> raw_path
+    transform_services(raw_path)  # type: ignore[arg-type]
 
 
 sncf_services_gare()
