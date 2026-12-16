@@ -70,8 +70,11 @@ rapport court `docs/latex/rapport.tex` compilé en PDF.
 
 - Dépôt public `alaugier/tp-airflow-sncf`, branche par défaut `dev`,
   release sur `main` (merge commit, tag `vX.Y.Z`).
-- Une issue par partie de l'énoncé, toutes dans le milestone
-  « TP Airflow SNCF » ; une branche `feat-<n>-<nom>` par issue ; PR vers
+- Une issue par partie de l'énoncé, chacune dans son propre milestone
+  (Partie 0 à Partie 5, puis Clôture), échéance au jour prévu par le
+  calendrier ; le milestone est fermé à la release de sa partie. Le
+  milestone unique « TP Airflow SNCF » du départ a été remplacé le
+  15/12/2026 (TP long : segmenter rend l'avancement lisible). Une branche `feat-<n>-<nom>` par issue ; PR vers
   `dev` avec `Closes #n`, fusionnée seulement sur CI verte.
 - CI (`.github/workflows/ci.yml`) : ruff (lint + format), mypy sur `dags/`,
   pytest (import des DAG via `DagBag`). Runner GitHub hébergé (dépôt
@@ -126,6 +129,8 @@ rapport court `docs/latex/rapport.tex` compilé en PDF.
 | 15/12/2026 | 8 | Clé JWT par défaut du compose (`airflow_jwt_secret`) conservée | Constat : elle permet de forger un jeton admin. TP local non exposé, décision de l'apprenant ; remplacement par `openssl rand -hex 32` documenté dans le rapport (annexe B) |
 | 15/12/2026 | 9 | `docker compose restart` après un changement de branche qui recrée un dossier monté | Volumes liés accrochés aux anciens inodes de `dags/`, `data/`, `plugins/` : Airflow ne voyait plus le dossier du poste |
 | 15/12/2026 | 9 | Markdown exclu de `ruff format` (`[tool.ruff.format] exclude = ["*.md"]`) | ruff 0.17 formate aussi les blocs Python des `.md` ; les extraits cités dans `docs/script/` (dont du code tiers) doivent rester fidèles à la source. Le lint `ruff check` reste appliqué au code |
+| 15/12/2026 | 11 | Exploration de l'API dans un notebook versionné (`notebooks/`), à la demande de l'apprenant | Code, sorties réelles et conclusions réunis et relisibles ; `ipykernel`, `nbconvert` et `nbformat` ajoutés au `.venv` local seulement (la CI ne l'exécute pas, car il dépend du réseau ; ruff le contrôle) |
+| 15/12/2026 | — | Un milestone par partie (7 milestones) au lieu du milestone unique, à la demande de l'apprenant | TP long : avancement lisible par jalon dans le Kanban, échéance propre à chaque partie, milestone fermé à chaque release |
 
 ## Découpage
 
@@ -141,9 +146,16 @@ rapport court `docs/latex/rapport.tex` compilé en PDF.
 
 ## Calendrier
 
+Trois diagrammes, mis à jour à chaque fin de partie : le prévisionnel
+d'origine (conservé tel quel pour la traçabilité), le réalisé et le
+reprévu. Échéance : milestone fixé au **17/12/2026**. Les présentations
+des apprenants commencent le 18/12 à 10:30.
+
+### Prévisionnel d'origine (15/12, 10:30)
+
 ```mermaid
 gantt
-    title TP Airflow SNCF — 15/12/2026
+    title Prévu au démarrage — tout le TP le 15/12
     dateFormat YYYY-MM-DD HH:mm
     axisFormat %H:%M
     section Amorçage
@@ -158,5 +170,71 @@ gantt
     Rapport, release v1.0.0        :r, after p5, 45m
 ```
 
-Les validations section par section peuvent étaler le TP sur plusieurs
-sessions ; le calendrier est indicatif.
+### Réalisé
+
+Les heures (Paris) viennent de traces vérifiables, pas d'estimations :
+début de la session, horodatages des commits, fusions de PR et
+publication des releases sur GitHub.
+
+```mermaid
+gantt
+    title Réalisé (heures de Paris)
+    dateFormat YYYY-MM-DD HH:mm
+    axisFormat %H:%M
+    section Amorçage
+    Cadrage, dépôt, CI (PR 8)             :done, a0, 2026-12-15 10:04, 15m
+    section Partie 1
+    Sections 1 à 6, release v0.1.0        :done, p1, 2026-12-15 10:19, 211m
+    v0.1.0                                :milestone, m1, 2026-12-15 13:50, 0m
+    section Partie 2
+    Sections 7 à 10, release v0.2.0       :done, p2, 2026-12-15 13:51, 154m
+    v0.2.0                                :milestone, m2, 2026-12-15 16:25, 0m
+    section Partie 3
+    Section 11, milestones                :done, p3a, 2026-12-15 16:25, 45m
+    Section 12, release v0.3.0            :done, p3b, 2026-12-16 09:07, 40m
+    v0.3.0                                :milestone, m3, 2026-12-16 09:47, 0m
+```
+
+| Étape | Prévu | Réalisé | Rapport |
+|---|---|---|---|
+| Amorçage | 45 min | 15 min | × 0,3 |
+| Partie 1 (6 sections) | 60 min | 211 min, soit 35 min par section | × 3,5 |
+| Partie 2 (4 sections) | 45 min | 154 min, soit 38 min par section | × 3,4 |
+| Partie 3 (2 sections) | 30 min | 85 min sur deux jours, soit 42 min par section | × 2,8 |
+
+L'écart ne vient pas de blocages techniques. Il vient de livrables
+ajoutés en cours de route (glossaire, guide du code, `docs/script/`,
+mémento des commandes, annexes JWT et HMAC, schémas TikZ), de
+vérifications réelles (secret JWT, montages cassés par Git) et de la
+relecture de chaque section.
+
+### Reprévu (au 15/12, 16:30)
+
+Base : environ **37 min par section**, la moyenne mesurée sur les parties
+1 et 2. Il reste 16 sections : 2 en partie 3, 10 en partie 4, 4 en
+partie 5. Cela fait environ 10 h, plus 1 h 30 de clôture (rapport final,
+bilan, release v1.0.0).
+
+```mermaid
+gantt
+    title Reprévu — fin le 17/12 en fin de matinée
+    dateFormat YYYY-MM-DD HH:mm
+    axisFormat %d/%m %Hh
+    section 15/12
+    Partie 3 Source SNCF (11-12)          :p3, 2026-12-15 16:30, 75m
+    section 16/12
+    Partie 4 DAG SNCF (13-17)             :p4a, 2026-12-16 09:00, 210m
+    Partie 4 DAG SNCF (18-22)             :p4b, 2026-12-16 13:30, 165m
+    Partie 5 (23-24)                      :p5a, after p4b, 75m
+    section 17/12
+    Partie 5 (25-26)                      :p5b, 2026-12-17 09:00, 75m
+    Clôture rapport, bilan, v1.0.0        :r, after p5b, 90m
+    Échéance du milestone                 :milestone, m, 2026-12-17 12:00, 0m
+```
+
+Finir dès le 16/12, comme l'espère l'apprenant, demanderait de tenir
+environ 25 min par section. C'est possible maintenant que l'outillage
+documentaire est en place, mais pas acquis : la partie 4 concentre le
+code le plus long (extraction paginée, transformation, contrôles,
+chargement) et les deux tests d'échec (sections 22 et 24). La matinée
+du 17/12 sert de marge.
