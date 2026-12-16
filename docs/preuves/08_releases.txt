@@ -1,5 +1,5 @@
-# 16/12/2026 12:01:29 CET | code de sortie : 0 | avertissements FERNET_KEY masqués : 0
-alaugier@GIGABYTE:/home/alaugier/projets/data_eng/tp_airflow_sncf$ gh release list -L 5
+# 16/12/2026 12:29:57 CET | code de sortie : 0 | avertissements FERNET_KEY masqués : 0
+alaugier@GIGABYTE:~/projets/data_eng/tp_airflow_sncf$ gh release list -L 5
 v0.3.0 — Partie 3 : découverte de la source SNCF	Latest	v0.3.0	2026-12-16T09:31:09Z
 v0.2.0 — Partie 2 : prise en main de l'interface		v0.2.0	2026-12-15T15:25:41Z
 v0.1.0 — Partie 1 : installation et démarrage		v0.1.0	2026-12-15T12:50:04Z
