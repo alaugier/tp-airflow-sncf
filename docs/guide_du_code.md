@@ -155,5 +155,6 @@ assignations, décorateurs…) sans répéter les docstrings.
 | [plan_de_developpement.md](plan_de_developpement.md) | Périmètre, mode de travail, découpage en issues, calendrier |
 | [reponses_questions.md](reponses_questions.md) | Réponses Q1 à Q35, appuyées sur des observations réelles |
 | [latex/rapport.tex](latex/rapport.tex) | Rapport technique court avec schémas TikZ et glossaire (compilé en PDF à la clôture) |
+| [latex/annexe_pandas.tex](latex/annexe_pandas.tex) | Annexe D du rapport : opérations pandas dessinées sur un extrait réel de 7 lignes, avec la requête SQL équivalente (vérifiée sur SQLite) |
 | [captures/](captures/) | Captures d'écran : [connexion](captures/s07_connexion.png), [accueil](captures/s07_accueil.png), [runs](captures/s08_runs.png), [grille](captures/s08_grille_apercu.png), [graphe](captures/s08_graphe.png), [détails](captures/s08_details.png), [graphe du DAG de prise en main](captures/s10_graphe_termine.png), [Gantt](captures/s10_gantt.png) ; Graph View à venir (section 21) |
 | [comptes_rendus/](comptes_rendus/) | Comptes rendus de jalons |

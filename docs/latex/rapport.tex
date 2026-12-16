@@ -14,7 +14,7 @@
 \usepackage[section]{placeins}
 \usepackage{xcolor}
 \usepackage{tikz}
-\usetikzlibrary{positioning, arrows.meta, shapes.geometric, fit, backgrounds, calc, babel, decorations.pathreplacing}
+\usetikzlibrary{matrix, positioning, arrows.meta, shapes.geometric, fit, backgrounds, calc, babel, decorations.pathreplacing}
 \usepackage[colorlinks=true, linkcolor=blue!50!black, urlcolor=blue!50!black]{hyperref}
 
 \lstset{basicstyle=\ttfamily\small, breaklines=true, frame=single, showstringspaces=false, columns=fullflexible,
@@ -482,7 +482,7 @@ page incomplète.}
 \label{fig:pagination}
 \end{figure}
 
-\subsection{Grain des tables cibles}
+\subsection{Grain des tables cibles}\label{sec:grain}
 Le \emph{grain} d'une table est ce que représente une de ses lignes. Il
 se traduit par une clé unique, vérifiée sur les données le 16/12/2026
 (tableau~\ref{tab:grain}).
@@ -555,8 +555,9 @@ reprévu. Les parties 1 et 2 ont pris environ 3,5 fois le temps prévu,
 soit 35 à 38~min par section. Ce n'est pas dû à des blocages : des
 livrables ont été ajoutés en cours de route (glossaire, guide du code,
 explications pédagogiques, mémento, annexes), des vérifications réelles
-ont été faites, et chaque section a été relue. Le reprévu applique ce
-rythme mesuré aux 16 sections restantes, pour une fin le 17/12 en fin
+ont été faites, et chaque section a été relue. La partie 3 (129~min) inclut la
+préparation de l'annexe pandas, demandée en cours de route. Le reprévu applique ce
+rythme mesuré aux sections restantes (14 au 16/12 à 10:31), pour une fin le 17/12 en fin
 de matinée, avant les présentations du 18/12.
 
 \begin{figure}[htbp]
@@ -575,12 +576,13 @@ de matinée, avant les présentations du 18/12.
   \phase{0.5}{Amorçage}{45}{15}{blue!60}
   \phase{1.5}{Partie 1 (6 sections)}{60}{211}{blue!60}
   \phase{2.5}{Partie 2 (4 sections)}{45}{154}{blue!60}
-  \phase{3.5}{Partie 3 (2 sections)}{30}{75}{orange!60}
+  \phase{3.5}{Partie 3 (2 sections)}{30}{129}{blue!60}
   \phase{4.5}{Partie 4 (10 sections)}{120}{375}{orange!60}
   \phase{5.5}{Partie 5 (4 sections)}{60}{150}{orange!60}
   \phase{6.5}{Clôture}{45}{90}{orange!60}
   \node[font=\scriptsize, anchor=west] at (211,-1.69) {211~min, $\times 3{,}5$};
   \node[font=\scriptsize, anchor=west] at (154,-2.69) {154~min, $\times 3{,}4$};
+  \node[font=\scriptsize, anchor=west] at (129,-3.69) {129~min, $\times 4{,}3$, dont l'annexe pandas};
   \node[font=\scriptsize, anchor=west] at (375,-4.69) {$\approx$ 6~h};
   % légende
   \fill[gray!45] (250,-6.0) rectangle +(20,0.27); \node[font=\scriptsize, anchor=west] at (272,-5.87) {prévu (15/12, 10:30)};
@@ -588,7 +590,7 @@ de matinée, avant les présentations du 18/12.
   \fill[orange!60] (250,-7.2) rectangle +(20,0.27); \node[font=\scriptsize, anchor=west] at (272,-7.07) {reprévu ($\approx$ 37~min/section)};
 \end{tikzpicture}
 \caption{Durées prévues, réalisées et reprévues par étape. Réalisé au
-15/12 à 16:25 (release v0.2.0) ; reprévu réparti du 15/12 au 17/12.}
+16/12 à 10:31 (release v0.3.0) ; reprévu réparti du 15/12 au 17/12.}
 \label{fig:gantt}
 \end{figure}
 
@@ -851,4 +853,5 @@ jeton (annexe~\ref{annexe:jwt}). D'autre part, la comparaison se fait
 avec \texttt{hmac.compare\_digest}, qui prend toujours le même temps,
 pour ne pas révéler par sa durée combien de caractères sont justes.
 
+\input{annexe_pandas}
 \end{document}

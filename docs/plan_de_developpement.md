@@ -131,6 +131,8 @@ rapport court `docs/latex/rapport.tex` compilé en PDF.
 | 15/12/2026 | 9 | Markdown exclu de `ruff format` (`[tool.ruff.format] exclude = ["*.md"]`) | ruff 0.17 formate aussi les blocs Python des `.md` ; les extraits cités dans `docs/script/` (dont du code tiers) doivent rester fidèles à la source. Le lint `ruff check` reste appliqué au code |
 | 15/12/2026 | 11 | Exploration de l'API dans un notebook versionné (`notebooks/`), à la demande de l'apprenant | Code, sorties réelles et conclusions réunis et relisibles ; `ipykernel`, `nbconvert` et `nbformat` ajoutés au `.venv` local seulement (la CI ne l'exécute pas, car il dépend du réseau ; ruff le contrôle) |
 | 15/12/2026 | — | Un milestone par partie (7 milestones) au lieu du milestone unique, à la demande de l'apprenant | TP long : avancement lisible par jalon dans le Kanban, échéance propre à chaque partie, milestone fermé à chaque release |
+| 16/12/2026 | 12 | Annexe D « opérations pandas en images » et section pandas du mémento (issue #14), à la demande de l'apprenant | Visualiser `groupby`, `agg`, `merge`, `duplicated` sur un extrait réel, avec le SQL équivalent vérifié sur SQLite ; corrige au passage une formulation fausse (la jointure fait × agrégat ne multiplie pas les lignes, elle recopie une valeur) |
+| 16/12/2026 | 12 | Modèle de données (MCD, MLD, MPD) reporté après la section 18 (tâche ajoutée à l'issue #5) | Le MPD doit être lu dans la base réellement créée par `load_sqlite`, pas supposé |
 
 ## Découpage
 
@@ -191,8 +193,8 @@ gantt
     v0.2.0                                :milestone, m2, 2026-12-15 16:25, 0m
     section Partie 3
     Section 11, milestones                :done, p3a, 2026-12-15 16:25, 45m
-    Section 12, release v0.3.0            :done, p3b, 2026-12-16 09:07, 40m
-    v0.3.0                                :milestone, m3, 2026-12-16 09:47, 0m
+    Section 12, annexe pandas, v0.3.0     :done, p3b, 2026-12-16 09:07, 84m
+    v0.3.0                                :milestone, m3, 2026-12-16 10:31, 0m
 ```
 
 | Étape | Prévu | Réalisé | Rapport |
@@ -200,7 +202,7 @@ gantt
 | Amorçage | 45 min | 15 min | × 0,3 |
 | Partie 1 (6 sections) | 60 min | 211 min, soit 35 min par section | × 3,5 |
 | Partie 2 (4 sections) | 45 min | 154 min, soit 38 min par section | × 3,4 |
-| Partie 3 (2 sections) | 30 min | 85 min sur deux jours, soit 42 min par section | × 2,8 |
+| Partie 3 (2 sections) | 30 min | 129 min sur deux jours, dont la préparation de l'annexe pandas (issue #14) en attendant la fusion | × 4,3 |
 
 L'écart ne vient pas de blocages techniques. Il vient de livrables
 ajoutés en cours de route (glossaire, guide du code, `docs/script/`,
