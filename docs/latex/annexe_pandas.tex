@@ -165,9 +165,9 @@ nunique & les valeurs \emph{distinctes} non vides & COUNT(DISTINCT colonne) \\
 \centering
 \begin{tikzpicture}
   \matrix (L) [df,
-    column 1/.style={nodes={text width=1.86cm}},
-    column 2/.style={nodes={text width=1.66cm}},
-    column 3/.style={nodes={text width=2.26cm}},
+    column 1/.style={nodes={text width=1.6cm}},
+    column 2/.style={nodes={text width=1.55cm}},
+    column 3/.style={nodes={text width=2.2cm}},
     row 2/.style=gA, row 3/.style=gB, row 4/.style=gB,
     row 5/.style=gC, row 6/.style=gC, row 7/.style=gC, row 8/.style=gC] at (0,0) {
     |[hd]| gare \& |[hd]| trigramme \& |[hd]| serviceattente \\
@@ -179,23 +179,29 @@ nunique & les valeurs \emph{distinctes} non vides & COUNT(DISTINCT colonne) \\
     Nîmes \& NMS \& Rechargement \\
     Nîmes \& NMS \& Work \et{} Station \\
   };
-  \matrix (G1) [df, anchor=north, column 1/.style={nodes={text width=2.66cm}}, row 2/.style=gA]
-    at (5.3,2.4) { |[hd]| ANG \\ Rechargement \\ };
-  \matrix (G2) [df, below=3mm of G1, column 1/.style={nodes={text width=2.66cm}}, row 2/.style=gB, row 3/.style=gB]
-    { |[hd]| ARR \\ Piano \\ Rechargement \\ };
-  \matrix (G3) [df, below=3mm of G2, column 1/.style={nodes={text width=2.66cm}},
-    row 2/.style=gC, row 3/.style=gC, row 4/.style=gC, row 5/.style=gC]
-    { |[hd]| NMS \\ Distributeur \\ Piano \\ Rechargement \\ Work \et{} Station \\ };
+  % 1. découper : un sous-tableau complet par valeur de la clé (gare, trigramme)
+  \node[note, font=\scriptsize\ttfamily, anchor=north] (K1) at (7.0,3.1) {clé ("Angoulême", "ANG")};
+  \matrix (G1) [df, below=0.5mm of K1, column 1/.style={nodes={text width=1.6cm}}, column 2/.style={nodes={text width=1.55cm}}, column 3/.style={nodes={text width=2.2cm}}, row 1/.style=gA]
+    { Angoulême \& ANG \& Rechargement \\ };
+  \node[note, font=\scriptsize\ttfamily, below=4mm of G1] (K2) {clé ("Arras", "ARR")};
+  \matrix (G2) [df, below=0.5mm of K2, column 1/.style={nodes={text width=1.6cm}}, column 2/.style={nodes={text width=1.55cm}}, column 3/.style={nodes={text width=2.2cm}}, row 1/.style=gB, row 2/.style=gB]
+    { Arras \& ARR \& Piano \\ Arras \& ARR \& Rechargement \\ };
+  \node[note, font=\scriptsize\ttfamily, below=4mm of G2] (K3) {clé ("Nîmes", "NMS")};
+  \matrix (G3) [df, below=0.5mm of K3, column 1/.style={nodes={text width=1.6cm}}, column 2/.style={nodes={text width=1.55cm}}, column 3/.style={nodes={text width=2.2cm}},
+    row 1/.style=gC, row 2/.style=gC, row 3/.style=gC, row 4/.style=gC]
+    { Nîmes \& NMS \& Distributeur \\ Nîmes \& NMS \& Piano \\ Nîmes \& NMS \& Rechargement \\ Nîmes \& NMS \& Work \et{} Station \\ };
   \foreach \g in {G1, G2, G3} {
     \draw[flow] (L.east) -- (\g.west);
   }
-  \node[note, right=9mm of G1, fill=orange!20, draw=gray!60] (A1) {\texttt{size} = 1\\\texttt{nunique} = 1};
-  \node[note, right=9mm of G2, fill=green!15, draw=gray!60] (A2) {\texttt{size} = 2\\\texttt{nunique} = 2};
-  \node[note, right=9mm of G3, fill=blue!12, draw=gray!60] (A3) {\texttt{size} = 4\\\texttt{nunique} = 4};
+  % 2. appliquer : les agrégations nommées, sur la colonne serviceattente de chaque groupe
+  \node[note, right=5mm of G1, fill=orange!20, draw=gray!60] (A1) {\texttt{size} = 1\\\texttt{nunique} = 1};
+  \node[note, right=5mm of G2, fill=green!15, draw=gray!60] (A2) {\texttt{size} = 2\\\texttt{nunique} = 2};
+  \node[note, right=5mm of G3, fill=blue!12, draw=gray!60] (A3) {\texttt{size} = 4\\\texttt{nunique} = 4};
   \foreach \i in {1,2,3} { \draw[flow] (G\i.east) -- (A\i.west); }
+  % 3. rassembler : la clé redevient des colonnes (as_index=False), une ligne par groupe
   \matrix (R) [df, anchor=north,
-    column 1/.style={nodes={text width=1.86cm}},
-    column 2/.style={nodes={text width=1.66cm}},
+    column 1/.style={nodes={text width=1.6cm}},
+    column 2/.style={nodes={text width=1.55cm}},
     column 3/.style={nodes={text width=1.96cm}},
     column 4/.style={nodes={text width=1.66cm}},
     row 2/.style=gA, row 3/.style=gB, row 4/.style=gC]
@@ -205,15 +211,20 @@ nunique & les valeurs \emph{distinctes} non vides & COUNT(DISTINCT colonne) \\
     Arras \& ARR \& 2 \& 2 \\
     Nîmes \& NMS \& 4 \& 4 \\
   };
-  \foreach \i in {1,2,3} { \draw[thick, gray!70!black] (A\i.east) -- ++(4mm,0); }
-  \draw[flow] ([xshift=4mm]A1.east) |- (R.east);
+  \foreach \i in {1,2,3} { \draw[thick, gray!70!black] (A\i.east) -- ++(3mm,0); }
+  \draw[flow] ([xshift=3mm]A1.east) |- (R.east);
   \node[etape, above=2mm of L] {\texttt{df} (extrait)};
-  \node[etape, above=2mm of G1] {1. découper};
-  \node[etape, above=2mm of A1, yshift=0.9mm] {2. appliquer};
-  \node[etape, left=8mm of R] {3. rassembler\\\scriptsize une ligne par gare};
+  \node[etape, above=1mm of K1] {1. découper};
+  \node[etape] at (A1 |- K1.north) [anchor=south, yshift=1mm] {2. appliquer};
+  \node[etape, left=8mm of R] {3. rassembler\\\scriptsize une ligne par clé\\\scriptsize (gare, trigramme)};
 \end{tikzpicture}
 \caption{\texttt{groupby(["gare", "trigramme"]).agg(\ldots)} sur l'extrait.
-Sur les 252 lignes, le résultat compte 202 lignes, une par gare.}
+La clé est le \emph{couple} (gare, trigramme) : chaque groupe est un
+sous-tableau complet, repéré par ce couple. Le trigramme seul donnerait
+ici les mêmes groupes, puisque gare et trigramme se déterminent l'un
+l'autre (section~\ref{sec:grain}), mais la colonne \texttt{gare}
+disparaîtrait du résultat. Sur les 252 lignes, le résultat compte 202 lignes,
+une par gare.}
 \label{fig:pd-groupby}
 \end{figure}
 
