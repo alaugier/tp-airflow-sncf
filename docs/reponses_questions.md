@@ -1192,3 +1192,54 @@ Parce qu'il évite que le DAG rattrape toutes les exécutions passées depuis
   valeur par défaut d'Airflow 3 est déjà `False`
   (`scheduler.catchup_by_default`). L'écrire dans le DAG rend l'intention
   visible et protège d'un changement de configuration.
+
+## Section 14 — Tâche de contrôle de l'API
+
+### Ce qui a été fait
+
+La tâche `check_api` du [DAG](../dags/sncf_services_gare.py) demande une
+seule ligne (`limit=1`), vérifie le code HTTP (`raise_for_status`), puis
+complète le TODO : elle **lève une `ValueError`** si `total_count` vaut 0
+ou si la liste `results` est vide. Elle renvoie `total_count`. Deux
+écarts mineurs avec l'énoncé : `requests` est importé dans la tâche
+(décision de la section 13), et le message passe par un logger plutôt
+que par `print` (comme en section 10).
+
+### Observations réelles
+
+- **Run réel** `manual__2026-12-16T11:30:57` : succès en 1,7 s. Log de la
+  tâche : `L'API annonce 252 enregistrements`, puis
+  `Done. Returned value was: 252` et `Pushing xcom`. L'API REST d'Airflow
+  confirme l'XCom `return_value` de `check_api` : `252`.
+- **Ce que renvoie l'API quand il n'y a rien**, provoqué avec un filtre
+  sur un trigramme inexistant (`where=trigramme='ZZZ'`) :
+  **HTTP 200** et `{'total_count': 0, 'results': []}`.
+  `raise_for_status()` ne lève **aucune** exception. Seul un vrai
+  problème HTTP le fait : un jeu inexistant renvoie 404.
+- **Tests unitaires** ([tests/test_sncf_services_gare.py](../tests/test_sncf_services_gare.py)) :
+  la fonction de la tâche est appelée avec de fausses réponses de l'API
+  (`unittest.mock`), sans réseau. Résultats : 252 et 1 renvoyés tels
+  quels ; `ValueError` pour une réponse vide, incohérente (total de 5
+  sans enregistrement) ou sans clés ; `HTTPError` propagée pour un 404.
+  11 tests passés au total.
+
+### Q13 — Pourquoi cette tâche doit-elle échouer explicitement lorsque l'API répond sans résultat ?
+
+Parce qu'une réponse vide **n'est pas une erreur pour HTTP** : mesuré,
+l'API renvoie 200 et `total_count: 0`, que `raise_for_status()` laisse
+passer. Sans contrôle explicite, la tâche réussirait.
+
+- **Le DAG continuerait avec un jeu vide.** L'extraction écrirait un
+  fichier vide, et le chargement remplacerait (`if_exists="replace"`) les
+  tables de la veille par des tables vides. Le dernier bon état serait
+  **effacé**, et le run serait marqué vert.
+- **Échouer tôt arrête le DAG au bon endroit.** Les tâches suivantes ne
+  s'exécutent pas (`upstream_failed`), la base reste intacte, et l'échec
+  est visible dans l'interface avec un message qui dit la cause.
+- **Le cas est sans doute passager** (publication en cours, incident de
+  la plateforme) : la `ValueError` déclenche les 2 relances prévues par
+  `default_args`, espacées de 2 min, avant l'échec définitif. Ce
+  comportement des relances sera observé en section 24.
+- **C'est un contrôle de la source, pas des données** : il protège tout
+  le pipeline pour un coût d'une ligne demandée. Les contrôles de qualité
+  détaillés viendront en section 17.

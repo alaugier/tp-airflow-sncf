@@ -108,3 +108,31 @@ c'est-à-dire leurs éléments communs. `modules & {"pandas", "requests"}`
 est vide si aucun des deux n'est importé en tête. Un ensemble vide est
 « faux » en Python, donc `not ...` est vrai et le test passe. Sur le DAG
 actuel, `modules` vaut `{"datetime", "pathlib", "pendulum", "airflow"}`.
+
+## 5. Tester une tâche sans réseau : `unittest.mock`
+
+```python
+reponse = MagicMock()
+reponse.json.return_value = payload
+reponse.raise_for_status.side_effect = requests.HTTPError("404 Client Error")
+
+with patch("requests.get", return_value=reponse):
+    dag.get_task("check_api").python_callable()
+```
+
+- `MagicMock()` crée un objet **factice** qui accepte n'importe quel appel.
+  `return_value` fixe ce que renvoie une méthode, `side_effect` fait lever
+  une exception quand on l'appelle.
+- `patch("requests.get", return_value=reponse)` remplace `requests.get`
+  **le temps du bloc `with`** : la tâche reçoit la fausse réponse, sans
+  appel réseau. À la sortie du bloc, la vraie fonction est remise.
+- `dag.get_task("check_api").python_callable` est la fonction Python
+  écrite sous `@task`, appelée directement, hors d'Airflow.
+- `pytest.raises(ValueError, match="aucun enregistrement")` fait réussir
+  le test **seulement si** l'exception est levée, avec ce texte dans son
+  message.
+- `@pytest.mark.parametrize` lance le même test avec plusieurs jeux de
+  données : 2 réponses valides, 3 réponses vides ou incohérentes.
+- Un `with` peut ouvrir plusieurs contextes à la fois, entre
+  parenthèses, séparés par des virgules.
+

@@ -90,10 +90,49 @@ Une fonction doit contenir au moins une instruction. La docstring en est
 une : la fonction est valide sans `pass` ni `...`. Les tâches y seront
 déclarées dans les sections suivantes.
 
-### 6. Les imports placés plus tard dans les tâches
+### 6. Les imports placés dans les tâches
 
 `pandas` et `requests` ne sont pas importés en tête du fichier. Tout ce
 qui est au premier niveau du fichier est réexécuté à chaque analyse par
 le DAG processor, environ toutes les 30 s. Avec ces deux imports en tête,
 l'analyse mesurée passe de 0,05 s à 0,08 à 0,12 s. Ils seront importés à
 l'intérieur des tâches, qui ne s'exécutent que dans le worker.
+
+## Section 14 — Tâche `check_api`
+
+```python
+@task
+def check_api() -> int:
+    import requests
+
+    response = requests.get(API_URL, params={"limit": 1}, timeout=TIMEOUT)
+    response.raise_for_status()
+    payload = response.json()
+
+    total_count = int(payload.get("total_count", 0))
+    if total_count == 0 or not payload.get("results"):
+        raise ValueError(...)
+
+    logger.info("L'API annonce %s enregistrements", total_count)
+    return total_count
+
+check_api()
+```
+
+| Élément | Sens |
+|---|---|
+| `params={"limit": 1}` | Le dictionnaire est ajouté à l'URL en paramètres de requête : `...?limit=1` |
+| `timeout=TIMEOUT` | Abandonne au bout de 30 s sans réponse, au lieu d'attendre indéfiniment |
+| `raise_for_status()` | Lève `requests.HTTPError` si le code HTTP est 400 ou plus ; **ne fait rien** pour un 200, même vide |
+| `payload.get("total_count", 0)` | Lit la clé, ou renvoie `0` si elle est absente, sans erreur (contrairement à `payload["total_count"]`) |
+| `int(...)` | Garantit un entier, conforme au type annoncé `-> int` |
+| `not payload.get("results")` | Une liste vide, comme `None`, est « fausse » : `not` la rend vraie |
+| `A or B` | Vrai si l'une des deux conditions l'est : total nul **ou** aucun enregistrement renvoyé |
+| `raise ValueError(...)` | Interrompt la tâche avec une erreur : Airflow la marque en échec (après les relances) et n'exécute pas la suite |
+| `return total_count` | La valeur renvoyée est stockée par Airflow en **XCom** (`return_value`), lisible par les tâches suivantes |
+| `check_api()` | Déclare la tâche dans le DAG, sans l'exécuter (section 10) |
+
+Les deux chaînes du message d'erreur, écrites l'une après l'autre entre
+les parenthèses, sont concaténées (même mécanisme que `API_URL`) ; la
+première est une f-string, qui insère la valeur de `total_count`.
+

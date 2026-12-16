@@ -101,3 +101,11 @@ Avec `catchup=False`, Airflow n'exécute pas les intervalles passés depuis
 `start_date`. Une fois le DAG quotidien, `catchup=True` créerait 349 runs
 depuis le 01/01/2026, qui téléchargeraient tous le même état actuel de
 l'API. Les essais restent ainsi simples à lire et à relancer.
+
+## Q13
+
+Une réponse vide n'est pas une erreur HTTP : mesuré, l'API renvoie 200 et
+`total_count: 0`, que `raise_for_status()` laisse passer. Sans échec
+explicite, le run serait vert et le chargement remplacerait les tables de
+la veille par des tables vides. L'exception arrête le DAG avant
+l'extraction, préserve la base et déclenche les relances prévues.

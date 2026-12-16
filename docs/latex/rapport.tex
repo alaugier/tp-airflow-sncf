@@ -601,6 +601,38 @@ DAG processor (statistiques) & 0,05~s & 0,08 à 0,12~s \\
 \label{tab:parse}
 \end{table}
 
+\subsection{Contrôler la source : \texttt{check\_api}}
+La première tâche demande une seule ligne à l'API et renvoie
+\texttt{total\_count} (252), stocké en XCom pour la suite. Elle échoue
+explicitement si l'API ne renvoie rien. Mesuré : une requête sans
+résultat reçoit \textbf{HTTP 200} et \texttt{total\_count: 0}, que
+\texttt{raise\_for\_status()} laisse passer (figure~\ref{fig:checkapi}).
+Sans ce contrôle, le run serait vert et le chargement remplacerait les
+tables de la veille par des tables vides (Q13).
+
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}[
+    b/.style={draw, rounded corners=2pt, minimum height=0.75cm, align=center, font=\small},
+    d/.style={draw, diamond, aspect=2.2, inner sep=1pt, align=center, font=\scriptsize, fill=yellow!15}]
+  \node[b, fill=blue!8] (get) at (0,0) {\texttt{GET ?limit=1}};
+  \node[d, right=7mm of get] (http) {code HTTP\\$\geq 400$ ?};
+  \node[d, right=7mm of http] (vide) {\texttt{total\_count} = 0\\ou \texttt{results} vide ?};
+  \node[b, fill=green!15, right=7mm of vide] (ok) {\texttt{return 252}\\\scriptsize XCom};
+  \node[b, fill=red!12, below=9mm of http] (e1) {\texttt{HTTPError}\\\scriptsize ex. jeu inexistant : 404};
+  \node[b, fill=red!12, below=9mm of vide] (e2) {\texttt{ValueError}\\\scriptsize mesuré : 200 et 0 résultat};
+  \draw[flow] (get) -- (http);
+  \draw[flow] (http) -- node[above, font=\scriptsize] {non} (vide);
+  \draw[flow] (vide) -- node[above, font=\scriptsize] {non} (ok);
+  \draw[flow] (http) -- node[right, font=\scriptsize] {oui} (e1);
+  \draw[flow] (vide) -- node[right, font=\scriptsize] {oui} (e2);
+  \node[font=\scriptsize, align=center, below=2mm of e1, xshift=17mm] {échec : 2 relances, puis les tâches suivantes ne s'exécutent pas};
+\end{tikzpicture}
+\caption{Les deux contrôles de \texttt{check\_api}. \texttt{raise\_for\_status}
+ne couvre que le premier.}
+\label{fig:checkapi}
+\end{figure}
+
 \section{Exploitation}
 % À compléter : partie 5 (planification, retries, idempotence).
 

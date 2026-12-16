@@ -75,3 +75,71 @@ def test_pas_d_import_lourd_en_tete() -> None:
         elif isinstance(noeud, ast.ImportFrom) and noeud.module:
             modules.add(noeud.module.split(".")[0])
     assert not modules & {"pandas", "requests"}
+
+
+def _reponse_api(payload: dict[str, Any], statut: int = 200) -> Any:
+    """Fabrique une fausse réponse HTTP de l'API SNCF.
+
+    Args:
+        payload: Corps JSON renvoyé par ``.json()``.
+        statut: Code HTTP ; à partir de 400, ``raise_for_status`` lève une erreur.
+
+    Returns:
+        Un objet qui imite ``requests.Response``.
+    """
+    from unittest.mock import MagicMock
+
+    import requests
+
+    reponse = MagicMock()
+    reponse.json.return_value = payload
+    if statut >= 400:
+        reponse.raise_for_status.side_effect = requests.HTTPError(f"{statut} Client Error")
+    return reponse
+
+
+@pytest.mark.parametrize(
+    ("payload", "attendu"),
+    [
+        ({"total_count": 252, "results": [{"trigramme": "NMS"}]}, 252),
+        ({"total_count": 1, "results": [{"trigramme": "ANG"}]}, 1),
+    ],
+)
+def test_check_api_renvoie_le_total(dag: Any, payload: dict[str, Any], attendu: int) -> None:
+    """Vérifie que check_api renvoie total_count quand l'API a des résultats."""
+    from unittest.mock import patch
+
+    with patch("requests.get", return_value=_reponse_api(payload)):
+        assert dag.get_task("check_api").python_callable() == attendu
+
+
+@pytest.mark.parametrize(
+    "payload",
+    [
+        {"total_count": 0, "results": []},  # réponse réelle d'un filtre sans résultat (HTTP 200)
+        {"total_count": 5, "results": []},  # incohérente : un total sans enregistrement
+        {},  # clés absentes
+    ],
+)
+def test_check_api_echoue_sans_resultat(dag: Any, payload: dict[str, Any]) -> None:
+    """Vérifie que check_api lève une erreur si l'API ne renvoie rien (Q13)."""
+    from unittest.mock import patch
+
+    with (
+        patch("requests.get", return_value=_reponse_api(payload)),
+        pytest.raises(ValueError, match="aucun enregistrement"),
+    ):
+        dag.get_task("check_api").python_callable()
+
+
+def test_check_api_propage_une_erreur_http(dag: Any) -> None:
+    """Vérifie qu'une erreur HTTP de l'API fait échouer check_api."""
+    from unittest.mock import patch
+
+    import requests
+
+    with (
+        patch("requests.get", return_value=_reponse_api({}, statut=404)),
+        pytest.raises(requests.HTTPError),
+    ):
+        dag.get_task("check_api").python_callable()

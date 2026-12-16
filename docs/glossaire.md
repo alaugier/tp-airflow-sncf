@@ -85,6 +85,8 @@ ne fonctionnent que dans la copie locale, pas sur GitHub.
 | **schedule** | Fréquence de déclenchement : `None` (manuel uniquement : la réactivation du DAG ne crée aucun run) ou une expression cron | 10, *à venir (23)* |
 | **start_date / catchup** | Date de début du calendrier du DAG. Avec `catchup=True`, il rattrape tous les intervalles passés depuis cette date : 349 runs pour un DAG quotidien démarré le 01/01/2026 (calculé avec la *timetable* d'Airflow). Valeur par défaut d'Airflow 3 : `False` (`scheduler.catchup_by_default`) | 13 |
 | **default_args** | Paramètres du `@dag` appliqués à chaque tâche : ici `retries=2`, `retry_delay` de 2 min | 13 |
+| **raise_for_status** | Méthode de `requests` qui lève une erreur si le code HTTP vaut 400 ou plus. Ne voit pas une réponse 200 vide : mesuré, l'API SNCF renvoie 200 et `total_count: 0` quand rien ne correspond (Q13) | 14 |
+| **Mock** (`unittest.mock`) | Objet factice qui remplace une dépendance pendant un test (ici `requests.get`) : on teste la logique de la tâche sans réseau, y compris des cas rares comme une réponse vide | 14 |
 | **Code de premier niveau** | Code d'un fichier de DAG hors des fonctions de tâche (imports, constantes) : réexécuté à chaque analyse. Mesuré : pandas et requests importés en tête font passer l'analyse de 0,05 s à 0,08 à 0,12 s | 13 |
 | **Data interval / logical date** | Période de données traitée par un DAG Run, distincte du moment où il s'exécute | *à venir (23)* |
 | **Opérateur `>>`** | Déclare une dépendance : `a >> b` = b après a | 8 |

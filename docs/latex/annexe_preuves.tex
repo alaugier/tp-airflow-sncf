@@ -60,6 +60,13 @@ dossiers (section~9).}
 \texttt{/} pour le processus n\textsuperscript{o}~1, \texttt{/opt/airflow}
 pour le worker Celery et ses sous-processus.}
 
+\subsection{Tâche \texttt{check\_api} (section 14, Q13)}
+\preuve{09_check_api_run}{Premier run du DAG SNCF : \texttt{check\_api} réussit,
+annonce 252 enregistrements et les pousse en XCom.}
+\preuve{10_api_reponse_vide}{Sans résultat, l'API répond HTTP 200 avec
+\texttt{total\_count} à 0 : \texttt{raise\_for\_status} ne voit rien, d'où
+le contrôle explicite.}
+
 \subsection{Qualité et versions}
-\preuve{07_tests_pytest}{Les tests de non-régression passent (5 tests).}
+\preuve{07_tests_pytest}{Les tests de non-régression passent.}
 \preuve{08_releases}{Les releases publiées sur GitHub, une par partie.}

@@ -407,6 +407,28 @@ curl -s -H "Authorization: Bearer $T" 'http://localhost:8080/api/v2/dags?limit=1
 | `-w "%{http_code}"` / `-o /dev/null` | Affiche le code HTTP / jette le contenu de la réponse |
 | `?limit=1` | Paramètre de requête : un seul DAG renvoyé (mais `total_entries` donne le total) |
 
+### Lire un XCom
+
+```bash
+T=$(curl -s -X POST localhost:8080/auth/token -H 'Content-Type: application/json' \
+      -d '{"username":"airflow","password":"airflow"}' | python3 -c 'import sys,json;print(json.load(sys.stdin)["access_token"])')
+curl -s -H "Authorization: Bearer $T" \
+  "localhost:8080/api/v2/dags/sncf_services_gare/dagRuns/<run_id>/taskInstances/check_api/xcomEntries/return_value"
+```
+
+| Élément | Sens |
+|---|---|
+| `T=$(...)` | Range dans `T` le jeton obtenu (section 7) |
+| `python3 -c '...'` | Petit programme Python en ligne : lit le JSON reçu et n'affiche que `access_token` |
+| `.../xcomEntries/return_value` | L'XCom créé par le `return` de la tâche |
+| `<run_id>` | Le `+` du fuseau (`+00:00`) s'écrit `%2B` dans une URL, sinon il est lu comme une espace |
+
+### Interroger l'API SNCF avec un filtre
+
+| Commande | Rôle |
+|---|---|
+| `curl -s -G "<url>/records" --data-urlencode "where=trigramme='ZZZ'" --data-urlencode "limit=1"` | `-G` met les paramètres dans l'URL ; `--data-urlencode` encode espaces et guillemets. Un filtre sans résultat renvoie HTTP 200 et `total_count: 0` (Q13) |
+
 ## Secrets aléatoires
 
 | Commande | Rôle |
