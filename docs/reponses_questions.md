@@ -1140,6 +1140,36 @@ du fichier du DAG.
   `data/` du projet, où se trouve le livrable. Un chemin hors volume
   (`/tmp`, par exemple) disparaîtrait avec le conteneur.
 
+#### Comment le dossier courant a-t-il été mesuré ?
+
+Un conteneur ne « s'exécute » pas dans un dossier : ce sont ses
+**processus** qui ont chacun un dossier courant. Trois mesures concordent :
+
+| Méthode | Commande | Résultat |
+|---|---|---|
+| Ce que l'image impose | `docker image inspect apache/airflow:3.3.2 -f '{{.Config.WorkingDir}}'` | `/opt/airflow` (instruction `WORKDIR /opt/airflow` du Dockerfile, visible dans `docker image history`) |
+| Ce que font les processus en cours | lecture de `/proc/<pid>/cwd` dans le conteneur | `/opt/airflow` pour le worker Celery, ses 16 sous-processus et le DAG processor ; `/` pour le processus n° 1 (`dumb-init`), lancé avant le changement de dossier |
+| Ce que voit le code d'une tâche | `os.getcwd()` dans une tâche d'un DAG jetable | `/opt/airflow` |
+
+Sous Linux, `/proc` est un système de fichiers virtuel tenu par le noyau :
+chaque processus y a un dossier à son numéro (`/proc/7`), et `cwd` y est
+un lien vers son dossier courant. `readlink /proc/7/cwd` le lit sans rien
+modifier.
+
+#### Pourquoi `/opt/airflow` ?
+
+C'est un choix de l'image officielle, pas du TP. Le Dockerfile fixe
+`AIRFLOW_HOME=/opt/airflow` (dossier de travail d'Airflow : `dags/`,
+`logs/`, `config/`, `plugins/`) et en fait le `WORKDIR`. Il suit la
+convention Linux du *Filesystem Hierarchy Standard* : `/opt` accueille les
+**logiciels ajoutés** au système, chacun dans son sous-dossier, à l'écart
+de ce que gère le système (`/usr`, `/etc`). Dans le conteneur, `/opt` ne
+contient que `airflow` et `microsoft` (pilotes installés par l'image).
+
+Le TP n'impose donc pas `/opt` : il **suit** l'image. Le compose officiel
+monte les dossiers du projet sous `/opt/airflow`, là où Airflow les
+attend. C'est pourquoi le DAG utilise `/opt/airflow/data`.
+
 ### Q12 — Pourquoi `catchup=False` simplifie-t-il ce premier TP ?
 
 Parce qu'il évite que le DAG rattrape toutes les exécutions passées depuis

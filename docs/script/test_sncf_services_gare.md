@@ -48,14 +48,63 @@ chemin et donnent accès à ses constantes (`module.DB_FILE`).
 
 ## 4. Lire le code sans l'exécuter : `ast`
 
+Le test complet :
+
 ```python
-arbre = ast.parse(texte)
+arbre = ast.parse((DAGS_DIR / "sncf_services_gare.py").read_text(encoding="utf-8"))
+modules = set()
 for noeud in arbre.body:
-    if isinstance(noeud, ast.Import): ...
+    if isinstance(noeud, ast.Import):
+        modules |= {alias.name.split(".")[0] for alias in noeud.names}
+    elif isinstance(noeud, ast.ImportFrom) and noeud.module:
+        modules.add(noeud.module.split(".")[0])
+assert not modules & {"pandas", "requests"}
 ```
 
-`ast.parse` transforme le code source en **arbre syntaxique**. `arbre.body`
-ne contient que les instructions de **premier niveau** : un `import`
-placé dans une fonction de tâche n'y apparaît pas. Le test vérifie ainsi
-que `pandas` et `requests` ne sont pas importés en tête du fichier, sans
-avoir à exécuter le DAG.
+**L'arbre syntaxique.** `ast.parse` lit le texte du fichier et le
+découpe en **nœuds**, un par instruction, sans rien exécuter. `arbre.body`
+est la liste des instructions de **premier niveau**. Un `import` écrit
+dans une fonction de tâche est rangé à l'intérieur du nœud de la
+fonction, donc absent de cette liste : c'est exactement ce que le test
+veut distinguer.
+
+**Deux formes d'import, deux types de nœuds.**
+
+| Ligne du DAG | Type de nœud | Où est le nom du module |
+|---|---|---|
+| `import pendulum` | `ast.Import` | `noeud.names`, une liste d'alias : `[alias(name="pendulum")]` |
+| `import os.path, json` | `ast.Import` | deux alias : `os.path` et `json` |
+| `from airflow.sdk import dag` | `ast.ImportFrom` | `noeud.module` vaut `"airflow.sdk"` |
+
+`isinstance(noeud, ast.Import)` teste le type du nœud. Les autres
+instructions (affectations, `def`, docstrings) ne sont ni l'un ni
+l'autre et sont ignorées.
+
+**`.split(".")[0]`** garde le paquet de tête : `"airflow.sdk"` devient
+`["airflow", "sdk"]`, puis `"airflow"`. Ainsi `import pandas.io` serait
+aussi détecté comme `pandas`.
+
+**`and noeud.module`** : dans `from . import x` (import relatif),
+`noeud.module` vaut `None`. Le test l'écarte avant d'appeler `.split`, qui
+échouerait sur `None`.
+
+**L'opérateur `|=` sur un ensemble.** `modules` est un **ensemble**
+(`set`) : une collection sans doublons ni ordre. Sur les ensembles, `|`
+calcule la **réunion** : `{"a"} | {"b", "c"}` donne `{"a", "b", "c"}`.
+`modules |= autre` est l'écriture courte de `modules = modules | autre` :
+on ajoute à `modules` tous les éléments de `autre`. C'est l'équivalent,
+pour plusieurs éléments à la fois, de `modules.add(x)` utilisé dans la
+branche `elif`, qui n'ajoute qu'un élément. Le même signe `|=` existe
+pour les entiers (« ou » bit à bit) et les dictionnaires (fusion) : son
+sens dépend du type à gauche.
+
+**L'ensemble en compréhension.**
+`{alias.name.split(".")[0] for alias in noeud.names}` construit un
+ensemble en parcourant les alias, comme une liste en compréhension mais
+avec des accolades. Pour `import os.path, json`, il vaut `{"os", "json"}`.
+
+**L'assertion finale.** `&` calcule l'**intersection** de deux ensembles,
+c'est-à-dire leurs éléments communs. `modules & {"pandas", "requests"}`
+est vide si aucun des deux n'est importé en tête. Un ensemble vide est
+« faux » en Python, donc `not ...` est vrai et le test passe. Sur le DAG
+actuel, `modules` vaut `{"datetime", "pathlib", "pendulum", "airflow"}`.
