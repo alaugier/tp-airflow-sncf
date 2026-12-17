@@ -715,3 +715,25 @@ def test_dependances_en_chaine(dag, tache, amont):
 - Supprimer `total_count >> raw_path` fait échouer le cas
   `extract_services` : la seule dépendance déclarée à la main est
   protégée contre un oubli.
+
+## 13. Tester le planning (section 23)
+
+| Test | Ce qu'il vérifie |
+|---|---|
+| `test_planification_quotidienne_sans_rattrapage` | `schedule == "0 7 * * *"`, `catchup` à `False`, `start_date` en heure de Paris |
+| `test_planning_declenche_a_7h_paris_sans_intervalle` | Airflow en fait un `CronTriggerTimetable`, en fuseau Europe/Paris, avec un intervalle nul |
+| `test_prochain_run_a_7h_heure_de_paris` (paramétré : hiver, été) | Calcule le prochain run comme le scheduler : le lendemain à 07:00 à Paris, soit 06:00 UTC l'hiver et 05:00 UTC l'été, et un intervalle vide |
+
+Le DAG chargé par `DagBag` fournit le planning « SDK », qui le décrit
+sans le calculer. Le test construit donc la classe du cœur avec les
+mêmes paramètres :
+
+```python
+tt = dag.timetable
+coeur = CronTriggerTimetable(tt.expression, timezone=str(tt.timezone), interval=tt.interval)
+info = coeur.next_dagrun_info(last_automated_data_interval=None, restriction=...)
+```
+
+`info` peut valoir `None` (aucun run à venir), et `info.data_interval`
+aussi : les deux `assert ... is not None` le vérifient. mypy l'exige,
+car sans eux, `info.data_interval.start` serait une erreur de typage.

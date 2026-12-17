@@ -138,6 +138,7 @@ installé que dans les conteneurs.
 | `airflow tasks clear <dag_id> -t '^check_quality$' -d -y` | Réinitialise une tâche et ses tâches aval (`-d`), sans confirmation (`-y`). Sélectionne les runs par **dates** (`-s`, `-e`), pas par `run_id` : pour relancer un run précis, l'interface (bouton ↻, Maj + C) est plus sûre |
 | `airflow dags reserialize -B dags-folder` | Analyse les fichiers et enregistre les DAG en base **tout de suite**, sans attendre le passage du DAG processor (300 s pour un nouveau fichier) |
 | `airflow dags delete <dag_id> -y` | Supprime un DAG et son historique de la base (ici la copie d'essai : « Removed 14 record(s) »). Ne supprime pas le fichier |
+| `airflow config get-value scheduler create_cron_data_intervals` | `False` (défaut d'Airflow 3) : une chaîne cron devient un déclencheur sans intervalle de données (`CronTriggerTimetable`) |
 | `airflow dags state <dag_id> '<run_id>'` | État d'un run : `queued`, `running`, `success`, `failed`. Dans une boucle, permet d'attendre la fin du run |
 | `airflow tasks states-for-dag-run <dag_id> '<run_id>' -o plain` | État, début et fin de chaque tâche d'un run |
 | `airflow tasks test <dag_id> <task_id>` | Exécute une seule tâche sans l'enregistrer en base, pour la mise au point *(à venir)* |
@@ -158,9 +159,34 @@ installé que dans les conteneurs.
 | `docker compose logs airflow-apiserver --since <début> --until <fin> \| grep xcoms` | Appels des tâches à l'API d'exécution pour les XCom : `POST` = écriture d'un retour, `GET` = lecture par la tâche aval |
 | `docker compose exec postgres psql -U airflow -d airflow -c "select task_id, key, value from xcom where run_id='<run>'"` | Les XCom d'un run, lus directement dans la base de métadonnées |
 | `docker compose exec postgres psql -U airflow -d airflow -At -c "select version_number, created_at from dag_version where dag_id='<dag>' order by 1 desc"` | Versions du DAG enregistrées. Modifier le corps d'une tâche sans changer le graphe ne crée pas de version (mesuré en section 22) |
+| `docker compose exec postgres psql -U airflow -d airflow -x -c "select timetable_summary, next_dagrun, next_dagrun_data_interval_start, next_dagrun_data_interval_end from dag where dag_id='<dag>'"` | Prochain run calculé par le scheduler et son intervalle (UTC). `-x` affiche une ligne par champ |
+| `TZ=Europe/Paris date -d '2026-12-18 06:00 UTC'` | Convertit une heure UTC en heure de Paris |
+| `.venv/bin/python scripts/comparer_plannings.py` | Prochains runs de `0 7 * * *` selon Airflow 3 (déclencheur) et Airflow 2 (intervalle), l'hiver et l'été |
 | `dmesg \| grep "Time jumped backwards"` | Reculs de l'horloge de WSL (resynchronisation avec Windows). Explique des horodatages Airflow incohérents, par exemple une tâche qui finit avant d'avoir commencé |
 | `ls logs/dag_id=sncf_services_gare/run_id=<run>/task_id=*/` | Un fichier `attempt=N.log` par tentative de tâche, monté depuis le conteneur. Format JSON, un événement par ligne |
 | `.venv/bin/python scripts/resumer_logs.py [run_id]` | Messages de notre code et erreurs de chaque tâche du run (dernier run par défaut), en heure de Paris. Voir [la page du script](script/resumer_logs.md) |
+
+### Lire une expression cron
+
+```text
+0 7 * * *
+│ │ │ │ └─ jour de la semaine (0-6, 0 = dimanche) : * = tous
+│ │ │ └─── mois (1-12) : * = tous
+│ │ └───── jour du mois (1-31) : * = tous
+│ └─────── heure (0-23) : 7
+└───────── minute (0-59) : 0
+```
+
+| Exemple | Signification |
+|---|---|
+| `0 7 * * *` | chaque jour à 07:00 |
+| `0 7 * * 1-5` | du lundi au vendredi à 07:00 |
+| `*/15 * * * *` | toutes les 15 minutes |
+| `0 7 1 * *` | le 1er de chaque mois à 07:00 |
+
+L'heure est celle du **fuseau du DAG** : celui du `start_date`
+(`pendulum.datetime(..., tz="Europe/Paris")`), et non le fuseau par
+défaut d'Airflow (UTC). Le changement d'heure est géré automatiquement.
 
 ## Qualité du code : lint, typage, tests
 

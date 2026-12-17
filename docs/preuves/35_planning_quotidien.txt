@@ -1,0 +1,12 @@
+# 17/12/2026 16:26:12 CET | code de sortie : 0 | avertissements FERNET_KEY masqués : 0
+alaugier@GIGABYTE:~/projets/data_eng/tp_airflow_sncf$ docker compose exec postgres psql -U airflow -d airflow -x -c "select dag_id, is_paused, timetable_summary, next_dagrun, next_dagrun_data_interval_start, next_dagrun_data_interval_end, next_dagrun_create_after from dag where dag_id='sncf_services_gare';"; TZ=Europe/Paris date -d '2026-12-18 06:00 UTC' '+soit, à Paris : %d/%m/%Y %H:%M %Z'
+-[ RECORD 1 ]-------------------+-----------------------
+dag_id                          | sncf_services_gare
+is_paused                       | f
+timetable_summary               | 0 7 * * *
+next_dagrun                     | 2026-12-18 06:00:00+00
+next_dagrun_data_interval_start | 2026-12-18 06:00:00+00
+next_dagrun_data_interval_end   | 2026-12-18 06:00:00+00
+next_dagrun_create_after        | 2026-12-18 06:00:00+00
+
+soit, à Paris : 18/12/2026 07:00 CET

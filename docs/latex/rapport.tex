@@ -1087,6 +1087,65 @@ passagères. Le DAG garde la \texttt{ValueError} de l'énoncé :
 l'alternative obligerait aussi à adapter 9 tests, car
 \texttt{AirflowFailException} n'hérite pas de \texttt{ValueError}.
 
+\subsection{Exécution quotidienne (section 23)}\label{sec:planning}
+
+Le DAG est planifié par \texttt{schedule="0 7 * * *"}. Les cinq champs
+du cron se lisent ainsi : minute~0, heure~7, tous les jours du mois,
+tous les mois, tous les jours de la semaine. Le run part donc chaque
+jour à 07:00 dans le fuseau du DAG, Europe/Paris, hérité du
+\texttt{start\_date} (Q25). Le scheduler prévoit le prochain run le
+18/12 à 06:00~UTC, soit 07:00 à Paris (preuve 35). L'été, ce sera
+05:00~UTC : le changement d'heure est géré. Avec
+\texttt{catchup=False}, aucun run de rattrapage n'a été créé pour 7~h ce
+matin-là.
+
+\paragraph{Q26 : déclenchement et intervalle de données.} L'heure de
+déclenchement est le moment où le run démarre. L'intervalle de données
+est la période que ce run est censé traiter. Airflow~3 lit par défaut un
+cron comme un simple \emph{déclencheur} (\texttt{CronTriggerTimetable}) :
+l'intervalle est vide. C'est l'effet du réglage
+\texttt{create\_cron\_data\_intervals}, qui vaut \texttt{False} par défaut.
+Airflow~2 le lisait comme une suite d'\emph{intervalles}, et chaque run
+partait à la fin du sien (figure~\ref{fig:planning}, preuve 36). Pour
+une photographie de l'API, sans événements à découper par période, la
+lecture « déclencheur » est la bonne.
+
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}[font=\small, >=Stealth, xscale=0.88]
+  \foreach \x/\d in {0/17\,déc., 4.5/18\,déc., 9/19\,déc., 13.5/20\,déc.} {
+    \draw[gray!50] (\x,0.4) -- (\x,-3.4);
+    \node[font=\scriptsize, gray] at (\x,0.7) {\d{} 7\,h};
+  }
+  \draw[->, thick] (-0.6,0) -- (14.3,0) node[right, font=\scriptsize] {temps};
+  \node[anchor=east, font=\scriptsize\bfseries] at (-0.7,-1) {Airflow 3};
+  \node[anchor=east, font=\scriptsize] at (-0.7,-1.4) {(notre DAG)};
+  \node[anchor=east, font=\scriptsize\bfseries] at (-0.7,-2.6) {Airflow 2};
+  \node[anchor=east, font=\scriptsize] at (-0.7,-3.0) {(intervalles)};
+  % déclenchement du changement
+  \draw[red!70, dashed] (2.4,0.4) -- (2.4,-3.4);
+  \node[red!70, font=\scriptsize, align=center] at (2.4,1.15) {planning activé\\17/12, 16:25};
+  % Airflow 3
+  \foreach \x/\n in {4.5/18, 9/19, 13.5/20} {
+    \fill[blue!70] (\x,-1.2) circle (3pt);
+    \node[font=\tiny, below=3pt, align=center, fill=white, inner sep=1pt] at (\x,-1.2) {run du \n/12\\intervalle vide};
+  }
+  % Airflow 2
+  \foreach \a/\b/\n in {4.5/9/19, 9/13.5/20} {
+    \draw[|-|, orange!80!black, thick] (\a,-2.6) -- (\b,-2.6);
+    \fill[orange!80!black] (\b,-2.6) circle (3pt);
+    \node[font=\tiny, below=2pt, align=center, fill=white, inner sep=1pt] at ({(\a+\b)/2},-2.6) {intervalle traité};
+    \node[font=\tiny, below=3pt, align=center, fill=white, inner sep=1pt] at (\b,-2.9) {run lancé le \n/12};
+  }
+\end{tikzpicture}
+\caption{Deux lectures du même cron, calculées par
+\texttt{scripts/comparer\_plannings.py}. Airflow~3 lance un run chaque
+jour à 7~h, sans intervalle. Airflow~2 lance chaque run à la
+\emph{fin} de l'intervalle qu'il traite : le premier n'aurait lieu que
+le 19/12.}
+\label{fig:planning}
+\end{figure}
+
 \section{Les tests du DAG}\label{sec:tests}
 Un test unitaire appelle la fonction d'une tâche \textbf{hors d'Airflow}.
 La fonction écrite sous \texttt{@task} s'obtient par
@@ -1094,7 +1153,7 @@ La fonction écrite sous \texttt{@task} s'obtient par
 Tout ce que la tâche touche hors
 d'elle-même est remplacé par une doublure : l'API par un faux
 \texttt{requests.get}, le dossier \path{/opt/airflow/data} par un
-dossier temporaire, l'XCom par un argument passé à la main. 46 tests
+dossier temporaire, l'XCom par un argument passé à la main. 49 tests
 passent, en 3~s, sans réseau ni conteneur.
 
 \subsection{Vue d'ensemble}
@@ -1127,8 +1186,8 @@ fichier brut) ; les \textbf{tests} assemblent les deux et vérifient.
   \node[fx] (tra) at (0,-4.4) {\texttt{transformer}\\+ \texttt{tmp\_path}};
   \node[fx] (cha) at (0,-5.5) {\texttt{charger}\\+ \texttt{tmp\_path}};
   % Colonne 2 : tests
-  \node[titre] at (5.0,4.6) {Tests (46 cas)};
-  \node[ts] (tstruct) at (5.0,3.9) {\textbf{structure} (10 cas) : planification, relances, dépendances, chemins, imports};
+  \node[titre] at (5.0,4.6) {Tests (49 cas)};
+  \node[ts] (tstruct) at (5.0,3.9) {\textbf{structure} (13 cas) : planification (cron, 7 h Paris), relances, dépendances, chemins, imports};
   \node[ts] (tcheck) at (5.0,2.6) {\textbf{check\_api} (6 cas) : total renvoyé, réponse vide, HTTP 404};
   \node[ts] (text) at (5.0,1.0) {\textbf{extract\_services} (6 cas) : 252 / 140 / 200 lignes, plafond, HTTP 503, insertion entre pages};
   \node[ts] (ttra) at (5.0,-0.8) {\textbf{transform\_services} (4) : nettoyage et date, doublons, codes \og 001 \fg{}, colonne manquante};

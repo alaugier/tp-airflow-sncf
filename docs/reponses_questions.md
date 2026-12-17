@@ -2220,3 +2220,86 @@ revanche, 9 tests actuels attendent une `ValueError`, dont
 `AirflowFailException` n'hérite pas : il faudrait les adapter. Le
 détail est dans [docs/script/sncf_services_gare.md](script/sncf_services_gare.md),
 section 22.
+
+## Section 23 — Ajouter une exécution quotidienne
+
+### Ce qui a été fait
+
+`schedule=None` remplacé par `schedule="0 7 * * *"` dans le `@dag`. Le
+reste est inchangé : `start_date` en heure de Paris, `catchup=False`. Le
+test de planification vérifie désormais le cron. Deux nouveaux tests
+vérifient le type de planning, son fuseau et le prochain run, l'hiver
+comme l'été (49 tests). Le script `scripts/comparer_plannings.py`
+compare les deux lectures possibles du cron par Airflow.
+
+### Observations réelles
+
+- **Ce que retient le scheduler** (table `dag`, preuve 35) : prochain
+  run le **18/12/2026 à 06:00 UTC, soit 07:00 CET**. Son intervalle de
+  données va de 06:00 à 06:00 : il est **vide**.
+- **Fuseau** : le cron est lu dans le fuseau du DAG, Europe/Paris,
+  hérité du `start_date`. Le fuseau par défaut d'Airflow (`utc`) ne
+  compte pas ici. Calculé pour l'été : 07:00 CEST = **05:00 UTC**. Le
+  changement d'heure est donc géré sans rien écrire.
+- **Pas de rattrapage** : le changement de planning a eu lieu à 16:25,
+  après 7 h. Avec `catchup=False`, aucun run n'a été créé pour 7 h ce
+  matin : le premier part demain.
+- **Type de planning** : dans cette installation,
+  `scheduler.create_cron_data_intervals` vaut `False`, le défaut
+  d'Airflow 3. La chaîne cron devient donc un **`CronTriggerTimetable`**
+  (déclencheur), et non un `CronDataIntervalTimetable` comme en
+  Airflow 2.
+
+### Q25 — À quoi correspond chaque partie de l'expression `0 7 * * *` ?
+
+Une expression cron a 5 champs, lus de gauche à droite :
+
+| Champ | Valeur | Sens |
+|---|---|---|
+| minute (0-59) | `0` | à la minute 0 |
+| heure (0-23) | `7` | à 7 h |
+| jour du mois (1-31) | `*` | tous les jours du mois |
+| mois (1-12) | `*` | tous les mois |
+| jour de la semaine (0-6, 0 = dimanche) | `*` | tous les jours de la semaine |
+
+Soit **chaque jour à 07:00**. L'heure est celle du fuseau du DAG
+(Europe/Paris, celui du `start_date`). Mesuré : 06:00 UTC l'hiver et
+05:00 UTC l'été, toujours 07:00 à Paris.
+
+### Q26 — Quelle différence existe entre l'heure de déclenchement et l'intervalle de données traité par un DAG planifié ?
+
+- L'**heure de déclenchement** est le moment où le run démarre.
+- L'**intervalle de données** est la période de données que ce run est
+  censé traiter.
+
+Ce sont deux choses distinctes, et Airflow peut les relier de deux
+façons. Calculé par `scripts/comparer_plannings.py` (preuve 36), à
+partir du 17/12 à 17:00 :
+
+| | Airflow 3 par défaut (`CronTriggerTimetable`, notre DAG) | Airflow 2 (`CronDataIntervalTimetable`) |
+|---|---|---|
+| Premier run | 18/12 à 07:00 | **19/12** à 07:00 |
+| Intervalle de ce run | 18/12 07:00 → 18/12 07:00 (**vide**) | **18/12 07:00 → 19/12 07:00** (la journée écoulée) |
+| Date logique (`logical_date`) | l'heure du déclenchement | le **début** de l'intervalle (18/12), donc la veille du déclenchement |
+
+- **En Airflow 2**, un run quotidien part à la **fin** de la période
+  qu'il traite. Le run « du 18/12 » s'exécute le 19/12 à 7 h, une fois
+  la journée complète. Source classique de confusion : la date affichée
+  du run est la veille de son exécution.
+- **En Airflow 3** (par défaut), un cron est un simple **déclencheur** :
+  le run part à 7 h et n'a pas d'intervalle. Pour retrouver l'ancien
+  comportement, il faut écrire
+  `schedule=CronDataIntervalTimetable("0 7 * * *", timezone="Europe/Paris")`,
+  ou passer `create_cron_data_intervals` à `True`.
+
+**Pour notre pipeline**, la lecture « déclencheur » est la bonne. L'API
+ne fournit pas des événements datés à découper par période, mais l'état
+**actuel** des services en gare : chaque run prend une photographie,
+datée par `snapshot_date`. Il n'y a pas d'intervalle à traiter.
+
+Une nuance : `snapshot_date` est calculée au moment de la
+transformation (`pd.Timestamp.now`), et non à partir du run. Une tâche
+relancée un autre jour daterait la photographie du jour de la relance,
+alors que les données ont été extraites la veille. Lire la date du run
+dans le contexte d'Airflow (`logical_date`) rendrait la date stable.
+Non modifié ici : l'énoncé ne le demande pas.

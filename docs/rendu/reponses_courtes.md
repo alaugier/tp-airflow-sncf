@@ -153,3 +153,11 @@ L'interface ne montre une erreur d'import qu'une fois le fichier analysé par le
 ## Q24
 
 Tout relancer crée un nouveau run : les 6 tâches, un nouvel appel à l'API, de nouveaux fichiers (10,5 s). Relancer à partir de `check_quality` reste dans le même run : 3 tâches seulement, sans appel à l'API, avec les fichiers et l'XCom de `transform_services` déjà produits (3,4 s). `check_quality` passe à l'essai 4, et l'historique garde la trace de l'échec. Limite : les chemins de fichiers étant fixes, un autre run intercalé aurait remplacé les données relues.
+
+## Q25
+
+Cinq champs, de gauche à droite : minute `0`, heure `7`, jour du mois `*` (tous), mois `*` (tous), jour de la semaine `*` (tous). Soit chaque jour à 07:00, dans le fuseau du DAG (Europe/Paris, celui du `start_date`). Mesuré : le scheduler prévoit le prochain run le 18/12 à 06:00 UTC, soit 07:00 à Paris. L'été, ce serait 05:00 UTC : le changement d'heure est géré.
+
+## Q26
+
+L'heure de déclenchement est le moment où le run démarre ; l'intervalle de données est la période qu'il traite. En Airflow 2, un run quotidien part à la fin de son intervalle : celui qui démarre le 19/12 à 7 h traite la période du 18/12 7 h au 19/12 7 h. En Airflow 3, par défaut, un cron est un simple déclencheur, sans intervalle (mesuré : début = fin = 18/12 7 h). Pour notre photographie de l'API, c'est la bonne lecture.

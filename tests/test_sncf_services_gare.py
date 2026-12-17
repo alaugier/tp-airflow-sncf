@@ -1,6 +1,6 @@
 """Tests de non-régression du DAG ``sncf_services_gare`` (structure et tâches).
 
-Ils fixent les choix de la section 13 : un changement involontaire de
+Ils fixent les choix des sections 13 et 23 : un changement involontaire de
 planification, de rattrapage, de relances ou de chemins fait échouer la CI.
 """
 
@@ -28,15 +28,61 @@ def dag() -> Any:
     return dagbag.dags["sncf_services_gare"]
 
 
-def test_planification_manuelle_sans_rattrapage(dag: Any) -> None:
-    """Vérifie le déclenchement manuel et l'absence de rattrapage (Q12)."""
-    assert dag.schedule is None
+def test_planification_quotidienne_sans_rattrapage(dag: Any) -> None:
+    """Vérifie le planning quotidien de 7 h (section 23) et l'absence de rattrapage (Q12)."""
+    assert dag.schedule == "0 7 * * *"
     assert dag.catchup is False
     # Airflow stocke start_date en UTC (31/12/2025 à 23 h) et garde le fuseau
     # du DAG à part : le calendrier reste celui de Paris.
     assert dag.start_date == pendulum.datetime(2026, 1, 1, tz="Europe/Paris")
     assert dag.start_date.utcoffset() == timedelta(0)
     assert dag.timezone.name == "Europe/Paris"
+
+
+def test_planning_declenche_a_7h_paris_sans_intervalle(dag: Any) -> None:
+    """Vérifie que le cron est un déclencheur à heure fixe, sans intervalle de données (Q26).
+
+    Airflow 3 (``create_cron_data_intervals=False``) transforme la chaîne cron
+    en ``CronTriggerTimetable`` : le run part à l'heure dite, et son
+    intervalle de données est vide (début = fin = heure de déclenchement).
+    """
+    tt = dag.timetable
+    assert type(tt).__name__ == "CronTriggerTimetable"
+    assert tt.expression == "0 7 * * *"
+    assert str(tt.timezone) == "Europe/Paris"
+    assert tt.interval == timedelta(0)
+
+
+@pytest.mark.parametrize(
+    ("depuis", "heure_utc"),
+    [
+        (pendulum.datetime(2026, 12, 17, 17, tz="Europe/Paris"), 6),  # hiver, CET
+        (pendulum.datetime(2026, 7, 1, 17, tz="Europe/Paris"), 5),  # été, CEST
+    ],
+)
+def test_prochain_run_a_7h_heure_de_paris(dag: Any, depuis: Any, heure_utc: int) -> None:
+    """Calcule le prochain run comme le scheduler : 7 h à Paris, été comme hiver.
+
+    Le DAG chargé hors d'Airflow décrit le planning (classe du SDK) ; le
+    calcul est fait par la classe du cœur, construite avec les mêmes
+    paramètres.
+    """
+    from airflow.timetables.base import TimeRestriction
+    from airflow.timetables.trigger import CronTriggerTimetable
+
+    tt = dag.timetable
+    coeur = CronTriggerTimetable(tt.expression, timezone=str(tt.timezone), interval=tt.interval)
+    info = coeur.next_dagrun_info(
+        last_automated_data_interval=None,
+        restriction=TimeRestriction(earliest=depuis, latest=None, catchup=True),
+    )
+    assert info is not None
+    paris = info.run_after.in_tz("Europe/Paris")
+    assert (paris.day, paris.hour, paris.minute) == (depuis.day + 1, 7, 0)
+    assert info.run_after.in_tz("UTC").hour == heure_utc
+    intervalle = info.data_interval
+    assert intervalle is not None
+    assert intervalle.start == intervalle.end == info.run_after
 
 
 def test_relances_par_defaut(dag: Any) -> None:

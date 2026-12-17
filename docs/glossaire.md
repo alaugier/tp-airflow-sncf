@@ -91,11 +91,12 @@ ne fonctionnent que dans la copie locale, pas sur GitHub.
 | **`patch`** (`unittest.mock`) | Remplace un nom (ici `requests.get`) **là où il est cherché à l'appel**, le temps d'un bloc `with`, puis remet l'original, même en cas d'erreur | 14, 15 |
 | **Mock** (`unittest.mock`) | Objet factice qui remplace une dépendance pendant un test (ici `requests.get`) : on teste la logique de la tâche sans réseau, y compris des cas rares comme une réponse vide | 14 |
 | **Code de premier niveau** | Code d'un fichier de DAG hors des fonctions de tâche (imports, constantes) : réexécuté à chaque analyse. Mesuré : pandas et requests importés en tête font passer l'analyse de 0,05 s à 0,08 à 0,12 s | 13 |
-| **Data interval / logical date** | Période de données traitée par un DAG Run, distincte du moment où il s'exécute | *à venir (23)* |
+| **Data interval / logical date** | *Data interval* : période de données qu'un run est censé traiter ; *logical date* : date qui identifie le run. Airflow 2 : un run quotidien part à la **fin** de son intervalle (la veille 7 h → le jour 7 h). Airflow 3 par défaut : un cron est un simple déclencheur, l'intervalle est **vide** (début = fin = heure du déclenchement). Mesuré en section 23 | 23 |
 | **Opérateur `>>`** | Déclare une dépendance : `a >> b` = b après a. Fonctionne aussi entre deux `XComArg` (`total_count >> raw_path`) ; n'ajoute qu'un ordre, aucune donnée n'est transmise. Seule dépendance explicite du DAG SNCF (Q21) | 8, 20 |
 | **BashOperator / EmptyOperator** | Opérateur qui lance une commande shell (le code de sortie 99 fait sauter la tâche) / opérateur qui ne fait rien, utilisé comme point de jonction | 8 |
 | **Modèle Jinja `{{ }}`** | Texte rempli par Airflow à l'exécution de chaque task instance (`{{ task_instance_key_str }}`), à ne pas confondre avec une f-string remplie par Python | 8 |
-| **Cron** | Notation d'un planning en 5 champs : minute, heure, jour du mois, mois, jour de la semaine. `0 0 * * *` = chaque jour à 00:00 | 8 |
+| **Cron** | Notation d'un planning en 5 champs : minute, heure, jour du mois, mois, jour de la semaine. `0 0 * * *` = chaque jour à 00:00 ; `0 7 * * *` = chaque jour à 07:00, dans le fuseau du DAG (Europe/Paris ici : 06:00 UTC l'hiver, 05:00 UTC l'été) | 8, 23 |
+| **`CronTriggerTimetable` / `CronDataIntervalTimetable`** | Les deux façons dont Airflow lit une chaîne cron. *Trigger* (défaut d'Airflow 3, `create_cron_data_intervals=False`) : un run à l'heure dite, sans intervalle. *Data interval* (Airflow 2) : un run à la fin de chaque intervalle, qui couvre la période écoulée | 23 |
 | **Retry** | Nouvelle tentative automatique d'une tâche en échec (`retries`, `retry_delay`). Mesuré en section 22 : avec `retries: 2`, `check_quality` est tentée 3 fois à 2 min d'intervalle, et le run échoue après 4 min 09 s. Chaque tentative a son log (`attempt=N.log`) | 22 |
 | **Sensor** | Tâche qui attend un événement (fichier présent, table disponible…) | support de cours |
 

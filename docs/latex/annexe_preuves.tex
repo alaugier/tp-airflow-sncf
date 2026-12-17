@@ -159,6 +159,13 @@ intermédiaires inchangés, base réécrite avec les mêmes empreintes.}
 du DAG : avec \texttt{AirflowFailException}, une seule tentative de
 \texttt{check\_quality}, et le run échoue en 6~s.}
 
+\subsection{Exécution quotidienne (section 23, Q25, Q26)}
+\preuve{35_planning_quotidien}{Le prochain run calculé par le scheduler :
+18/12 à 06:00~UTC, soit 07:00 à Paris, avec un intervalle de données
+vide.}
+\preuve{36_trigger_ou_intervalle}{Les deux lectures du cron calculées
+par \texttt{scripts/comparer\_plannings.py}, l'hiver et l'été.}
+
 \subsection{Qualité et versions}
-\preuve{07_tests_pytest}{Les tests de non-régression passent (46 au 17/12).}
+\preuve{07_tests_pytest}{Les tests de non-régression passent (49 au 17/12).}
 \preuve{08_releases}{Les releases publiées sur GitHub, une par partie.}

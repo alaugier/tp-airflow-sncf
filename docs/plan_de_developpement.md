@@ -155,6 +155,7 @@ rapport court `docs/latex/rapport.tex` compilé en PDF.
 | 17/12/2026 | 21 (relecture) | Schéma du flux des XComArg dessiné d'après les journaux de l'api-server (API d'exécution), Graph View du rapport recadrée sur deux lignes | Demande de l'utilisateur ; le schéma montre ce qui a été mesuré (5 `POST`, 4 `GET`), pas un fonctionnement supposé |
 | 17/12/2026 | 22 | Règle `station_code_format` faussée sans commit (`[A-Z]{4}`), déclenchement après vérification du code chargé en base ; relance depuis l'interface, 3 tâches cochées | Fichier rétabli par `git checkout`. Mesuré : 3 tentatives identiques (4 min 09 s), tâches aval sans log, base intacte ; relance dans le même run, XCom amont relu. `AirflowFailException` reproposée sur cette mesure, non appliquée sans validation |
 | 17/12/2026 | 22 (validation) | `ValueError` de l'énoncé conservée ; `AirflowFailException` documentée comme alternative, avec code et test | Décision de l'utilisateur : fidélité à l'énoncé. Alternative mesurée sur une copie temporaire du DAG (1 tentative, 6 s, contre 3 et 4 min 09 s), 2 tests qui passent, 9 tests actuels à adapter |
+| 17/12/2026 | 23 | `schedule="0 7 * * *"` ; fuseau laissé au `start_date` (Europe/Paris) ; lecture « déclencheur » d'Airflow 3 conservée ; script `comparer_plannings.py` et deux tests du planning | Mesuré : prochain run le 18/12 à 06:00 UTC = 07:00 Paris, intervalle vide, pas de rattrapage. La lecture « intervalle » d'Airflow 2 ne convient pas à une photographie de l'API (Q26) |
 
 ## Découpage
 
@@ -229,6 +230,9 @@ gantt
     Relecture 20, section 21 (Q22)        :done, p4i, 2026-12-17 14:03, 50m
     Relecture 21, section 22 (Q23, Q24)   :done, p4j, 2026-12-17 14:58, 38m
     v0.4.0                                :milestone, m4, 2026-12-17 16:13, 0m
+    section Partie 5
+    Bilan partie 4                        :done, p5z, 2026-12-17 16:07, 12m
+    Section 23, planification (Q25, Q26)  :done, p5a, 2026-12-17 16:20, 10m
 ```
 
 | Étape | Prévu | Réalisé | Rapport |
@@ -244,6 +248,11 @@ ajoutés en cours de route (glossaire, guide du code, `docs/script/`,
 mémento des commandes, annexes JWT et HMAC, schémas TikZ), de
 vérifications réelles (secret JWT, montages cassés par Git) et de la
 relecture de chaque section.
+
+Fiabilité des heures du réalisé : elles viennent des horodatages des
+preuves et des commits. Or l'horloge de WSL recule quand elle se
+resynchronise avec Windows : `dmesg` compte 17 reculs le 17/12 (section
+21). Les durées du 17/12 sont donc des **minorants**.
 
 ### Reprévu (au 17/12, 16:20, bilan de la partie 4)
 
