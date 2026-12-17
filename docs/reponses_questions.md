@@ -2081,3 +2081,136 @@ premier fichier cassé, sans le mot « airflow », n'a été signalé **ni
 par la commande ni par l'interface**. L'absence d'erreur ne prouve donc
 pas qu'un fichier a été lu : `airflow dags list` doit aussi montrer le
 DAG attendu.
+
+## Section 22 — Provoquer et diagnostiquer un échec
+
+### Ce qui a été fait
+
+1. **Règle faussée temporairement** : `station_code_format` exige 4
+   lettres (`[A-Z]{4}`) au lieu de 3. Cette version n'a jamais été
+   commitée. Avant de déclencher, j'ai attendu que le code fautif soit
+   enregistré en base (table `dag_code`).
+2. **Run déclenché** : `manual__2026-12-17T14:14:42.643743+00:00`, à
+   15:14:42.
+3. **Diagnostic** : Graph View (captures `s22_echec_graph_view.png` et
+   `s22_echec_log.png`), états des tâches (preuve 31), exception
+   retrouvée par `scripts/resumer_logs.py` (preuve 32).
+4. **Règle rétablie** : `git checkout`, le fichier est identique à la
+   version commitée. Le code corrigé a été rechargé à 15:19:25.
+5. **Relance de `check_quality` et de ses tâches aval** depuis
+   l'interface (bouton ↻ « Réinitialiser », raccourci Maj + C), avec
+   seulement les 3 tâches cochées (captures `s22_clear_*.png`). Résultat
+   vérifié en ligne de commande (preuve 33) et dans la Graph View
+   (`s22_relance_graph_view.png`).
+
+### Observations réelles
+
+**L'échec.**
+
+| Tâche | État | Tentatives |
+|---|---|---|
+| `check_api`, `extract_services`, `transform_services` | `success` | 1 |
+| `check_quality` | `failed` | **3**, à 15:14:47, 15:16:49 et 15:18:50 |
+| `load_sqlite`, `validate_business_result` | `upstream_failed` (« Échec en amont ») | **0** : aucun fichier de log |
+
+- Les trois tentatives s'expliquent par `retries: 2` et
+  `retry_delay: 2 min` (section 13). Le run n'échoue qu'au bout de 4 min
+  09 s. Les trois tentatives donnent **le même résultat**, car les
+  données n'ont pas changé :
+  `ValueError: Contrôles en échec : ['station_code_format']`, levée
+  ligne 273 (`raise` de `check_quality`). Les contrôles réussis restent
+  journalisés (`OK - …`), ainsi que celui en échec (`ECHEC -
+  station_code_format`).
+- **La base est intacte** : même inode (472142), dernière modification
+  à 14:34:31, c'est-à-dire au run précédent.
+- **Pas de nouvelle version du DAG** : modifier le corps d'une tâche
+  sans toucher au graphe laisse le DAG en v7. Seul le code source
+  enregistré pour cette version est remplacé.
+
+**La relance depuis `check_quality`.**
+
+- La fenêtre « Réinitialiser » propose « En amont », « En aval »,
+  « Passé », « Futur » et « Réinitialiser uniquement les tâches
+  échouées ». « En amont » + « En aval » ajoute les 6 tâches, « En
+  amont » seul en ajoute 4. Une case par tâche permet ensuite d'affiner
+  la sélection : on a gardé les 3 tâches voulues.
+- **Même run**, et les trois tâches amont n'ont pas été relancées :
+  mêmes horaires (14:14 UTC), un seul log chacune. Le JSON brut (15:14:44)
+  et le Parquet (15:14:46) n'ont pas été réécrits, donc **l'API n'a pas
+  été rappelée**.
+- `check_quality` passe à l'**essai 4** (`attempt=4.log`), en succès. Les
+  deux tâches aval s'exécutent pour la première fois (`attempt=1.log`).
+- Premier appel de la relance, d'après les journaux de l'api-server :
+  `GET /execution/xcoms/…/transform_services/return_value`. L'XCom écrit
+  18 minutes plus tôt par le run en échec est **réutilisé**.
+- La base est réécrite (nouvel inode 472670, 15:33:15) avec les **mêmes
+  empreintes** qu'avant.
+- La relance (3 tâches) dure **3,4 s**, de 14:33:12.8 à 14:33:16.2 UTC.
+
+### Q23 — Pourquoi la tâche de chargement ne doit-elle pas s'exécuter lorsque la qualité échoue ?
+
+Parce que `check_quality` est la **barrière** qui protège la base. Si
+`load_sqlite` s'exécutait quand même :
+
+- **la dernière bonne base serait détruite** : le chargement *remplace*
+  les tables (`if_exists="replace"`, Q19). Des données non conformes
+  (codes de gare invalides, doublons de clé, jeu vide) effaceraient les
+  données valides de la veille, sans possibilité de retour ;
+- **les utilisateurs liraient des données fausses** sans le savoir. La
+  base est le livrable : un tableau de bord ou une analyse s'appuierait
+  sur des agrégats faux (par exemple un doublon compté deux fois dans
+  `service_count`) ;
+- **le run pourrait finir vert** : `validate_business_result` ne vérifie
+  qu'un classement, pas la conformité. L'erreur passerait alors
+  inaperçue.
+
+Mesuré : `load_sqlite` est restée en `upstream_failed`, sans aucun log,
+et la base a gardé son inode et sa date (14:34:31). C'est le
+comportement par défaut d'Airflow (`trigger_rule="all_success"`) : une
+tâche ne démarre que si **toutes** ses tâches amont ont réussi.
+L'exception levée par `check_quality` (Q18) suffit donc à protéger la
+base. L'échec reste visible : tâche rouge, exception dans le log, et
+l'alerte pourra être branchée ensuite.
+
+### Q24 — Quelle différence observez-vous entre relancer tout le DAG et relancer à partir de la tâche en échec ?
+
+| | Tout le DAG (nouveau run, par exemple 14:04) | À partir de `check_quality` (Clear + aval) |
+|---|---|---|
+| Run | **nouveau** `run_id` | **le même** run, qui repasse de `failed` à `success` |
+| Tâches exécutées | 6 | 3 (`check_quality`, `load_sqlite`, `validate_business_result`) |
+| Appel à l'API | oui (3 pages) | **non** |
+| Fichiers JSON et Parquet | réécrits | **ceux du run en échec**, relus |
+| Entrées des tâches | XCom produits dans ce run | XCom **existants** de `transform_services` (`GET` mesuré) |
+| Tentatives | `attempt=1` partout | `check_quality` passe à l'essai **4**, l'historique des échecs reste consultable |
+| Données | photographie **actuelle** de l'API | photographie **du moment de l'échec** |
+| Durée mesurée | 10,5 s | 3,4 s |
+| Code exécuté | code actuel | code actuel aussi (règle corrigée, DAG toujours en v7) |
+
+Relancer à partir de la tâche en échec est **plus rapide et plus
+sobre** : on ne refait pas ce qui a réussi, on ne sollicite pas l'API,
+et l'historique du run garde la trace de l'incident et de sa correction.
+C'est le bon choix quand la cause est dans le code ou la règle, et que
+les données d'entrée sont bonnes.
+
+Relancer tout le DAG est préférable quand **les données elles-mêmes**
+sont en cause (API incomplète ou en panne au moment du run), ou quand on
+veut la photographie du jour.
+
+**Limite constatée** : la relance relit les fichiers par leur chemin,
+et ces chemins sont **fixes** (`services_gare_raw.json`,
+`services_gare_clean.parquet`). Si un autre run était passé entre
+l'échec et la relance, il aurait réécrit le Parquet. `check_quality`
+aurait alors contrôlé les données de l'autre run sous l'identité du
+premier. L'XCom transmet un **chemin**, pas le contenu. Des noms de
+fichier propres à chaque run (par exemple avec la date du run) lèveraient
+cette ambiguïté.
+
+### Proposition (non appliquée) : pas de relance pour un contrôle qualité
+
+Les deux relances automatiques ont coûté 4 minutes sans aucune chance de
+succès : un contrôle qualité sur les mêmes données donne le même
+résultat. Lever `AirflowFailException` au lieu de `ValueError` dans
+`check_quality` ferait échouer la tâche **immédiatement, sans
+relance**, tout en gardant `retries: 2` pour les erreurs passagères
+(réseau, API). Ce changement modifie le comportement du DAG au-delà de
+l'énoncé : il est soumis à validation.

@@ -135,6 +135,7 @@ installé que dans les conteneurs.
 | `airflow dags list -B dags-folder` | Seulement les DAG de notre dossier : écarte les DAG d'exemple (`-B example_dags`) |
 | `airflow dags show sncf_services_gare \| grep -- '->'` | Analyse le fichier et décrit le graphe au format DOT (Graphviz) ; `grep -- '->'` ne garde que les arêtes, une par dépendance. `--` indique à `grep` que `'->'` est un motif, pas une option |
 | `airflow dags trigger <dag_id>` | Déclenche un DAG Run manuel (`manual__…`) |
+| `airflow tasks clear <dag_id> -t '^check_quality$' -d -y` | Réinitialise une tâche et ses tâches aval (`-d`), sans confirmation (`-y`). Sélectionne les runs par **dates** (`-s`, `-e`), pas par `run_id` : pour relancer un run précis, l'interface (bouton ↻, Maj + C) est plus sûre |
 | `airflow dags state <dag_id> '<run_id>'` | État d'un run : `queued`, `running`, `success`, `failed`. Dans une boucle, permet d'attendre la fin du run |
 | `airflow tasks states-for-dag-run <dag_id> '<run_id>' -o plain` | État, début et fin de chaque tâche d'un run |
 | `airflow tasks test <dag_id> <task_id>` | Exécute une seule tâche sans l'enregistrer en base, pour la mise au point *(à venir)* |
@@ -154,6 +155,7 @@ installé que dans les conteneurs.
 |---|---|
 | `docker compose logs airflow-apiserver --since <début> --until <fin> \| grep xcoms` | Appels des tâches à l'API d'exécution pour les XCom : `POST` = écriture d'un retour, `GET` = lecture par la tâche aval |
 | `docker compose exec postgres psql -U airflow -d airflow -c "select task_id, key, value from xcom where run_id='<run>'"` | Les XCom d'un run, lus directement dans la base de métadonnées |
+| `docker compose exec postgres psql -U airflow -d airflow -At -c "select version_number, created_at from dag_version where dag_id='<dag>' order by 1 desc"` | Versions du DAG enregistrées. Modifier le corps d'une tâche sans changer le graphe ne crée pas de version (mesuré en section 22) |
 | `dmesg \| grep "Time jumped backwards"` | Reculs de l'horloge de WSL (resynchronisation avec Windows). Explique des horodatages Airflow incohérents, par exemple une tâche qui finit avant d'avoir commencé |
 | `ls logs/dag_id=sncf_services_gare/run_id=<run>/task_id=*/` | Un fichier `attempt=N.log` par tentative de tâche, monté depuis le conteneur. Format JSON, un événement par ligne |
 | `.venv/bin/python scripts/resumer_logs.py [run_id]` | Messages de notre code et erreurs de chaque tâche du run (dernier run par défaut), en heure de Paris. Voir [la page du script](script/resumer_logs.md) |

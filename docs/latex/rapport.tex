@@ -1014,13 +1014,82 @@ DAG cassé. Limite constatée : un fichier sans les mots
 « airflow » et « dag » est ignoré sans erreur
 (\texttt{dag\_discovery\_safe\_mode}).
 
+\subsection{Échec provoqué et relance (section 22)}\label{sec:echec}
+
+La règle \texttt{station\_code\_format} a été faussée temporairement :
+elle exigeait 4 lettres au lieu de 3. Cette version n'a pas été commitée.
+\texttt{check\_quality} échoue alors trois fois, à 2~minutes
+d'intervalle (\texttt{retries: 2}), chaque fois avec la même
+exception : une \texttt{ValueError} qui nomme le contrôle en échec,
+\texttt{['station\_code\_format']}. Les
+deux tâches suivantes passent en \texttt{upstream\_failed} sans
+s'exécuter : aucun log, et la base garde son inode et sa date
+(figure~\ref{fig:echec}, preuves 31 et 32).
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=0.95\textwidth]{../captures/s22_echec_graph_view_recadre.png}
+\caption{Graph View du run en échec, recadrée sur deux lignes :
+\texttt{check\_quality} en rouge (\texttt{failed}), les deux tâches aval
+en orange (\texttt{upstream\_failed}), jamais exécutées.}
+\label{fig:echec}
+\end{figure}
+
+\paragraph{Q23 : pourquoi ne pas charger.} \texttt{check\_quality} est
+la barrière qui protège la base. Le chargement \emph{remplace} les
+tables : des données non conformes effaceraient la dernière bonne
+version, et les utilisateurs liraient des agrégats faux. La validation
+métier ne contrôle qu'un classement : le run pourrait finir vert sur des
+données fausses. Il suffit que \texttt{check\_quality} lève une
+exception, car la règle par défaut (\texttt{all\_success}) bloque alors
+tout ce qui suit.
+
+\paragraph{Relance.} Une fois la règle rétablie, \texttt{check\_quality}
+et ses tâches aval ont été relancées depuis l'interface (bouton
+« Réinitialiser », Maj+C), dans le même run (preuve 33). La relance
+commence par un \texttt{GET} de l'XCom de \texttt{transform\_services},
+écrit 18~minutes plus tôt.
+
+\begin{table}[htbp]
+\centering\small
+\begin{tabular}{p{3.2cm}p{5cm}p{5.6cm}}
+\toprule
+ & Tout le DAG & À partir de \texttt{check\_quality} \\
+\midrule
+Run & nouveau \texttt{run\_id} & le même, de \texttt{failed} à \texttt{success} \\
+Tâches exécutées & 6 & 3 \\
+Appel à l'API & oui (3 pages) & non \\
+JSON et Parquet & réécrits & ceux du run en échec, relus \\
+Tentatives & essai 1 partout & \texttt{check\_quality} à l'essai 4 \\
+Données & photographie actuelle & photographie du moment de l'échec \\
+Durée mesurée & 10,5~s & 3,4~s \\
+\bottomrule
+\end{tabular}
+\caption{Q24 : relancer tout le DAG ou relancer à partir de la tâche en
+échec (mesuré le 17/12).}
+\label{tab:relance}
+\end{table}
+
+\paragraph{Q24.} Relancer à partir de la tâche en échec ne refait pas ce
+qui a réussi et ne sollicite pas l'API. L'historique du run garde aussi
+la trace de l'incident. C'est le bon choix quand la cause est dans le
+code ou la règle. On relance tout le DAG quand ce sont les données
+d'entrée qui sont en cause. Limite : les chemins de fichiers sont fixes.
+Un autre run passé entre l'échec et la relance aurait réécrit le
+Parquet, et la relance aurait contrôlé ses données.
+
+\paragraph{Proposition.} Les deux relances automatiques ont coûté
+4~minutes sans aucune chance de succès. \texttt{AirflowFailException}
+ferait échouer le contrôle qualité tout de suite, tout en gardant les
+relances pour les erreurs passagères.
+
 \section{Les tests du DAG}\label{sec:tests}
 Un test unitaire appelle la fonction d'une tâche \textbf{hors d'Airflow}.
 La fonction écrite sous \texttt{@task} s'obtient par
 \texttt{dag.get\_task("…")\allowbreak.python\_callable}.
 Tout ce que la tâche touche hors
 d'elle-même est remplacé par une doublure : l'API par un faux
-\texttt{requests.get}, le dossier \texttt{/opt/airflow/data} par un
+\texttt{requests.get}, le dossier \path{/opt/airflow/data} par un
 dossier temporaire, l'XCom par un argument passé à la main. 46 tests
 passent, en 3~s, sans réseau ni conteneur.
 

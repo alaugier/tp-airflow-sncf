@@ -145,3 +145,11 @@ Airflow déduit les dépendances où le retour d'une tâche est passé en argume
 ## Q22
 
 L'interface ne montre une erreur d'import qu'une fois le fichier analysé par le DAG processor et l'erreur enregistrée en base : 119 s mesurées, jusqu'à 300 s pour un nouveau fichier. `list-import-errors -l` analyse les fichiers à la demande : l'erreur apparaît en 7 s avec la trace complète. La commande renvoie le code 1 en cas d'erreur, et peut donc bloquer un DAG cassé dans une CI. Attention : un fichier sans les mots « airflow » et « dag » est ignoré sans erreur.
+
+## Q23
+
+`check_quality` est la barrière qui protège la base. Le chargement remplace les tables : des données non conformes effaceraient la dernière bonne version, et les utilisateurs liraient des agrégats faux sans le savoir. La validation métier, qui ne contrôle qu'un classement, pourrait même finir verte. Mesuré : avec la règle faussée, `load_sqlite` reste en `upstream_failed`, sans aucun log, et la base garde son inode et sa date. C'est la règle par défaut d'Airflow (`all_success`).
+
+## Q24
+
+Tout relancer crée un nouveau run : les 6 tâches, un nouvel appel à l'API, de nouveaux fichiers (10,5 s). Relancer à partir de `check_quality` reste dans le même run : 3 tâches seulement, sans appel à l'API, avec les fichiers et l'XCom de `transform_services` déjà produits (3,4 s). `check_quality` passe à l'essai 4, et l'historique garde la trace de l'échec. Limite : les chemins de fichiers étant fixes, un autre run intercalé aurait remplacé les données relues.

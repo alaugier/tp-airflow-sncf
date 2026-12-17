@@ -146,6 +146,16 @@ par \texttt{scripts/resumer\_logs.py}.}
 le dossier sur le moment et montre la trace complète, alors que la base
 de métadonnées ne connaît pas encore l'erreur.}
 
+\subsection{Échec provoqué et relance (section 22, Q23, Q24)}
+\preuve{31_echec_qualite}{Règle faussée : \texttt{check\_quality} en
+échec après trois tentatives, les tâches aval en
+\texttt{upstream\_failed} sans log, la base intacte (même inode).}
+\preuve{32_logs_echec}{L'exception, identique aux trois tentatives,
+retrouvée par \texttt{scripts/resumer\_logs.py}.}
+\preuve{33_relance_aval}{Relance de \texttt{check\_quality} et de ses
+tâches aval dans le même run : essai 4, tâches amont et fichiers
+intermédiaires inchangés, base réécrite avec les mêmes empreintes.}
+
 \subsection{Qualité et versions}
 \preuve{07_tests_pytest}{Les tests de non-régression passent (46 au 17/12).}
 \preuve{08_releases}{Les releases publiées sur GitHub, une par partie.}

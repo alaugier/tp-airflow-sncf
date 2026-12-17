@@ -96,7 +96,7 @@ ne fonctionnent que dans la copie locale, pas sur GitHub.
 | **BashOperator / EmptyOperator** | Opérateur qui lance une commande shell (le code de sortie 99 fait sauter la tâche) / opérateur qui ne fait rien, utilisé comme point de jonction | 8 |
 | **Modèle Jinja `{{ }}`** | Texte rempli par Airflow à l'exécution de chaque task instance (`{{ task_instance_key_str }}`), à ne pas confondre avec une f-string remplie par Python | 8 |
 | **Cron** | Notation d'un planning en 5 champs : minute, heure, jour du mois, mois, jour de la semaine. `0 0 * * *` = chaque jour à 00:00 | 8 |
-| **Retry** | Nouvelle tentative automatique d'une tâche en échec (`retries`, `retry_delay`) | *à venir (24)* |
+| **Retry** | Nouvelle tentative automatique d'une tâche en échec (`retries`, `retry_delay`). Mesuré en section 22 : avec `retries: 2`, `check_quality` est tentée 3 fois à 2 min d'intervalle, et le run échoue après 4 min 09 s. Chaque tentative a son log (`attempt=N.log`) | 22 |
 | **Sensor** | Tâche qui attend un événement (fichier présent, table disponible…) | support de cours |
 
 ## Concepts Docker
@@ -139,6 +139,9 @@ ne fonctionnent que dans la copie locale, pas sur GitHub.
 | **Inférence de type** (`dtype`) | pandas devine le type d'une colonne à la lecture. Mesuré : `read_json` transforme des codes « 001 », « 002 » en entiers 1, 2. `dtype=False` garde tout en texte | 16 |
 | **XComArg** | Ce que renvoie l'appel d'une tâche dans le corps du DAG : une référence vers l'XCom futur, pas la valeur. Passée en argument d'une autre tâche, elle crée la dépendance et sera remplacée par la valeur à l'exécution. Une tâche qui ne reçoit aucun `XComArg` n'a aucune tâche amont déduite (mesuré, Q21) | 16, 20 |
 | **API d'exécution (*Execution API*)** | Interface de l'api-server (`/execution/…`) par laquelle, dans Airflow 3, les tâches lisent et écrivent états et XCom : le worker n'accède pas directement à la base. Mesuré : un `POST /execution/xcoms/…` par retour, un `GET` par tâche aval | 21 |
+| **`upstream_failed`** (« Échec en amont ») | État d'une tâche qui ne s'exécute pas parce qu'une tâche amont a échoué. Elle n'a ni log ni effet : en section 22, `load_sqlite` n'a pas touché la base | 22 |
+| **Règle de déclenchement (`trigger_rule`)** | Condition de démarrage d'une tâche selon l'état de ses tâches amont. Par défaut `all_success` : toutes doivent avoir réussi | 22 |
+| **Clear (« Réinitialiser »)** | Remet des instances de tâche à zéro pour qu'Airflow les relance **dans le même run**. Options : En amont, En aval, Passé, Futur, uniquement les échouées. Le numéro d'essai continue (essai 4 en section 22) | 22 |
 | **`AirflowFailException`** | Exception d'Airflow (`airflow.sdk.exceptions`) qui fait échouer une tâche **sans relance** : adaptée à une erreur qui se reproduira à l'identique, comme un contrôle qualité | 17 |
 | **`nunique` / `count` / `size`** | Valeurs distinctes / valeurs non nulles / lignes d'un groupe (SQL : `COUNT(DISTINCT c)`, `COUNT(c)`, `COUNT(*)`). La diversité se mesure avec `nunique` (Q20) | 18 |
 | **MCD / MLD / MPD** | Modèles conceptuel (entités, associations, cardinalités ; l'attribut **identifiant**), logique (relations, clés primaires et étrangères), physique (le SQL d'un SGBD précis). Voir [modelisation_donnees.md](modelisation_donnees.md) | 18 |
