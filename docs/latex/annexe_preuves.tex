@@ -155,6 +155,9 @@ retrouvée par \texttt{scripts/resumer\_logs.py}.}
 \preuve{33_relance_aval}{Relance de \texttt{check\_quality} et de ses
 tâches aval dans le même run : essai 4, tâches amont et fichiers
 intermédiaires inchangés, base réécrite avec les mêmes empreintes.}
+\preuve{34_fail_exception}{Alternative mesurée sur une copie temporaire
+du DAG : avec \texttt{AirflowFailException}, une seule tentative de
+\texttt{check\_quality}, et le run échoue en 6~s.}
 
 \subsection{Qualité et versions}
 \preuve{07_tests_pytest}{Les tests de non-régression passent (46 au 17/12).}

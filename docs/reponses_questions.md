@@ -2205,12 +2205,18 @@ premier. L'XCom transmet un **chemin**, pas le contenu. Des noms de
 fichier propres à chaque run (par exemple avec la date du run) lèveraient
 cette ambiguïté.
 
-### Proposition (non appliquée) : pas de relance pour un contrôle qualité
+### Alternative documentée : `AirflowFailException` (non appliquée)
 
-Les deux relances automatiques ont coûté 4 minutes sans aucune chance de
-succès : un contrôle qualité sur les mêmes données donne le même
-résultat. Lever `AirflowFailException` au lieu de `ValueError` dans
-`check_quality` ferait échouer la tâche **immédiatement, sans
-relance**, tout en gardant `retries: 2` pour les erreurs passagères
-(réseau, API). Ce changement modifie le comportement du DAG au-delà de
-l'énoncé : il est soumis à validation.
+Décision du 17/12 : le DAG garde la `ValueError` de l'énoncé, et
+l'alternative est documentée avec son code et son test.
+
+Mesuré sur une copie temporaire du DAG, supprimée ensuite (preuve 34) :
+avec `AirflowFailException`, `check_quality` échoue en **une seule
+tentative**, et le run échoue en **6 s** au lieu de 4 min 09 s. Les
+tâches aval sont en `upstream_failed` comme avant, avec le même message.
+Les relances (`retries: 2`) restent disponibles pour les erreurs
+passagères des autres tâches. Les 2 tests de l'alternative passent. En
+revanche, 9 tests actuels attendent une `ValueError`, dont
+`AirflowFailException` n'hérite pas : il faudrait les adapter. Le
+détail est dans [docs/script/sncf_services_gare.md](script/sncf_services_gare.md),
+section 22.

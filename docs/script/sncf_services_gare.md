@@ -728,3 +728,90 @@ tournerait même si le contrôle de l'API échoue.
 `# type: ignore[arg-type]` : pour mypy, `raw_path` est le retour déclaré
 de `extract_services`, un `str`… mais à l'analyse c'est un `XComArg`.
 Le commentaire fait taire cette seule erreur, sur cette seule ligne.
+
+## Section 22 — Alternative à la `ValueError` : `AirflowFailException`
+
+Le DAG garde la `ValueError` de l'énoncé, par fidélité au sujet. Cette
+section documente l'alternative : elle a été mesurée, mais n'est pas
+appliquée.
+
+### Le constat
+
+Avec `retries: 2`, un contrôle qualité en échec est tenté **3 fois**, à
+2 minutes d'intervalle. Le run n'échoue qu'au bout de 4 min 09 s
+(section 22, preuve 31). Les trois tentatives donnent le même résultat,
+car elles portent sur les mêmes données : les relances retardent
+l'échec, et donc l'alerte, sans aucune chance de succès.
+
+### Le changement proposé
+
+Une seule ligne de `check_quality` change :
+
+```python
+        if failed:
+            from airflow.sdk.exceptions import AirflowFailException
+
+            raise AirflowFailException(f"Contrôles en échec : {failed}")
+```
+
+`AirflowFailException` signale à Airflow que la tâche doit échouer **sans
+relance**. `retries: 2` reste valable pour toutes les autres erreurs :
+une coupure réseau ou une API momentanément indisponible dans
+`check_api` ou `extract_services` méritent, elles, une nouvelle
+tentative.
+
+### Mesuré (17/12)
+
+Une copie temporaire du DAG (`zz_essai_fail_exception`) a été exécutée
+dans Airflow. Elle avait son propre dossier de données, la règle faussée
+et `AirflowFailException`. Copie, DAG, données et logs ont été
+supprimés ensuite. La vraie base n'a pas été touchée (même inode).
+
+| | `ValueError` (énoncé) | `AirflowFailException` |
+|---|---|---|
+| Tentatives de `check_quality` | 3 | **1** (`attempt=1.log`) |
+| Temps avant l'échec du run | 4 min 09 s | **6 s** |
+| Tâches aval | `upstream_failed` | `upstream_failed` |
+| Message | `Contrôles en échec : ['station_code_format']` | identique |
+
+Preuve 34 : états des tâches, une seule tentative,
+`AirflowFailException : Contrôles en échec : ['station_code_format']`.
+
+### Le test qui l'accompagnerait
+
+```python
+def test_check_quality_echoue_sans_relance(dag: Any, tmp_path: Path) -> None:
+    """Un contrôle en échec lève AirflowFailException : Airflow ne relance pas la tâche."""
+    from airflow.sdk.exceptions import AirflowFailException
+
+    chemin = _ecrire_propre(tmp_path, [_ligne(code="AB1")])
+    with pytest.raises(AirflowFailException, match="station_code_format"):
+        dag.get_task("check_quality").python_callable(chemin)
+
+
+def test_check_quality_garde_les_relances_pour_le_reste(dag: Any) -> None:
+    """Les relances restent configurées pour les erreurs passagères (API, réseau)."""
+    assert dag.get_task("check_quality").retries == 2
+```
+
+Exécutés sur une copie du DAG où seule l'exception change : **2 passed**.
+
+### Ce que l'alternative coûterait
+
+`AirflowFailException` n'hérite **pas** de `ValueError`. Sa lignée,
+vérifiée, est `AirflowFailException → AirflowException → Exception`.
+Lancée sur la version modifiée, la suite de tests actuelle donne
+**9 échecs** : les 8 cas de `test_check_quality_echoue_et_nomme_le_controle`
+et `test_check_quality_liste_tous_les_controles_en_echec`, qui attendent
+`pytest.raises(ValueError)`. Il faudrait les adapter.
+
+Le test unitaire vérifie l'exception levée, pas l'absence de relance :
+celle-ci est un comportement de l'ordonnanceur, que seul le run réel
+mesure.
+
+### Conclusion
+
+Pour un pipeline en production, l'alternative est préférable : l'échec
+est signalé 4 minutes plus tôt, sans consommer de créneau du worker pour
+rien. Dans ce TP, la `ValueError` de l'énoncé est conservée, et
+l'alternative reste une remarque argumentée.

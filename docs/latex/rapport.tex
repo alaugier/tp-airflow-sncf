@@ -1078,10 +1078,14 @@ d'entrée qui sont en cause. Limite : les chemins de fichiers sont fixes.
 Un autre run passé entre l'échec et la relance aurait réécrit le
 Parquet, et la relance aurait contrôlé ses données.
 
-\paragraph{Proposition.} Les deux relances automatiques ont coûté
-4~minutes sans aucune chance de succès. \texttt{AirflowFailException}
-ferait échouer le contrôle qualité tout de suite, tout en gardant les
-relances pour les erreurs passagères.
+\paragraph{Alternative documentée.} Les deux relances automatiques ont
+coûté 4~minutes sans aucune chance de succès. Avec
+\texttt{AirflowFailException}, mesuré sur une copie temporaire du DAG,
+le contrôle échoue en une seule tentative, et le run en 6~s
+(preuve 34). Les relances restent disponibles pour les erreurs
+passagères. Le DAG garde la \texttt{ValueError} de l'énoncé :
+l'alternative obligerait aussi à adapter 9 tests, car
+\texttt{AirflowFailException} n'hérite pas de \texttt{ValueError}.
 
 \section{Les tests du DAG}\label{sec:tests}
 Un test unitaire appelle la fonction d'une tâche \textbf{hors d'Airflow}.

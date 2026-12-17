@@ -136,6 +136,8 @@ installé que dans les conteneurs.
 | `airflow dags show sncf_services_gare \| grep -- '->'` | Analyse le fichier et décrit le graphe au format DOT (Graphviz) ; `grep -- '->'` ne garde que les arêtes, une par dépendance. `--` indique à `grep` que `'->'` est un motif, pas une option |
 | `airflow dags trigger <dag_id>` | Déclenche un DAG Run manuel (`manual__…`) |
 | `airflow tasks clear <dag_id> -t '^check_quality$' -d -y` | Réinitialise une tâche et ses tâches aval (`-d`), sans confirmation (`-y`). Sélectionne les runs par **dates** (`-s`, `-e`), pas par `run_id` : pour relancer un run précis, l'interface (bouton ↻, Maj + C) est plus sûre |
+| `airflow dags reserialize -B dags-folder` | Analyse les fichiers et enregistre les DAG en base **tout de suite**, sans attendre le passage du DAG processor (300 s pour un nouveau fichier) |
+| `airflow dags delete <dag_id> -y` | Supprime un DAG et son historique de la base (ici la copie d'essai : « Removed 14 record(s) »). Ne supprime pas le fichier |
 | `airflow dags state <dag_id> '<run_id>'` | État d'un run : `queued`, `running`, `success`, `failed`. Dans une boucle, permet d'attendre la fin du run |
 | `airflow tasks states-for-dag-run <dag_id> '<run_id>' -o plain` | État, début et fin de chaque tâche d'un run |
 | `airflow tasks test <dag_id> <task_id>` | Exécute une seule tâche sans l'enregistrer en base, pour la mise au point *(à venir)* |

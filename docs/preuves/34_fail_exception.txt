@@ -1,0 +1,11 @@
+# 17/12/2026 15:56:59 CET | code de sortie : 0 | avertissements FERNET_KEY masqués : 0
+alaugier@GIGABYTE:~/projets/data_eng/tp_airflow_sncf$ docker compose exec airflow-scheduler airflow tasks states-for-dag-run zz_essai_fail_exception 'manual__2026-12-17T14:56:40.423499+00:00' -o plain; ls logs/dag_id=zz_essai_fail_exception/run_id=manual__2026-12-17T14:56:40.423499+00:00/task_id=check_quality/; grep -h '"level":"error"' logs/dag_id=zz_essai_fail_exception/run_id=manual__2026-12-17T14:56:40.423499+00:00/task_id=check_quality/attempt=1.log | .venv/bin/python -c "import sys, json; e = json.loads(sys.stdin.readline()); d = e['error_detail'][0]; print(e['event'], '->', d['exc_type'], ':', d['exc_value'])"
+dag_id                   logical_date    task_id                   state            start_date                        end_date
+zz_essai_fail_exception                  check_quality             failed           2026-12-17T14:56:45.049221+00:00  2026-12-17T14:56:45.384435+00:00
+zz_essai_fail_exception                  check_api                 success          2026-12-17T14:56:40.975632+00:00  2026-12-17T14:56:41.686310+00:00
+zz_essai_fail_exception                  extract_services          success          2026-12-17T14:56:41.936303+00:00  2026-12-17T14:56:42.918949+00:00
+zz_essai_fail_exception                  transform_services        success          2026-12-17T14:56:43.081808+00:00  2026-12-17T14:56:44.242251+00:00
+zz_essai_fail_exception                  load_sqlite               upstream_failed  2026-12-17T14:56:45.450447+00:00  2026-12-17T14:56:45.450447+00:00
+zz_essai_fail_exception                  validate_business_result  upstream_failed  2026-12-17T14:56:46.511050+00:00  2026-12-17T14:56:46.511050+00:00
+attempt=1.log
+Task failed with exception -> AirflowFailException : Contrôles en échec : ['station_code_format']
