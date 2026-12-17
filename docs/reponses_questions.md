@@ -1984,8 +1984,9 @@ l'utilisateur `airflow` avec le bouton **Déclencher**. Il réussit en
 6,6 s selon l'interface. Les six tâches sont en succès, la base garde
 les trois mêmes empreintes, et les fichiers de `data/` ont de nouveaux
 inodes. Le log de `validate_business_result` ouvert dans l'interface
-montre le top 10 (captures `s21_run_interface.png` et
-`s21_log_validate.png`).
+montre le top 10. Captures : `s21_graph_view.png` (**livrable** :
+Graph View, six tâches en succès), `s21_run_interface.png` (Grid View et
+liste des tâches) et `s21_log_validate.png` (log dans l'interface).
 
 **Anomalie observée : des horodatages qui reculent.** Dans la liste des
 tâches, `check_quality` n'a pas de durée. En ligne de commande, la tâche

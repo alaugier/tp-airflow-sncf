@@ -925,6 +925,23 @@ Tâche & Début → fin (Paris) & Message métier \\
 \label{tab:run}
 \end{table}
 
+Le même DAG, déclenché depuis l'interface à 14:34, réussit lui aussi
+(figure~\ref{fig:graphview}). La base garde les mêmes empreintes.
+Dans ce run, l'horloge de WSL recule pendant \texttt{check\_quality} :
+la tâche semble finir 1,6~s avant d'avoir commencé, et l'interface
+n'affiche pas sa durée. Les dépendances, elles, sont respectées : la
+tâche lit le fichier que la précédente vient d'écrire.
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=\textwidth]{../captures/s21_graph_view_recadre.png}
+\caption{Graph View du run déclenché depuis l'interface (recadrée ;
+capture entière, avec le log de \texttt{validate\_business\_result} :
+\texttt{docs/captures/s21\_graph\_view.png}) : les six tâches en succès,
+enchaînées.}
+\label{fig:graphview}
+\end{figure}
+
 \paragraph{Q22 : erreurs d'import.} L'interface ne montre une erreur
 qu'une fois que le DAG processor a analysé le fichier et l'a enregistrée
 en base. Il cherche les nouveaux fichiers toutes les 300~s.

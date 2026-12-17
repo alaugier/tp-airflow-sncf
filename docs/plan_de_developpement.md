@@ -223,7 +223,7 @@ gantt
     Section 19, notebook SQL              :done, p4f, 2026-12-17 09:23, 26m
     Section 19, corrections et questions  :done, p4g, 2026-12-17 11:44, 10m
     Section 20, dépendances (Q21)         :done, p4h, 2026-12-17 12:22, 6m
-    Relecture 20, section 21 (Q22)        :done, p4i, 2026-12-17 14:03, 20m
+    Relecture 20, section 21 (Q22)        :done, p4i, 2026-12-17 14:03, 50m
 ```
 
 | Étape | Prévu | Réalisé | Rapport |

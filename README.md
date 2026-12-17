@@ -43,7 +43,7 @@ Suivi détaillé : [tableau Kanban](https://github.com/users/alaugier/projects/6
 |---|---|---|
 | DAG du pipeline | `dags/sncf_services_gare.py` | 🔄 structure, `check_api`, `extract_services`, `transform_services`, `check_quality`, `load_sqlite` et `validate_business_result`, dépendances (sections 13 à 20) |
 | Base SQLite | `data/sncf_services_gare.db` | ✅ 3 tables chargées (section 18) ; modèle de données : [docs/modelisation_donnees.md](docs/modelisation_donnees.md) |
-| Capture de la Graph View après exécution réussie | `docs/captures/` | 🔄 DAG de prise en main : [s10_graphe_termine.png](docs/captures/s10_graphe_termine.png) ; DAG SNCF à venir (section 21) |
+| Capture de la Graph View après exécution réussie | `docs/captures/` | ✅ DAG SNCF : [s21_graph_view.png](docs/captures/s21_graph_view.png) (run du 17/12, 14:34) ; DAG de prise en main : [s10_graphe_termine.png](docs/captures/s10_graphe_termine.png) |
 | Réponses aux questions Q1 à Q35 | [docs/reponses_questions.md](docs/reponses_questions.md) | 🔄 Q1 à Q22 |
 
 **Rendu pour les formateurs** : des réponses courtes (5 lignes au plus),
