@@ -539,6 +539,13 @@ plus 350, et `ZZZ` (rang 17 575) reste libre pour la ligne insérée.
 | `…_charge_trois_tables_a_leur_grain` | Ablon : Piano et Baby-foot ; Nantes : Piano | 3 faits ; Ablon 2 services, Nantes 1 ; Piano dans 2 gares ; les deux agrégats totalisent 3 |
 | `…_rejoue_sans_doublon` | le même fichier chargé deux fois | tables identiques, 2 faits et non 4 (Q19) |
 | `…_remplace_l_etat_precedent` | Ablon et Nantes, puis Ablon seule | Nantes a disparu des deux tables : le remplacement suit la source |
+| `…_echec_en_cours_laisse_l_ancienne_base` | un premier chargement réussi, puis un second où `DataFrame.to_sql` échoue sur la 3e table | les trois tables sont celles d'avant, aucun `.tmp` ne reste. Échoue sur l'ancien code (vérifié) |
+
+`to_sql_en_panne(self, name, *args, **kwargs)` remplace la **méthode**
+`DataFrame.to_sql` : comme c'est une méthode, le premier argument
+`self` est le DataFrame ; `name` est le nom de la table. Elle lève une
+erreur pour `agg_services_par_type` et appelle la vraie méthode pour les
+autres.
 
 `par_gare.loc["ABL", "service_count"]` : après `set_index("station_code")`,
 `.loc[ligne, colonne]` lit une case par son étiquette.
@@ -571,6 +578,35 @@ monkeypatch.setattr(pd, "read_sql_query", espion)
 - `(resultat,) = lus` : vérifie au passage qu'il y a eu **exactement**
   une requête.
 
+### Le lien entre `espion` et `validate_business_result`
+
+Le test n'appelle jamais `espion` lui-même, et la tâche ne connaît pas
+`espion`. Le lien passe par le **module pandas**, un objet unique partagé
+par tout le programme :
+
+```text
+test                         module pandas (sys.modules)        tâche
+ │ monkeypatch.setattr ───────► read_sql_query = espion
+ │ fonction(chemin) ──────────────────────────────────────────► import pandas as pd
+ │                                                               (même objet, déjà modifié)
+ │                              espion ◄──────────────────────── pd.read_sql_query(…)
+ │                              │ original(…) : vraie requête
+ │                              │ lus.append(résultat)
+ │                              └─ renvoie le résultat ────────► result = …
+ │ lus[0] ◄── lecture du résultat gardé
+```
+
+1. `import pandas as pd` ne recharge pas pandas : Python renvoie le
+   module déjà chargé (rangé dans `sys.modules`), celui que la fixture a
+   modifié.
+2. `pd.read_sql_query` est cherché **au moment de l'appel** : la tâche
+   trouve `espion`.
+3. `espion` reçoit les arguments de la tâche (`*args, **kwargs`) et les
+   transmet tels quels à la vraie fonction, gardée dans `original`.
+
+Démonstration exécutée (17/12) : `espion` reçoit `2 positionnels,
+['params']` (la requête et la connexion, puis `params=` par mot-clé).
+
 `_base_de_gares(charger, dossier, nombre)` construit une vraie base avec
 `load_sqlite` : la gare de rang `i` propose `1 + i // 3` types de service
 (4 au plus). Sur 12 gares, les diversités sont 1, 1, 1, 2, 2, 2, 3, 3, 3,
@@ -581,3 +617,4 @@ monkeypatch.setattr(pd, "read_sql_query", espion)
 | `…_garde_les_dix_gares_les_plus_diverses` | 12 gares | 10 lignes, diversités décroissantes, les trois premières à 4 |
 | `…_accepte_moins_de_dix_gares` | 3 gares | 3 lignes, pas d'échec : 10 est un maximum |
 | `…_echoue_au_dela_de_dix_lignes` | `read_sql_query` remplacée par une fonction qui renvoie 11 lignes | `ValueError` « 11 lignes » |
+| `…_departage_les_egalites_par_le_nom` | 11 gares de même diversité, insérées dans l'ordre alphabétique **inverse** (`reversed`) | les 10 premières par ordre alphabétique. Sans `station` dans le `ORDER BY`, SQLite renverrait l'ordre physique : le test échoue sur l'ancien code (vérifié) |

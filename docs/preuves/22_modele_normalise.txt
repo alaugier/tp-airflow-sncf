@@ -1,9 +1,11 @@
-# 17/12/2026 09:16:55 CET | code de sortie : 0 | avertissements FERNET_KEY masqués : 0
+# 17/12/2026 11:49:35 CET | code de sortie : 0 | avertissements FERNET_KEY masqués : 0
 alaugier@GIGABYTE:~/projets/data_eng/tp_airflow_sncf$ .venv/bin/python scripts/verifier_modele.py
 gare : 202 lignes
 type_service : 6 lignes
 proposer : 252 lignes
 clés étrangères orphelines : []
+gares sans service : []
+types sans gare : []
 vue agg_services_par_gare identique à la table du DAG : True
 vue agg_services_par_type identique à la table du DAG : True
 refusé (code en minuscules) : CHECK constraint failed: code_gare GLOB '[A-Z][A-Z][A-Z]'
@@ -12,3 +14,6 @@ refusé (code avec un chiffre) : CHECK constraint failed: code_gare GLOB '[A-Z][
 refusé (gare inconnue) : FOREIGN KEY constraint failed
 refusé (doublon de clé) : UNIQUE constraint failed: proposer.code_gare, proposer.libelle_service
 refusé (date invalide) : CHECK constraint failed: date(date_photographie) IS date_photographie
+refusé (suppression d'une gare encore proposée) : FOREIGN KEY constraint failed
+accepté (gare sans service), détecté : ['ZZZ']
+accepté sans PRAGMA foreign_keys, détecté : [('proposer', 253, 'gare', 1)]

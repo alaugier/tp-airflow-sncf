@@ -1,0 +1,20 @@
+# 17/12/2026 11:48:33 CET | code de sortie : 0 | avertissements FERNET_KEY masqués : 0
+alaugier@GIGABYTE:~/projets/data_eng/tp_airflow_sncf$ docker compose exec -T airflow-scheduler airflow tasks states-for-dag-run sncf_services_gare manual__2026-12-17T10:48:10.972367+00:00 -o plain | awk 'NR==1 {print $3, $4; next} {print $2, $3}'; ls -li --time-style=+%T data/; .venv/bin/python scripts/inspecter_base.py | grep empreinte; .venv/bin/python -c "import json, sys; [print(json.loads(l)['event']) for l in open(sys.argv[1]) if 'Top 10' in l]" 'logs/dag_id=sncf_services_gare/run_id=manual__2026-12-17T10:48:10.972367+00:00/task_id=validate_business_result/attempt=1.log' | tail -4
+task_id state
+transform_services success
+check_quality success
+load_sqlite success
+validate_business_result success
+check_api success
+extract_services success
+total 80
+55589 -rw-rw-r-- 1 alaugier root  7509 11:48:16 services_gare_clean.parquet
+55586 -rw-rw-r-- 1 alaugier root 28235 11:48:14 services_gare_raw.json
+88628 -rw-r--r-- 1 alaugier root 40960 11:48:15 sncf_services_gare.db
+fact_services_gare : 252 lignes, empreinte a7b8f23dc5c0091b
+agg_services_par_gare : 202 lignes, empreinte 184037bcc062390a
+agg_services_par_type : 6 lignes, empreinte e5488270dbaf3d37
+                          Nantes          NTS              3                   3
+              Nîmes Pont-du-Gard          NIM              3                   3
+             Aix-en-Provence TGV          AXV              2                   2
+               Angers Saint-Laud          ASL              2                   2

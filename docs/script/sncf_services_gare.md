@@ -564,10 +564,17 @@ def load_sqlite(clean_path: str) -> str:
         service_count=("station_code", "size"),
         station_count=("station_code", "nunique"),
     )
-    with closing(sqlite3.connect(DB_FILE)) as conn:
-        df.to_sql("fact_services_gare", conn, if_exists="replace", index=False)
-        by_station.to_sql("agg_services_par_gare", conn, if_exists="replace", index=False)
-        by_type.to_sql("agg_services_par_type", conn, if_exists="replace", index=False)
+    tmp_file = DB_FILE.with_name(DB_FILE.name + ".tmp")
+    tmp_file.unlink(missing_ok=True)
+    try:
+        with closing(sqlite3.connect(tmp_file)) as conn:
+            df.to_sql("fact_services_gare", conn, if_exists="replace", index=False)
+            by_station.to_sql("agg_services_par_gare", conn, if_exists="replace", index=False)
+            by_type.to_sql("agg_services_par_type", conn, if_exists="replace", index=False)
+        tmp_file.replace(DB_FILE)
+    except Exception:
+        tmp_file.unlink(missing_ok=True)
+        raise
     return str(DB_FILE)
 ```
 
@@ -622,6 +629,26 @@ ferme pas la connexion. `contextlib.closing(objet)` est un gestionnaire
 qui appelle `objet.close()` à la sortie : `with closing(sqlite3.connect(…)) as
 conn:` garantit la fermeture, même en cas d'erreur.
 
+### 4. Un chargement atomique : base temporaire, puis substitution
+
+Ajouté après relecture (17/12). pandas **valide** chaque `to_sql` dès
+qu'il se termine : un rollback n'a donc plus rien à annuler. Mesuré, en
+faisant échouer le deuxième `to_sql` : le fait est déjà remplacé, et la
+table en échec reste **vide** (supprimée et recréée, seule l'insertion
+est annulée).
+
+| Ligne | Rôle |
+|---|---|
+| `DB_FILE.with_name(DB_FILE.name + ".tmp")` | Même dossier, nom `sncf_services_gare.db.tmp` |
+| `tmp_file.unlink(missing_ok=True)` | Supprime un `.tmp` laissé par un arrêt brutal ; `missing_ok=True` : pas d'erreur s'il n'existe pas |
+| `sqlite3.connect(tmp_file)` | Les trois tables sont écrites dans la base **temporaire** ; la base livrée n'est pas touchée |
+| `tmp_file.replace(DB_FILE)` | Renomme le `.tmp` en `sncf_services_gare.db`, en écrasant l'ancienne base, **en une seule opération** du système de fichiers. Un lecteur voit l'ancienne base ou la nouvelle, jamais un mélange |
+| `except Exception: … raise` | En cas d'échec : supprime le `.tmp`, puis relance la **même** exception (`raise` seul), pour que la tâche échoue et soit relancée |
+
+Le renommage n'est atomique qu'au sein d'un même système de fichiers,
+d'où le `.tmp` dans le même dossier. Preuve 24 : après un run, la base a
+un nouvel inode (46818 → 88628), c'est bien un autre fichier.
+
 ## Section 19 — Tâche `validate_business_result`
 
 ```python
@@ -635,7 +662,7 @@ def validate_business_result(database_path: str) -> None:
     query = """
     SELECT station, station_code, service_count, service_type_count
     FROM agg_services_par_gare
-    ORDER BY service_type_count DESC, service_count DESC
+    ORDER BY service_type_count DESC, service_count DESC, station
     LIMIT ?
     """
     with closing(sqlite3.connect(database_path)) as conn:
@@ -650,7 +677,7 @@ def validate_business_result(database_path: str) -> None:
 | Élément | Sens |
 |---|---|
 | `-> None` | La tâche ne renvoie rien : aucun XCom `return_value` n'est écrit (le log de fin affiche `Returned value was: None`) |
-| `ORDER BY a DESC, b DESC` | Trie sur `a` décroissant ; `b` ne sert qu'à départager les lignes égales sur `a`. Entre lignes égales sur **tous** les critères, l'ordre n'est pas garanti |
+| `ORDER BY a DESC, b DESC, station` | Trie sur `a` décroissant ; `b` départage les égalités sur `a`, puis `station` (croissant) celles qui restent. Entre lignes égales sur **tous** les critères, SQL ne garantit aucun ordre : le nom, unique, supprime toute égalité (ajouté après relecture : 32 gares étaient à égalité au 10e rang) |
 | `LIMIT ?` + `params=(TOP_N,)` | Le `?` est remplacé par la valeur de `TOP_N` par SQLite. La limite de la requête et celle du contrôle viennent de la même constante |
 | `pd.read_sql_query(requête, conn)` | Exécute la requête et renvoie le résultat en DataFrame, colonnes nommées comme dans le `SELECT` |
 | `result.to_string(index=False)` | Le tableau en texte aligné, sans la colonne de numéros de ligne ; `\n` le place sous le titre dans le log |

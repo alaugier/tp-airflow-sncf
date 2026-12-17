@@ -17,6 +17,8 @@ est complété à chaque partie.
 - [Airflow en ligne de commande](#airflow-en-ligne-de-commande)
 - [Qualité du code : lint, typage, tests](#qualité-du-code--lint-typage-tests)
 - [pandas : explorer, agréger et joindre un tableau](#pandas--explorer-agréger-et-joindre-un-tableau)
+- [Python : `*args` et `**kwargs`](#python--args-et-kwargs)
+- [SQLite en ligne de commande](#sqlite-en-ligne-de-commande)
 - [Git : versionner en local](#git--versionner-en-local)
 - [GitHub CLI : issues, PR, CI, release](#github-cli--issues-pr-ci-release)
 - [Publier une release](#publier-une-release)
@@ -215,6 +217,120 @@ opérations sur un extrait réel de 7 lignes, avec la requête SQL
   `validate="many_to_one"` arrête ce cas par une `MergeError`.
 - `value_counts` ne départage pas les ex æquo : pour un ordre stable,
   trier ensuite avec `sort_values`.
+
+## Python : `*args` et `**kwargs`
+
+Dans la définition d'une fonction, `*` et `**` **ramassent** les
+arguments en trop ; dans un appel, ils **déballent** une collection en
+arguments. Les noms `args` et `kwargs` sont une convention : seules les
+étoiles comptent.
+
+| Syntaxe | Dans une définition | Dans un appel |
+|---|---|---|
+| `*args` | Ramasse les arguments **positionnels** en trop dans un **tuple** | `f(*liste)` déballe une liste ou un tuple : chaque élément devient un argument positionnel |
+| `**kwargs` | Ramasse les arguments **nommés** (`nom=valeur`) en trop dans un **dictionnaire** | `f(**dico)` déballe un dictionnaire : chaque clé devient un nom d'argument |
+
+Exemple exécuté (17/12/2026) :
+
+```python
+def montrer(*args, **kwargs):
+    print("args   =", args)
+    print("kwargs =", kwargs)
+
+montrer("base.db", 10, mode="ro", timeout=5)
+# args   = ('base.db', 10)
+# kwargs = {'mode': 'ro', 'timeout': 5}
+
+def additionner(a, b, c):
+    return a + b + c
+
+additionner(*[1, 2, 3])                 # 6 : comme additionner(1, 2, 3)
+additionner(**{"a": 1, "b": 2, "c": 3}) # 6 : comme additionner(a=1, b=2, c=3)
+```
+
+Usage dans le TP : **transmettre sans connaître**. Une fonction qui en
+remplace une autre (espion, panne simulée) reçoit tout ce qu'on lui passe
+et le transmet tel quel à la vraie :
+
+```python
+def espion(*args, **kwargs):          # ramasse : (requête, conn) et {"params": (10,)}
+    resultat = original(*args, **kwargs)  # déballe : même appel que la tâche
+    lus.append(resultat)
+    return resultat
+```
+
+Appelée par `pd.read_sql_query(query, conn, params=(TOP_N,))`, elle
+reçoit 2 arguments positionnels et `['params']` en nommé (mesuré).
+
+Ordre imposé dans une définition : `def f(a, b, *args, c=0, **kwargs)`.
+Un paramètre placé **après** `*args` (ici `c`) ne peut être passé que
+par son nom.
+
+## SQLite en ligne de commande
+
+### Installer le client (WSL Ubuntu)
+
+```bash
+sudo apt install sqlite3      # paquet Ubuntu 24.04 : SQLite 3.45.1
+sqlite3 --version
+```
+
+Il n'est pas installé sur le poste du TP (mot de passe `sudo` requis).
+Les commandes ci-dessous ont été exécutées le 17/12/2026 sur la vraie
+base avec ce même paquet, extrait sans installation
+(`apt-get download sqlite3`, puis `dpkg -x`).
+
+Sans installer : `python3 -m sqlite3 base.db` (Python 3.12 et plus)
+ouvre un shell qui accepte le SQL, mais aucune commande à point sauf
+`.help`, `.quit` et `.version`.
+
+### Ouvrir la base
+
+| Commande | Rôle |
+|---|---|
+| `sqlite3 data/sncf_services_gare.db` | Ouvre le shell sur la base. **Attention** : si le fichier n'existe pas, SQLite le crée vide (une faute de frappe donne une base vide, sans erreur) |
+| `sqlite3 -readonly data/sncf_services_gare.db` | Ouvre en lecture seule : une écriture échoue (`attempt to write a readonly database`, mesuré). Conseillé sur un livrable |
+| `.open --readonly data/sncf_services_gare.db` | Depuis le shell : change de base |
+| `.databases` | Affiche la base ouverte et son mode (`r/o` en lecture seule) |
+| `sqlite3 -readonly -header -column base.db "SELECT …"` | Exécute une requête et rend la main, sans entrer dans le shell |
+| `.quit` (ou Ctrl-D) | Quitte |
+
+### Commandes à point (propres au shell sqlite3)
+
+Elles commencent par un point, **sans** point-virgule final ; les
+requêtes SQL, elles, se terminent par `;`.
+
+| Commande | Rôle |
+|---|---|
+| `.tables` | Liste les tables |
+| `.schema agg_services_par_type` | Affiche le `CREATE TABLE` d'une table (toutes sans argument) |
+| `.headers on` | Affiche le nom des colonnes |
+| `.mode column` | Aligne le résultat en colonnes (autres : `box`, `csv`, `markdown`) |
+| `.help` | Liste toutes les commandes à point |
+
+### Requêtes utiles sur la base du TP
+
+```sql
+-- Les champs d'une table : nom, type, NOT NULL, valeur par défaut, clé primaire
+PRAGMA table_info(fact_services_gare);
+
+-- Les types de service, du plus répandu au plus rare
+SELECT * FROM agg_services_par_type ORDER BY station_count DESC;
+
+-- Les gares les plus diverses
+SELECT station, station_code, service_type_count
+FROM agg_services_par_gare
+WHERE service_type_count >= 3
+ORDER BY service_type_count DESC, station;
+
+-- Les services d'une gare
+SELECT service_type FROM fact_services_gare WHERE station_code = 'PLY';
+```
+
+Résultat réel de `PRAGMA table_info(fact_services_gare)` : 4 colonnes
+`TEXT`, `notnull` à 0 et `pk` à 0 partout (pandas ne crée ni contrainte ni
+clé). La troisième requête renvoie 8 gares : Gare de Lyon et Nîmes (4),
+puis six gares à 3 types.
 
 ## Git : versionner en local
 
@@ -495,7 +611,7 @@ l'option 3 :
 |---|---|
 | `.venv/bin/python scripts/inspecter_base.py` | Schéma, nombre de lignes et **empreinte** du contenu de chaque table, totaux des agrégats. Deux runs aux empreintes égales = base identique (idempotence) |
 | `.venv/bin/jupyter nbconvert --to notebook --execute --inplace notebooks/02_requetes_metier_sqlite.ipynb` | Rejoue les requêtes métier SQL du notebook sur la base et enregistre les sorties |
-| `.venv/bin/python scripts/verifier_modele.py` | Verse les données réelles dans le modèle normalisé (`docs/modele/mpd_normalise.sql`), compare les vues aux tables du DAG, teste les contraintes |
+| `.venv/bin/python scripts/verifier_modele.py` | Verse les données réelles dans le modèle normalisé (`docs/modele/mpd_normalise.sql`), compare les vues aux tables du DAG, teste les contraintes et la cohérence de `proposer` (orphelins, gares sans service) |
 | `.venv/bin/python -c "import sqlite3; c = sqlite3.connect('data/sncf_services_gare.db'); print(c.execute('select * from agg_services_par_type').fetchall())"` | Une requête ponctuelle, sans client `sqlite3` installé |
 
 Requêtes SQLite utiles :
@@ -508,6 +624,7 @@ Requêtes SQLite utiles :
 | `PRAGMA foreign_keys = ON` / `PRAGMA foreign_key_check` | Active la vérification des clés étrangères / liste les lignes orphelines |
 | `ATTACH DATABASE 'autre.db' AS tp` | Ouvre une deuxième base dans la même connexion, tables préfixées `tp.` |
 | `sqlite3.connect("file:data/sncf_services_gare.db?mode=ro", uri=True)` | Ouvre la base en **lecture seule** depuis Python : toute écriture échoue |
+| `ls -li data/` | `-i` affiche l'**inode** : un numéro qui change après un run prouve que la base a été remplacée par un nouveau fichier (chargement atomique, preuve 24) |
 | `SELECT … ORDER BY critère DESC, station LIMIT 10` | Un dernier critère unique (ici le nom) rend l'ordre des égalités stable |
 
 ### Remettre des colonnes en ordre : `awk`

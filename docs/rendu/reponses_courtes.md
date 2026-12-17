@@ -132,7 +132,7 @@ Airflow fixe l'état d'une tâche selon sa façon de se terminer, pas selon ce q
 
 ## Q19
 
-Oui : chaque table est recréée à partir des seules données du run, et deux runs donnent des tables identiques (mesuré). En production, ce chargement ne garde pas d'historique et n'est pas atomique : chaque `to_sql` valide sa table aussitôt (mesuré), donc un arrêt entre deux tables laisse la base incohérente. Les tables sont recréées sans clé primaire, contrainte ni index, et un jeu vide effacerait tout. On préfère des tables à schéma fixe, chargées dans une transaction, par ajout daté ou par upsert.
+Oui : chaque table est recréée à partir des seules données du run, et deux runs donnent des tables identiques (mesuré). En production, ce chargement ne garde pas d'historique et n'est pas atomique : chaque `to_sql` valide sa table aussitôt (mesuré), donc un arrêt entre deux tables laisse la base incohérente (corrigé dans notre DAG : base temporaire substituée d'un bloc). Les tables sont recréées sans clé primaire, contrainte ni index, et un jeu vide effacerait tout. On préfère des tables à schéma fixe, chargées dans une transaction, par ajout daté ou par upsert.
 
 ## Q20
 

@@ -149,7 +149,24 @@ Le TP demande trois tables remplacées à chaque run : c'est ce que fait
 proposé ici comme cible de production (Q19, Q35), et sa compatibilité
 avec les données et les agrégats actuels est démontrée.
 
-## 6. Données personnelles (RGPD)
+## 6. Cohérence de l'association PROPOSER
+
+Mesurée par [scripts/verifier_modele.py](../scripts/verifier_modele.py)
+(preuve 22) :
+
+| Risque | Garantie | Résultat |
+|---|---|---|
+| Couple orphelin (gare ou type inexistant) | clé étrangère | refusé à l'insertion ; `PRAGMA foreign_key_check` sur les données réelles : `[]` |
+| Suppression d'une gare encore proposée | clé étrangère (`NO ACTION`) | refusée |
+| Gare ou type sans aucun couple (cardinalité minimale 1) | aucune contrainte possible en SQLite ; requête `LEFT JOIN … IS NULL` | accepté puis détecté ; données réelles : aucun |
+| Connexion sans `PRAGMA foreign_keys = ON` | aucune : désactivé par défaut, à activer à **chaque** connexion | orphelin accepté, puis détecté par `PRAGMA foreign_key_check` |
+
+Les couples absents (960 sur 202 × 6 = 1 212 possibles) signifient
+« service non proposé » : le modèle suppose la source complète. Une ligne
+perdue à l'extraction ne s'en distingue que par un contrôle de volume
+contre le `total_count` de l'API (Q15).
+
+## 7. Données personnelles (RGPD)
 
 Aucune : des gares (noms et codes publics) et des types d'équipement,
 issus d'un jeu ouvert, publié par Gares & Connexions sous licence

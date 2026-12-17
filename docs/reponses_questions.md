@@ -1756,7 +1756,7 @@ Aéroport Charles de Gaulle 2 TGV          RYT              3                   
   `service_type_count` dans les 202 gares, car la clé gare × type est
   unique. SQL ne garantit aucun ordre entre lignes égales sur les
   critères du `ORDER BY` ; ajouter `station` en dernier critère rendrait
-  le résultat stable. Proposé, non appliqué (requête de l'énoncé).
+  le résultat stable. **Appliqué** à la demande de l'apprenant (ci-dessous).
 - **Tests** : 3 tests ajoutés, 38 au total. Sur 12 gares fabriquées, le
   résultat a 10 lignes, triées par diversité décroissante ; 3 gares
   donnent 3 lignes, sans échec ; un résultat simulé de 11 lignes fait
@@ -1779,3 +1779,83 @@ en lecture seule. Ce qu'il établit :
   « Gare de Lyon », « Gare du Nord »…
 - Les agrégats recalculés en SQL depuis le fait sont identiques aux
   tables stockées (`EXCEPT` vide dans les deux sens).
+
+### Corrections appliquées après relecture (17/12)
+
+**1. Chargement atomique.** `load_sqlite` écrit les trois tables dans
+`sncf_services_gare.db.tmp`, puis `tmp_file.replace(DB_FILE)` substitue
+ce fichier à la base. En cas d'exception, le `.tmp` est supprimé et
+l'erreur est relancée : l'ancienne base reste en place.
+
+- Nouveau test : le troisième `to_sql` échoue (panne simulée) ; les trois
+  tables relues sont identiques à celles d'avant, et aucun `.tmp` ne reste.
+- Run réel `manual__2026-12-17T10:48:10` (preuve 24) : les six tâches
+  réussissent ; la base a changé d'**inode** (46818 → 88628), signe qu'un
+  nouveau fichier a pris la place de l'ancien ; les empreintes du contenu
+  sont inchangées.
+- `Path.replace` est atomique sur un même système de fichiers : la base
+  temporaire est donc créée dans le même dossier que la base livrée.
+
+**2. Top 10 stable.** `ORDER BY service_type_count DESC, service_count
+DESC, station`. Le nom de gare est unique (bijection avec le code) : il
+n'y a plus d'égalité possible, le résultat est déterminé.
+
+- Nouveau test : 11 gares à égalité, insérées dans l'ordre alphabétique
+  **inverse** ; le top 10 garde les 10 premières par ordre alphabétique.
+- Les deux nouveaux tests **échouent sur l'ancien code** (vérifié en le
+  restaurant le temps d'un passage) : sans critère sur le nom, SQLite
+  renvoie `Gare AAK` en premier, dans l'ordre physique.
+- Le résultat réel ne change pas (Aix-en-Provence TGV et Angers
+  Saint-Laud) : la base écrite par `load_sqlite` range déjà les gares par
+  nom, via le `groupby`. Il est désormais garanti, plus seulement constaté.
+
+### Questions de relecture
+
+**Pour l'atomicité, faut-il mettre à jour en même temps les tables et
+les vues d'agrégats ?** Dans le DAG, les agrégats ne sont pas des vues
+mais des **tables** : ce sont des copies calculées, qu'il faut écrire en
+même temps que le fait. C'est ce que garantit la substitution du fichier :
+un lecteur voit soit l'ancienne base entière, soit la nouvelle entière,
+jamais un mélange. Dans le modèle normalisé (`docs/modele/mpd_normalise.sql`),
+les agrégats sont des **vues** : une vue ne stocke rien, elle est
+recalculée à chaque lecture à partir des tables. Elle n'a donc pas à être
+mise à jour ; elle est cohérente avec les tables par construction.
+L'atomicité ne concerne alors que les tables de base (`gare`,
+`type_service`, `proposer`). Sans pandas, on les chargerait dans **une**
+transaction (`BEGIN`, `executemany`, `COMMIT`), qu'un échec annule en
+entier. C'est l'autre avantage des vues : moins de données à garder
+synchronisées.
+
+**Lien entre `espion()` et `validate_business_result()`.** Il n'y a pas
+d'appel direct : le lien passe par le **module pandas**, partagé.
+
+1. La fixture `valider` remplace l'attribut `read_sql_query` du module
+   pandas par `espion` (`monkeypatch.setattr(pd, "read_sql_query", espion)`).
+2. Le test appelle la tâche. Elle exécute `import pandas as pd` : Python
+   ne recharge pas le module, il renvoie **le même objet** (celui de
+   `sys.modules`), déjà modifié.
+3. La tâche écrit `pd.read_sql_query(query, conn, params=...)` : Python
+   cherche l'attribut à ce moment-là et trouve `espion`.
+4. `espion` appelle la vraie fonction (gardée dans `original`), range le
+   résultat dans `lus` et le renvoie : la tâche continue normalement.
+5. Le test lit `lus` pour vérifier ce que la tâche a obtenu.
+
+Détail dans [docs/script/test_sncf_services_gare.md](script/test_sncf_services_gare.md#11-tester-la-validation-métier-section-19).
+
+**Comment garantir la cohérence de l'association PROPOSER ?** Quatre
+cas, tous mesurés avec `scripts/verifier_modele.py` (preuve 22) :
+
+| Cas | Garanti par | Mesure |
+|---|---|---|
+| Un couple désigne une gare ou un type inexistant (orphelin) | clé étrangère, refus à l'insertion | refusé : `FOREIGN KEY constraint failed` |
+| On supprime une gare encore proposée | clé étrangère (`NO ACTION` par défaut) | refusé : `FOREIGN KEY constraint failed` |
+| Une gare (ou un type) n'apparaît dans aucun couple : cardinalité minimale 1 du MCD violée | **aucune contrainte SQLite** ; construction (les gares viennent des faits) et requête de contrôle `LEFT JOIN … WHERE p.code_gare IS NULL` | accepté, puis détecté : `['ZZZ']` ; sur les données réelles : `[]` |
+| Une connexion n'active pas `PRAGMA foreign_keys` | rien : la vérification est **désactivée par défaut**, connexion par connexion ; `PRAGMA foreign_key_check` retrouve les orphelins après coup | accepté, puis détecté : `('proposer', 253, 'gare', 1)` |
+
+Reste le cas des couples **non observés**. Qu'un couple (gare, type)
+soit absent de `proposer` est normal : la gare ne propose pas ce service
+(sur 202 × 6 = 1 212 couples possibles, 252 existent). Le modèle suppose
+que la source est complète : ce qui n'y figure pas n'existe pas. Il ne
+peut donc pas distinguer « service absent » de « ligne perdue à
+l'extraction ». Seul un contrôle de **volume** le peut, en comparant le
+nombre de lignes chargées au `total_count` annoncé par l'API (Q15).

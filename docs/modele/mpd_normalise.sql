@@ -4,6 +4,9 @@
 -- cible qu'un chargement de production viserait (Q19).
 -- Vérifié le 17/12/2026 avec les 252 lignes réelles (preuve 22).
 
+-- Désactivé par défaut et propre à chaque connexion : un client qui
+-- l'omet peut écrire un orphelin (mesuré) ; PRAGMA foreign_key_check le
+-- retrouve après coup.
 PRAGMA foreign_keys = ON;
 
 -- Une gare, identifiée par son trigramme (dépendance code_gare -> nom_gare

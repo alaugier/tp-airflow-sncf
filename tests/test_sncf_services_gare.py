@@ -563,6 +563,35 @@ def test_load_sqlite_remplace_l_etat_precedent(charger: Any, tmp_path: Path) -> 
     assert tables["agg_services_par_gare"]["station_code"].tolist() == ["ABL"]
 
 
+def test_load_sqlite_echec_en_cours_laisse_l_ancienne_base(
+    charger: Any, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Vérifie l'atomicité : si la troisième table échoue, la base précédente reste intacte.
+
+    Sans base temporaire, le fait serait déjà remplacé et l'agrégat en
+    échec resterait vide (mesuré : pandas valide chaque ``to_sql``).
+    """
+    import pandas as pd
+
+    avant = _lire_tables(charger(_ecrire_propre(tmp_path, [_ligne()])))
+    original = pd.DataFrame.to_sql
+
+    def to_sql_en_panne(self: Any, name: str, *args: Any, **kwargs: Any) -> Any:
+        if name == "agg_services_par_type":
+            raise RuntimeError("panne simulée")
+        return original(self, name, *args, **kwargs)
+
+    monkeypatch.setattr(pd.DataFrame, "to_sql", to_sql_en_panne)
+    nouveau = _ecrire_propre(tmp_path, [_ligne(), _ligne(gare="Nantes", code="NTS")])
+    with pytest.raises(RuntimeError, match="panne simulée"):
+        charger(nouveau)
+
+    apres = _lire_tables(str(tmp_path / "base.db"))
+    for nom, table in avant.items():
+        assert table.equals(apres[nom]), nom
+    assert list(tmp_path.glob("*.tmp")) == []
+
+
 # --- Section 19 : validate_business_result -----------------------------------
 
 SERVICES = ["Piano", "Baby-foot", "Work & Station", "Rechargement"]
@@ -655,3 +684,32 @@ def test_validate_business_result_echoue_au_dela_de_dix_lignes(
     fonction = dag.get_task("validate_business_result").python_callable
     with pytest.raises(ValueError, match="11 lignes"):
         fonction(":memory:")
+
+
+def test_validate_business_result_departage_les_egalites_par_le_nom(
+    valider: tuple[Any, list[Any]], tmp_path: Path
+) -> None:
+    """Vérifie qu'entre gares à égalité, le top 10 garde les premières par ordre alphabétique.
+
+    Les 11 gares sont insérées dans l'ordre alphabétique **inverse** : sans
+    critère sur le nom, l'ordre physique retiendrait les 10 dernières.
+    """
+    import sqlite3
+    from contextlib import closing
+
+    base = tmp_path / "egalites.db"
+    noms = [f"Gare {_trigramme(rang)}" for rang in range(11)]
+    with closing(sqlite3.connect(base)) as conn:
+        conn.execute(
+            "CREATE TABLE agg_services_par_gare "
+            "(station TEXT, station_code TEXT, service_count INTEGER, service_type_count INTEGER)"
+        )
+        conn.executemany(
+            "INSERT INTO agg_services_par_gare VALUES (?, ?, 2, 2)",
+            [(nom, nom[-3:]) for nom in reversed(noms)],
+        )
+        conn.commit()
+
+    fonction, lus = valider
+    fonction(str(base))
+    assert lus[0]["station"].tolist() == noms[:10]

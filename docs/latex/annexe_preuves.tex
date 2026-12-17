@@ -111,13 +111,19 @@ totalisent les 252 faits.}
 (heure du fichier) et les trois empreintes sont identiques : le
 rechargement est idempotent (Q19).}
 \preuve{22_modele_normalise}{Le MPD normalisé rempli avec les données
-réelles : aucune clé orpheline, vues égales aux tables du DAG, et six
-insertions fautives refusées par les contraintes.}
+réelles : aucune clé orpheline, aucune gare ni aucun type sans couple,
+vues égales aux tables du DAG, sept opérations fautives refusées ; puis
+les deux limites : gare sans service et orphelin sans
+\texttt{PRAGMA foreign\_keys}, acceptés puis détectés.}
 
 \subsection{Tâche \texttt{validate\_business\_result} (section 19)}
 \preuve{23_validate_run}{Run réel : les six tâches réussissent ; le log
 de la validation affiche le top 10 des gares par diversité de services.}
+\preuve{24_load_atomique}{Après les deux corrections (chargement
+atomique, égalités départagées par le nom) : les six tâches réussissent,
+la base a un nouvel inode (88628, contre 46818 avant le run) et aucun
+\texttt{.tmp} ne reste ; les empreintes du contenu sont inchangées.}
 
 \subsection{Qualité et versions}
-\preuve{07_tests_pytest}{Les tests de non-régression passent (38 au 17/12).}
+\preuve{07_tests_pytest}{Les tests de non-régression passent (40 au 17/12).}
 \preuve{08_releases}{Les releases publiées sur GitHub, une par partie.}

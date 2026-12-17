@@ -148,6 +148,8 @@ rapport court `docs/latex/rapport.tex` compilé en PDF.
 | 17/12/2026 | 18 | Modèle de données (MCD, MLD, MPD) établi sur les dépendances fonctionnelles mesurées ; MPD normalisé fourni comme cible (`docs/modele/mpd_normalise.sql`), le DAG garde le modèle de l'énoncé | La table de faits viole la 2FN (`station` dépend de `station_code` seul), choix assumé de lecture analytique ; le MPD normalisé est éprouvé sur les données réelles (`scripts/verifier_modele.py`) sans changer le livrable attendu |
 | 17/12/2026 | 19 | `validate_business_result` : limite en constante `TOP_N` passée en paramètre SQL, `logger` au lieu de `print` ; requête de l'énoncé gardée malgré les égalités non départagées | Requête et contrôle ne peuvent plus diverger. 32 gares à égalité à la 10e place, 2 retenues par l'ordre physique : ajout de `station` en dernier critère proposé à l'apprenant |
 | 17/12/2026 | 19 | Notebook `02_requetes_metier_sqlite.ipynb`, à la demande de l'apprenant ; chargement atomique par fichier `.tmp` proposé, non appliqué | Mesuré : pandas valide chaque `to_sql`, un rollback n'annule rien et un échec au milieu laisse un agrégat vide ; la correction change le code de l'énoncé, décision de l'apprenant |
+| 17/12/2026 | 19 | Corrections validées par l'apprenant : chargement atomique (base `.tmp` puis `Path.replace`) et `station` en dernier critère du top 10 | Les deux tests ajoutés échouent sur l'ancien code (vérifié) ; run réel : nouvel inode, mêmes empreintes |
+| 17/12/2026 | 19 | Cohérence de `proposer` contrôlée au-delà des clés étrangères (cardinalité minimale, connexion sans `PRAGMA foreign_keys`) ; client `sqlite3` documenté, non installé (mot de passe `sudo`), testé depuis le paquet extrait | Question de l'apprenant ; deux limites de SQLite démontrées plutôt que supposées |
 
 ## Découpage
 
@@ -217,6 +219,7 @@ gantt
     Section 17, code complété du rendu    :done, p4d, 2026-12-16 16:27, 15m
     Section 18, modèle de données         :done, p4e, 2026-12-17 09:10, 15m
     Section 19, notebook SQL              :done, p4f, 2026-12-17 09:23, 26m
+    Section 19, corrections et questions  :done, p4g, 2026-12-17 11:44, 10m
 ```
 
 | Étape | Prévu | Réalisé | Rapport |

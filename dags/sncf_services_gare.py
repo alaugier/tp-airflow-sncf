@@ -283,6 +283,11 @@ def sncf_services_gare() -> None:
         service. Chaque table est **remplacée** (``if_exists="replace"``),
         comme le demande l'énoncé (Q19).
 
+        Les trois tables sont écrites dans une base temporaire, qui remplace
+        ensuite la base livrée en une seule opération : un échec en cours de
+        chargement laisse l'ancienne base intacte. pandas valide chaque
+        ``to_sql`` séparément, un rollback n'annulerait donc rien (mesuré).
+
         Args:
             clean_path: Chemin du Parquet contrôlé, reçu par XCom.
 
@@ -306,12 +311,21 @@ def sncf_services_gare() -> None:
             station_count=("station_code", "nunique"),
         )
 
-        # closing() ferme la connexion à la sortie : « with sqlite3.connect() »
-        # seul gère la transaction mais laisse la connexion ouverte (mesuré).
-        with closing(sqlite3.connect(DB_FILE)) as conn:
-            df.to_sql("fact_services_gare", conn, if_exists="replace", index=False)
-            by_station.to_sql("agg_services_par_gare", conn, if_exists="replace", index=False)
-            by_type.to_sql("agg_services_par_type", conn, if_exists="replace", index=False)
+        # Base temporaire dans le même dossier : Path.replace n'est atomique
+        # qu'au sein d'un même système de fichiers.
+        tmp_file = DB_FILE.with_name(DB_FILE.name + ".tmp")
+        tmp_file.unlink(missing_ok=True)
+        try:
+            # closing() ferme la connexion à la sortie : « with sqlite3.connect() »
+            # seul gère la transaction mais laisse la connexion ouverte (mesuré).
+            with closing(sqlite3.connect(tmp_file)) as conn:
+                df.to_sql("fact_services_gare", conn, if_exists="replace", index=False)
+                by_station.to_sql("agg_services_par_gare", conn, if_exists="replace", index=False)
+                by_type.to_sql("agg_services_par_type", conn, if_exists="replace", index=False)
+            tmp_file.replace(DB_FILE)
+        except Exception:
+            tmp_file.unlink(missing_ok=True)
+            raise
 
         logger.info(
             "Chargé dans %s : %s faits, %s gares, %s types de service",
@@ -328,7 +342,9 @@ def sncf_services_gare() -> None:
 
         Lit l'agrégat par gare écrit par ``load_sqlite`` et journalise les dix
         gares qui proposent le plus de types de service différents, puis le
-        plus de services. Échoue si le résultat dépasse dix lignes.
+        plus de services. Le nom de la gare, unique, départage les égalités :
+        sans lui, l'ordre physique des lignes choisirait parmi les 32 gares à
+        égalité au 10e rang (mesuré). Échoue si le résultat dépasse dix lignes.
 
         Args:
             database_path: Chemin de la base SQLite, reçu par XCom.
@@ -348,7 +364,7 @@ def sncf_services_gare() -> None:
             service_count,
             service_type_count
         FROM agg_services_par_gare
-        ORDER BY service_type_count DESC, service_count DESC
+        ORDER BY service_type_count DESC, service_count DESC, station
         LIMIT ?
         """
 

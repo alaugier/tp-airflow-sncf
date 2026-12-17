@@ -818,7 +818,8 @@ Deux limites mesurées. \texttt{to\_sql} valide chaque table aussitôt :
 une autre connexion voit le fait chargé avant les agrégats, le
 chargement des trois tables n'est pas atomique. Et les tables créées par
 pandas n'ont ni clé primaire, ni contrainte, ni index : rien n'y
-empêcherait un doublon si l'on passait à \texttt{"append"}. Enfin,
+empêcherait un doublon si l'on passait à \texttt{"append"} (le premier
+défaut est corrigé à la section suivante). Enfin,
 \texttt{with sqlite3.connect()} valide la transaction mais ne ferme pas
 la connexion : la tâche l'enveloppe dans \texttt{contextlib.closing}.
 
@@ -839,8 +840,10 @@ diversité du 10\textsuperscript{e}, mais 2 seulement sont retenues. Le
 second critère de tri ne départage rien (il est égal au premier dans les
 202 gares, puisque la clé gare $\times$ type est unique), et SQL ne
 garantit aucun ordre entre lignes égales : c'est l'ordre physique des
-lignes qui choisit. Un dernier critère unique (le nom de la gare)
-rendrait le classement stable.
+lignes qui choisit. Après relecture, le nom de la gare, unique, a été
+ajouté en dernier critère : le classement est désormais déterminé. Un
+test le vérifie avec 11 gares à égalité insérées dans l'ordre
+alphabétique inverse ; il échoue sur l'ancien code.
 
 Enfin, le chargement de la section précédente n'est pas protégé par un
 \emph{rollback} : pandas valide chaque \texttt{to\_sql} lui-même. Mesuré
@@ -848,7 +851,12 @@ en faisant échouer le deuxième \texttt{to\_sql} : le fait est déjà
 remplacé, et la table en échec reste \textbf{vide} (supprimée et recréée,
 seule l'insertion est annulée). Écrire les trois tables dans un fichier
 temporaire puis le substituer d'un coup (\texttt{Path.replace}) laisse
-l'ancienne base intacte en cas d'échec ; la correction est proposée.
+l'ancienne base intacte en cas d'échec. Cette correction a été appliquée
+après relecture : un test simule la panne de la troisième table et
+retrouve l'ancienne base ; au run réel, la base change d'inode (46818
+$\rightarrow$ 88628) et garde les mêmes empreintes (preuve 24). Dans le
+modèle normalisé, la question ne se pose que pour les tables de base :
+les agrégats y sont des vues, recalculées à chaque lecture.
 
 \section{Les tests du DAG}\label{sec:tests}
 Un test unitaire appelle la fonction d'une tâche \textbf{hors
@@ -856,7 +864,7 @@ d'Airflow} : \texttt{dag.get\_task("…").python\_callable} est la
 fonction écrite sous \texttt{@task}. Tout ce que la tâche touche hors
 d'elle-même est remplacé par une doublure : l'API par un faux
 \texttt{requests.get}, le dossier \texttt{/opt/airflow/data} par un
-dossier temporaire, l'XCom par un argument passé à la main. 38 tests
+dossier temporaire, l'XCom par un argument passé à la main. 40 tests
 passent, en 3~s, sans réseau ni conteneur.
 
 \subsection{Vue d'ensemble}
@@ -889,14 +897,14 @@ fichier brut) ; les \textbf{tests} assemblent les deux et vérifient.
   \node[fx] (tra) at (0,-4.4) {\texttt{transformer}\\+ \texttt{tmp\_path}};
   \node[fx] (cha) at (0,-5.5) {\texttt{charger}\\+ \texttt{tmp\_path}};
   % Colonne 2 : tests
-  \node[titre] at (5.0,4.6) {Tests (38 cas)};
+  \node[titre] at (5.0,4.6) {Tests (40 cas)};
   \node[ts] (tstruct) at (5.0,3.9) {\textbf{structure} (4) : planification, relances, chemins, imports};
   \node[ts] (tcheck) at (5.0,2.6) {\textbf{check\_api} (6 cas) : total renvoyé, réponse vide, HTTP 404};
   \node[ts] (text) at (5.0,1.0) {\textbf{extract\_services} (6 cas) : 252 / 140 / 200 lignes, plafond, HTTP 503, insertion entre pages};
   \node[ts] (ttra) at (5.0,-0.8) {\textbf{transform\_services} (4) : nettoyage et date, doublons, codes \og 001 \fg{}, colonne manquante};
   \node[ts] (tq) at (5.0,-2.6) {\textbf{check\_quality} (11 cas) : conforme, 8 cas fautifs, échecs multiples, scénario Q15 complet};
-  \node[ts] (tload) at (5.0,-4.1) {\textbf{load\_sqlite} (3) : grains des trois tables, rejeu sans doublon, remplacement};
-  \node[ts] (tval) at (5.0,-5.5) {\textbf{validate\_business\_result} (3) : top 10, moins de 10 gares, garde-fou à 11 lignes};
+  \node[ts] (tload) at (5.0,-4.1) {\textbf{load\_sqlite} (4) : grains, rejeu sans doublon, remplacement, échec sans dégât};
+  \node[ts] (tval) at (5.0,-5.5) {\textbf{validate\_business\_result} (4) : top 10, moins de 10 gares, garde-fou, égalités};
   \node[ts] (timp) at (5.0,-6.8) {\textbf{test\_dag\_import} (1) : aucun DAG en erreur};
   % Colonne 3 : le DAG
   \node[titre, align=center] at (10.0,5.05) {\texttt{dags/sncf\_services\_gare.py}\\[-1pt]\scriptsize\mdseries appelées par \texttt{python\_callable()}};
@@ -1108,7 +1116,7 @@ Doublon de clé & accepté & refusé \\
 \end{tabular}
 \caption{Les deux MPD. Le normalisé a été éprouvé sur les données réelles
 (preuve 22) : 202 gares, 6 types, 252 associations, aucune clé orpheline,
-vues identiques aux tables du DAG, 6 insertions fautives refusées.}
+vues identiques aux tables du DAG, 7 opérations fautives refusées.}
 \label{tab:mpd}
 \end{table}
 
@@ -1116,6 +1124,30 @@ Deux pièges SQLite ont été trouvés en l'éprouvant. Un \texttt{CHECK}
 évalué à \texttt{NULL} est accepté : \texttt{date(d) = d} laissait passer
 une date invalide, d'où \texttt{IS}. Et \texttt{upper(code) = code}
 acceptait \og AB1 \fg{} : \texttt{GLOB} impose trois lettres.
+
+Les clés étrangères ne garantissent pas tout (tableau~\ref{tab:proposer}).
+
+\begin{table}[htbp]
+\centering\small
+\begin{tabular}{>{\raggedright\arraybackslash}p{5.2cm}>{\raggedright\arraybackslash}p{4.2cm}>{\raggedright\arraybackslash}p{4.6cm}}
+\toprule
+Risque sur \texttt{proposer} & Garantie & Mesure \\
+\midrule
+Couple orphelin & clé étrangère & refusé \\
+Suppression d'une gare proposée & clé étrangère (\texttt{NO ACTION}) & refusée \\
+Gare ou type sans couple (cardinalité minimale 1) & aucune contrainte ; requête \texttt{LEFT JOIN … IS NULL} & accepté, puis détecté \\
+Connexion sans \texttt{PRAGMA foreign\_keys} & aucune (désactivé par défaut) & orphelin accepté, puis détecté par \texttt{foreign\_key\_check} \\
+\bottomrule
+\end{tabular}
+\caption{Cohérence de l'association \texttt{proposer}, éprouvée par
+\texttt{scripts/verifier\_modele.py} (preuve 22). Sur les données réelles :
+aucun orphelin, aucune gare ni aucun type sans couple.}
+\label{tab:proposer}
+\end{table}
+
+Les couples absents (960 sur $202 \times 6$) signifient \og service non
+proposé \fg{} : le modèle suppose la source complète. Une ligne perdue à
+l'extraction ne s'en distingue que par un contrôle de volume (Q15).
 
 Le DAG garde le modèle de l'énoncé, qui est le livrable attendu. Le MPD
 normalisé est une cible documentée : il garantirait, dans la base même,
