@@ -261,8 +261,11 @@ elle finit à 16:13 le 17/12, et non le 16/12 au soir : la matinée du
 17/12, prévue comme marge, a été consommée par les sections 18 à 22. Au
 rythme mesuré de 34 min par section, la partie 5 (4 sections) prend
 environ 2 h 20, et la clôture (rapport final, bilan, v1.0.0) 1 h 30.
-Fin estimée vers 20:30 le 17/12, la veille des présentations (18/12,
-10:30).
+Fin estimée vers 20:30 le 17/12. Le 18/12 avant 10:30 reste disponible
+en marge : les présentations de ce jour-là portent sur DATA CORE et
+sont faites par d'autres apprenants. Le rendu de ce TP (Simplonline ou
+présentation en janvier 2027) n'est pas encore fixé : prévoir un
+support de présentation (Slidev) à la clôture.
 
 ```mermaid
 gantt
@@ -273,7 +276,7 @@ gantt
     Bilan partie 4                        :b4, 2026-12-17 16:15, 15m
     Partie 5 (23-26)                      :p5, after b4, 140m
     Clôture rapport, bilan, v1.0.0        :r, after p5, 90m
-    Présentations (18/12, 10:30)          :milestone, m, 2026-12-18 10:30, 0m
+    Fin de la marge (18/12, 10:30)        :milestone, m, 2026-12-18 10:30, 0m
 ```
 
 ### Reprévu (au 15/12, 16:30)

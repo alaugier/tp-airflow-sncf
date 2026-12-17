@@ -708,6 +708,7 @@ Requêtes SQLite utiles :
 | `grep -E "^! \|Overfull" <dossier>/rapport.log` | Repère les erreurs (`!`) et les débordements de texte |
 | `pdftoppm -r 70 -png rapport.pdf page` | Convertit chaque page en image pour vérifier visuellement les schémas TikZ |
 | `xpdf rapport.pdf &` | Ouvre le PDF (avec XLaunch démarré côté Windows) |
+| `xpdf rapport.pdf 2>/dev/null &` | Même chose, sans les messages d'erreur. xpdf recharge le PDF quand il change : s'il le relit **pendant** une recompilation, il écrit dans le terminal qui l'a lancé « Syntax Error: Couldn't find trailer dictionary », « Embedded font file is not a stream »… Constaté le 17/12 : sans gravité, le PDF final est correct. Touche `r` pour recharger une fois la compilation finie |
 
 ## Rendu Word et preuves d'exécution
 

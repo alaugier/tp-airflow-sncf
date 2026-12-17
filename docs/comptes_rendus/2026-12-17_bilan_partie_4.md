@@ -60,7 +60,7 @@ Points encore ouverts :
 | RGPD | ✅ section 7 de `modelisation_donnees.md` (aucune donnée personnelle) |
 | Décisions dans le dépôt | ✅ journal du plan (décisions 13 à 22) |
 | Compte rendu par jalon dans `docs/comptes_rendus/` | ⚠️ **écart** : aucun compte rendu pour les parties 1 à 3. Corrigé à partir de ce bilan ; les notes des releases v0.1.0 à v0.3.0 tiennent lieu de comptes rendus pour ces parties |
-| Capitalisation dans `memoire-projets` au bilan | ⚠️ **reportée à la clôture**, faute de temps avant les présentations du 18/12 |
+| Capitalisation dans `memoire-projets` au bilan | ⚠️ **reportée à la clôture**, pour finir le TP d'abord |
 
 ## 5. Veille technique (transposable)
 
