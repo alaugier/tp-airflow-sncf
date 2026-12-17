@@ -1,0 +1,14 @@
+# 17/12/2026 14:14:49 CET | code de sortie : 0 | avertissements FERNET_KEY masqués : 0
+alaugier@GIGABYTE:~/projets/data_eng/tp_airflow_sncf$ docker compose exec airflow-scheduler airflow dags list-import-errors -l; echo "--- base de métadonnées :"; docker compose exec airflow-scheduler airflow dags list-import-errors
+filepath                             | error                                                                         
+=====================================+===============================================================================
+/opt/airflow/dags/zz_import_casse.py | Traceback (most recent call last):                                            
+                                     |   File "<frozen importlib._bootstrap>", line 488, in _call_with_frames_removed
+                                     |   File "/opt/airflow/dags/zz_import_casse.py", line 3, in <module>            
+                                     |     import module_inexistant  # noqa: F401                                    
+                                     |     ^^^^^^^^^^^^^^^^^^^^^^^^                                                  
+                                     | ModuleNotFoundError: No module named 'module_inexistant'                      
+                                     |                                                                               
+                                                                                                                     
+--- base de métadonnées :
+No data found

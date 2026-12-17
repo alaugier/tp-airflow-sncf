@@ -1,0 +1,52 @@
+# 17/12/2026 14:05:43 CET | code de sortie : 0 | avertissements FERNET_KEY masqués : 0
+alaugier@GIGABYTE:~/projets/data_eng/tp_airflow_sncf$ .venv/bin/python scripts/resumer_logs.py manual__2026-12-17T13:04:38.815784+00:00
+run manual__2026-12-17T13:04:38.815784+00:00
+
+== check_api (attempt=1)
+  14:04:41 INFO    L'API annonce 252 enregistrements
+
+== extract_services (attempt=1)
+  14:04:42 INFO    Page 1 : 100 lignes
+  14:04:42 INFO    Page 2 : 100 lignes
+  14:04:43 INFO    Page 3 : 52 lignes
+  14:04:43 INFO    Extraction terminée : 252 lignes dans /opt/airflow/data/services_gare_raw.json
+
+== transform_services (attempt=1)
+  14:04:45 INFO    Transformation : 252 lignes lues, 0 doublons de la clé ['station_code', 'service_type'] supprimés
+  14:04:45 INFO    Schéma écrit dans /opt/airflow/data/services_gare_clean.parquet :
+<class 'pandas.DataFrame'>
+RangeIndex: 252 entries, 0 to 251
+Data columns (total 4 columns):
+ #   Column         Non-Null Count  Dtype
+---  ------         --------------  -----
+ 0   service_type   252 non-null    str  
+ 1   station        252 non-null    str  
+ 2   station_code   252 non-null    str  
+ 3   snapshot_date  252 non-null    str  
+dtypes: str(4)
+memory usage: 20.7 KB
+
+
+== check_quality (attempt=1)
+  14:04:47 INFO    OK - dataset_not_empty
+  14:04:47 INFO    OK - station_not_null
+  14:04:47 INFO    OK - service_type_not_null
+  14:04:47 INFO    OK - station_code_format
+  14:04:47 INFO    OK - business_key_unique
+
+== load_sqlite (attempt=1)
+  14:04:48 INFO    Chargé dans /opt/airflow/data/sncf_services_gare.db : 252 faits, 202 gares, 6 types de service
+
+== validate_business_result (attempt=1)
+  14:04:49 INFO    Top 10 des gares par diversité de services
+                         station station_code  service_count  service_type_count
+                    Gare de Lyon          PLY              4                   4
+                           Nîmes          NMS              4                   4
+Aéroport Charles de Gaulle 2 TGV          RYT              3                   3
+           Champagne-Ardenne TGV          CGV              3                   3
+                          Monaco          MCO              3                   3
+       Montpellier Sud de France          MSF              3                   3
+                          Nantes          NTS              3                   3
+              Nîmes Pont-du-Gard          NIM              3                   3
+             Aix-en-Provence TGV          AXV              2                   2
+               Angers Saint-Laud          ASL              2                   2

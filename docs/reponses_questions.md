@@ -1933,3 +1933,83 @@ ne le lit. Il pourrait servir au contrôle de volume identifié en Q15
 (comparer le nombre de clés chargées au total annoncé), en le passant à
 `check_quality`. La dépendance serait alors déduite, et `>>` deviendrait
 inutile. Non fait : l'énoncé fixe la signature de `check_quality`.
+
+## Section 21 — Vérifier puis déclencher le DAG
+
+### Ce qui a été fait
+
+- `airflow dags list` et `airflow dags list-import-errors` (preuve 27).
+  Par défaut, la liste contient aussi les DAG d'exemple d'Airflow :
+  `-B dags-folder` ne garde que nos deux DAG.
+- Run manuel `manual__2026-12-17T13:04:38.815784+00:00`, déclenché à
+  14:04:38, suivi par `airflow dags state` jusqu'à `success` (preuve 28).
+  Le run par l'interface et la capture de la Graph View viennent
+  compléter cette preuve.
+- Logs des six tâches relus avec un nouveau script,
+  `scripts/resumer_logs.py` (preuve 29).
+- Essai d'un fichier de DAG cassé pour Q22 (preuve 30), supprimé
+  ensuite.
+
+### Observations réelles
+
+| Tâche | Début → fin (Paris) | Message métier du log |
+|---|---|---|
+| `check_api` | 14:04:40 → 14:04:41 | L'API annonce 252 enregistrements |
+| `extract_services` | 14:04:42 → 14:04:43 | Pages de 100, 100 et 52 lignes ; 252 lignes écrites |
+| `transform_services` | 14:04:44 → 14:04:45 | 252 lignes lues, 0 doublon ; schéma du Parquet |
+| `check_quality` | 14:04:46 → 14:04:47 | Les 5 contrôles `OK` |
+| `load_sqlite` | 14:04:47 → 14:04:48 | 252 faits, 202 gares, 6 types |
+| `validate_business_result` | 14:04:48 → 14:04:49 | Top 10, Gare de Lyon et Nîmes en tête |
+
+- Le run complet dure **10,5 s**, du déclenchement à la fin de la
+  dernière tâche. Chaque tâche ne commence qu'après la fin
+  de sa tâche amont : c'est la chaîne de la section 20.
+- Les trois fichiers de `data/` ont été réécrits à 14:04, et chacun a un
+  **nouvel inode** (par exemple 88628 → 472498 pour la base). On voit
+  ainsi l'écriture atomique : un fichier temporaire est écrit, puis
+  renommé pour remplacer l'ancien.
+- Les trois tables de la base ont les **mêmes empreintes** qu'au run de
+  11:48 (`a7b8f23dc5c0091b`, `184037bcc062390a`, `e5488270dbaf3d37`) :
+  relancer le DAG le même jour donne la même base.
+- Dans les logs, 14 événements sur 109 viennent de notre code. Les
+  autres sont produits par Airflow (états, bundles, `print` internes).
+  Notre logger y apparaît sous le nom
+  `unusual_prefix_<empreinte>_sncf_services_gare`, celui sous lequel
+  Airflow importe le fichier du DAG.
+
+### Q22 — Quel avantage apporte `airflow dags list-import-errors` par rapport à l'attente dans l'interface ?
+
+L'interface affiche les erreurs d'import **qu'une fois enregistrées dans
+la base de métadonnées**, c'est-à-dire après le passage du DAG
+processor. Celui-ci ne cherche les nouveaux fichiers que toutes les
+300 s (`refresh_interval`), et ne réanalyse un fichier connu qu'au bout
+de 30 s au moins (`min_file_process_interval`). La commande en ligne,
+elle, **analyse les fichiers à la demande** avec l'option `-l` (*local*).
+
+Mesuré avec un fichier qui importe un module inexistant (preuve 30) :
+
+| Moyen | Erreur visible après |
+|---|---|
+| `list-import-errors -l` (analyse sur le moment) | **7 s**, le temps de la commande, avec la trace complète (`ModuleNotFoundError`, ligne 3) |
+| `list-import-errors` sans `-l` (base), donc aussi l'interface | **119 s** : « No data found » jusque-là |
+| Après suppression du fichier, l'erreur reste en base | **299 s**, environ le `refresh_interval` : l'interface montre une erreur **périmée** pendant ce temps |
+
+Autres avantages :
+
+- **Le diagnostic complet** : la trace d'appels entière (fichier, ligne,
+  exception) dans le terminal où l'on vient de modifier le code, sans
+  changer de fenêtre ni rafraîchir une page.
+- **Utilisable dans un script** : avec une erreur, `-l` renvoie le
+  **code de sortie 1** (mesuré). Une CI, ou un contrôle avant
+  déploiement, peut donc bloquer un DAG cassé avant qu'il n'atteigne
+  l'ordonnanceur. `-o json` donne une sortie lisible par un programme.
+- **Une réponse explicite** : « No data found » dit « aucune erreur ».
+  Dans l'interface, un DAG absent peut aussi vouloir dire « pas encore
+  analysé ».
+
+Une limite constatée : par défaut (`dag_discovery_safe_mode`), Airflow
+ignore un fichier qui ne contient pas les mots `airflow` et `dag`. Mon
+premier fichier cassé, sans le mot « airflow », n'a été signalé **ni
+par la commande ni par l'interface**. L'absence d'erreur ne prouve donc
+pas qu'un fichier a été lu : `airflow dags list` doit aussi montrer le
+DAG attendu.

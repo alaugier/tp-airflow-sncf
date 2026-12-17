@@ -133,6 +133,19 @@ l'agrégat par gare (sans contrainte) et top 5 des gares.}
 \texttt{airflow dags show} trouve les cinq arêtes de la chaîne, dont
 \texttt{check\_api -{}> extract\_services}, déclarée par \texttt{>{}>}.}
 
+\subsection{Exécution complète (section 21, Q22)}
+\preuve{27_dags_list}{Les DAG du dossier \texttt{dags} (filtre
+\texttt{-B dags-folder} : les DAG d'exemple sont écartés), et aucune
+erreur d'import.}
+\preuve{28_run_complet}{Run manuel complet : les six tâches en succès,
+dans l'ordre, en une dizaine de secondes ; les trois fichiers de
+\texttt{data} réécrits (nouveaux inodes).}
+\preuve{29_logs_run}{Les messages métier des six logs du run, extraits
+par \texttt{scripts/resumer\_logs.py}.}
+\preuve{30_import_errors}{Un fichier de DAG cassé : \texttt{-l} analyse
+le dossier sur le moment et montre la trace complète, alors que la base
+de métadonnées ne connaît pas encore l'erreur.}
+
 \subsection{Qualité et versions}
 \preuve{07_tests_pytest}{Les tests de non-régression passent (46 au 17/12).}
 \preuve{08_releases}{Les releases publiées sur GitHub, une par partie.}

@@ -151,6 +151,7 @@ rapport court `docs/latex/rapport.tex` compilé en PDF.
 | 17/12/2026 | 19 | Corrections validées par l'apprenant : chargement atomique (base `.tmp` puis `Path.replace`) et `station` en dernier critère du top 10 | Les deux tests ajoutés échouent sur l'ancien code (vérifié) ; run réel : nouvel inode, mêmes empreintes |
 | 17/12/2026 | 19 | Cohérence de `proposer` contrôlée au-delà des clés étrangères (cardinalité minimale, connexion sans `PRAGMA foreign_keys`) ; client `sqlite3` documenté, non installé (mot de passe `sudo`), testé depuis le paquet extrait | Question de l'apprenant ; deux limites de SQLite démontrées plutôt que supposées |
 | 17/12/2026 | 20 | Fin du DAG alignée sur le squelette de l'énoncé (`total_count`, `database_path`), dépendance `total_count >> raw_path` ; test paramétré des tâches amont ; rendu : morceau `dependances` | Mesuré sur une copie : sans `>>`, `extract_services` n'a aucune tâche amont. `total_count` reste inutilisé : le passer à `check_quality` (contrôle de volume, Q15) changerait la signature fixée par l'énoncé |
+| 17/12/2026 | 21 | Run vérifié en ligne de commande (`dags state`, `tasks states-for-dag-run`) en plus de l'interface ; script `scripts/resumer_logs.py` pour lire les logs JSON d'un run ; Q22 mesurée avec un DAG cassé temporaire | Une preuve texte du run entier, et une réponse chiffrée (7 s avec `-l` contre 119 s en base) plutôt que supposée. Premier essai invalide (fichier sans le mot « airflow », ignoré par `dag_discovery_safe_mode`) : refait, et noté comme limite |
 
 ## Découpage
 
@@ -222,6 +223,7 @@ gantt
     Section 19, notebook SQL              :done, p4f, 2026-12-17 09:23, 26m
     Section 19, corrections et questions  :done, p4g, 2026-12-17 11:44, 10m
     Section 20, dépendances (Q21)         :done, p4h, 2026-12-17 12:22, 6m
+    Relecture 20, section 21 (Q22)        :done, p4i, 2026-12-17 14:03, 20m
 ```
 
 | Étape | Prévu | Réalisé | Rapport |

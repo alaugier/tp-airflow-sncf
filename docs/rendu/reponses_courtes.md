@@ -141,3 +141,7 @@ La diversité est le nombre de types différents : `nunique` compte les valeurs 
 ## Q21
 
 Airflow déduit les dépendances où le retour d'une tâche est passé en argument à la suivante : extract → transform → quality → load → validate (les chemins transmis par XCom). Il faut ajouter explicitement check_api → extract_services, car extract_services ne reçoit pas total_count : `total_count >> raw_path`. Mesuré : sans cette ligne, les deux tâches démarrent en parallèle et l'extraction tourne même si l'API est en panne.
+
+## Q22
+
+L'interface ne montre une erreur d'import qu'une fois le fichier analysé par le DAG processor et l'erreur enregistrée en base : 119 s mesurées, jusqu'à 300 s pour un nouveau fichier. `list-import-errors -l` analyse les fichiers à la demande : l'erreur apparaît en 7 s avec la trace complète. La commande renvoie le code 1 en cas d'erreur, et peut donc bloquer un DAG cassé dans une CI. Attention : un fichier sans les mots « airflow » et « dag » est ignoré sans erreur.

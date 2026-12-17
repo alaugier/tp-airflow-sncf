@@ -73,6 +73,7 @@ ne fonctionnent que dans la copie locale, pas sur GitHub.
 | **Parsing (analyse)** | Le DAG processor importe chaque fichier de `dags/` pour (re)construire les DAG : environ toutes les 30 s par fichier. Le code de premier niveau est donc réexécuté à chaque fois ; le corps des tâches, jamais | 10 |
 | **Scheduler** | Composant qui décide *quand* créer les DAG Runs et soumet les tâches prêtes à l'exécuteur | 3 |
 | **DAG processor** | Composant qui lit et parse les fichiers de `dags/`, puis enregistre les DAG dans la base de métadonnées. Si un fichier lève une exception, on obtient une *import error* | 3 |
+| **Erreur d'import (*import error*)** | Exception levée en important un fichier de `dags/` : le DAG n'est pas créé. Le DAG processor l'enregistre dans la base ; `airflow dags list-import-errors -l` la montre sans attendre ce passage | 21 |
 | **API server** | Sert l'interface web et l'API REST d'Airflow (port 8080). En Airflow 3, il remplace l'ancien *webserver* | 3 |
 | **Executor / CeleryExecutor** | Stratégie d'exécution des tâches. Avec Celery, les tâches passent par une file (Redis) et sont exécutées par un ou plusieurs *workers* | 3 |
 | **Worker** | Processus qui exécute réellement le code des tâches (`airflow-worker`) | 3 |

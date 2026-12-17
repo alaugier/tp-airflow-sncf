@@ -896,10 +896,51 @@ un ordre, sans donnée transmise.}
 \label{fig:deps}
 \end{figure}
 
+\subsection{Exécution complète (section 21)}\label{sec:run}
+
+Le run manuel du 17/12 à 14:04 réussit en 10,5~s, du déclenchement à
+la fin de la dernière tâche (tableau~\ref{tab:run}). Chaque tâche ne
+démarre qu'après la fin de sa tâche amont. Les trois fichiers de
+\texttt{data} sont réécrits avec de nouveaux inodes, signe de
+l'écriture atomique. La base a les mêmes empreintes qu'au run
+précédent du même jour. Le script \path{scripts/resumer_logs.py}
+extrait des logs JSON les 14 messages de notre code, noyés parmi 109
+événements (preuve 29).
+
+\begin{table}[htbp]
+\centering\small
+\begin{tabular}{lll}
+\toprule
+Tâche & Début → fin (Paris) & Message métier \\
+\midrule
+\texttt{check\_api} & 14:04:40 → :41 & 252 enregistrements annoncés \\
+\texttt{extract\_services} & 14:04:42 → :43 & pages de 100, 100 et 52 lignes \\
+\texttt{transform\_services} & 14:04:44 → :45 & 252 lignes, 0 doublon \\
+\texttt{check\_quality} & 14:04:46 → :47 & 5 contrôles OK \\
+\texttt{load\_sqlite} & 14:04:47 → :48 & 252 faits, 202 gares, 6 types \\
+\texttt{validate\_business\_result} & 14:04:48 → :49 & top 10, Gare de Lyon en tête \\
+\bottomrule
+\end{tabular}
+\caption{Le run du 17/12 à 14:04, lu dans les logs.}
+\label{tab:run}
+\end{table}
+
+\paragraph{Q22 : erreurs d'import.} L'interface ne montre une erreur
+qu'une fois que le DAG processor a analysé le fichier et l'a enregistrée
+en base. Il cherche les nouveaux fichiers toutes les 300~s.
+\texttt{airflow dags list-import-errors -l} analyse les fichiers sur le
+moment. Avec un fichier qui importe un module inexistant, l'erreur est
+visible en 7~s avec \texttt{-l}, contre 119~s en base (preuve 30). Après la suppression du fichier, l'erreur périmée reste en base 299~s. Avec
+une erreur, la commande renvoie le code 1 : une CI peut donc bloquer un
+DAG cassé. Limite constatée : un fichier sans les mots
+« airflow » et « dag » est ignoré sans erreur
+(\texttt{dag\_discovery\_safe\_mode}).
+
 \section{Les tests du DAG}\label{sec:tests}
-Un test unitaire appelle la fonction d'une tâche \textbf{hors
-d'Airflow} : \texttt{dag.get\_task("…").python\_callable} est la
-fonction écrite sous \texttt{@task}. Tout ce que la tâche touche hors
+Un test unitaire appelle la fonction d'une tâche \textbf{hors d'Airflow}.
+La fonction écrite sous \texttt{@task} s'obtient par
+\texttt{dag.get\_task("…")\allowbreak.python\_callable}.
+Tout ce que la tâche touche hors
 d'elle-même est remplacé par une doublure : l'API par un faux
 \texttt{requests.get}, le dossier \texttt{/opt/airflow/data} par un
 dossier temporaire, l'XCom par un argument passé à la main. 46 tests
