@@ -30,8 +30,8 @@ flowchart LR
 | 1. Installation et démarrage d'Airflow | 1 à 6 | ✅ terminé, release [v0.1.0](https://github.com/alaugier/tp-airflow-sncf/releases/tag/v0.1.0) ([#2](https://github.com/alaugier/tp-airflow-sncf/issues/2)) |
 | 2. Prise en main de l'interface | 7 à 10 | ✅ terminé, release [v0.2.0](https://github.com/alaugier/tp-airflow-sncf/releases/tag/v0.2.0) ([#3](https://github.com/alaugier/tp-airflow-sncf/issues/3)) |
 | 3. Découverte de la source SNCF | 11 et 12 | ✅ v0.3.0 ([#4](https://github.com/alaugier/tp-airflow-sncf/issues/4)) |
-| 4. Construction du DAG SNCF | 13 à 22 | 🔄 en cours : sections 13 à 22 faites, 22 en relecture ([#5](https://github.com/alaugier/tp-airflow-sncf/issues/5)) |
-| 5. Planification, retries, analyse et bilan | 23 à 26 | ⏳ à faire ([#6](https://github.com/alaugier/tp-airflow-sncf/issues/6)) |
+| 4. Construction du DAG SNCF | 13 à 22 | ✅ terminé, release [v0.4.0](https://github.com/alaugier/tp-airflow-sncf/releases/tag/v0.4.0) ([#5](https://github.com/alaugier/tp-airflow-sncf/issues/5)), [bilan d'étape](docs/comptes_rendus/2026-12-17_bilan_partie_4.md) |
+| 5. Planification, retries, analyse et bilan | 23 à 26 | 🔄 en cours ([#6](https://github.com/alaugier/tp-airflow-sncf/issues/6)) |
 | Rapport LaTeX et release | — | ⏳ à faire ([#7](https://github.com/alaugier/tp-airflow-sncf/issues/7)) |
 
 Suivi détaillé : [tableau Kanban](https://github.com/users/alaugier/projects/6) ·
@@ -41,8 +41,8 @@ Suivi détaillé : [tableau Kanban](https://github.com/users/alaugier/projects/6
 
 | Livrable | Emplacement | État |
 |---|---|---|
-| DAG du pipeline | `dags/sncf_services_gare.py` | 🔄 structure, `check_api`, `extract_services`, `transform_services`, `check_quality`, `load_sqlite` et `validate_business_result`, dépendances (sections 13 à 20) |
-| Base SQLite | `data/sncf_services_gare.db` | ✅ 3 tables chargées (section 18) ; modèle de données : [docs/modelisation_donnees.md](docs/modelisation_donnees.md) |
+| DAG du pipeline | `dags/sncf_services_gare.py` | ✅ six tâches (`check_api`, `extract_services`, `transform_services`, `check_quality`, `load_sqlite`, `validate_business_result`) et leurs dépendances ; exécution, échec provoqué et relance vérifiés (sections 13 à 22) |
+| Base SQLite | `data/sncf_services_gare.db` | ✅ 3 tables : 252 faits, 202 gares, 6 types (run du 17/12) ; modèle de données : [docs/modelisation_donnees.md](docs/modelisation_donnees.md) |
 | Capture de la Graph View après exécution réussie | `docs/captures/` | ✅ DAG SNCF : [s21_graph_view.png](docs/captures/s21_graph_view.png) (run du 17/12, 14:34) ; DAG de prise en main : [s10_graphe_termine.png](docs/captures/s10_graphe_termine.png) |
 | Réponses aux questions Q1 à Q35 | [docs/reponses_questions.md](docs/reponses_questions.md) | 🔄 Q1 à Q24 |
 

@@ -228,6 +228,7 @@ gantt
     Section 20, dépendances (Q21)         :done, p4h, 2026-12-17 12:22, 6m
     Relecture 20, section 21 (Q22)        :done, p4i, 2026-12-17 14:03, 50m
     Relecture 21, section 22 (Q23, Q24)   :done, p4j, 2026-12-17 14:58, 38m
+    v0.4.0                                :milestone, m4, 2026-12-17 16:13, 0m
 ```
 
 | Étape | Prévu | Réalisé | Rapport |
@@ -236,12 +237,35 @@ gantt
 | Partie 1 (6 sections) | 60 min | 211 min, soit 35 min par section | × 3,5 |
 | Partie 2 (4 sections) | 45 min | 154 min, soit 38 min par section | × 3,4 |
 | Partie 3 (2 sections) | 30 min | 129 min sur deux jours, dont la préparation de l'annexe pandas (issue #14) en attendant la fusion | × 4,3 |
+| Partie 4 (10 sections) | 120 min (reprévu le 15/12 : 375 min) | 338 min, soit 34 min par section, sur deux jours | × 2,8 du prévu, × 0,9 du reprévu |
 
 L'écart ne vient pas de blocages techniques. Il vient de livrables
 ajoutés en cours de route (glossaire, guide du code, `docs/script/`,
 mémento des commandes, annexes JWT et HMAC, schémas TikZ), de
 vérifications réelles (secret JWT, montages cassés par Git) et de la
 relecture de chaque section.
+
+### Reprévu (au 17/12, 16:20, bilan de la partie 4)
+
+La partie 4 a tenu le reprévu du 15/12 (338 min pour 375 prévues), mais
+elle finit à 16:13 le 17/12, et non le 16/12 au soir : la matinée du
+17/12, prévue comme marge, a été consommée par les sections 18 à 22. Au
+rythme mesuré de 34 min par section, la partie 5 (4 sections) prend
+environ 2 h 20, et la clôture (rapport final, bilan, v1.0.0) 1 h 30.
+Fin estimée vers 20:30 le 17/12, la veille des présentations (18/12,
+10:30).
+
+```mermaid
+gantt
+    title Reprévu au 17/12, 16:20
+    dateFormat YYYY-MM-DD HH:mm
+    axisFormat %d/%m %Hh
+    section 17/12
+    Bilan partie 4                        :b4, 2026-12-17 16:15, 15m
+    Partie 5 (23-26)                      :p5, after b4, 140m
+    Clôture rapport, bilan, v1.0.0        :r, after p5, 90m
+    Présentations (18/12, 10:30)          :milestone, m, 2026-12-18 10:30, 0m
+```
 
 ### Reprévu (au 15/12, 16:30)
 
