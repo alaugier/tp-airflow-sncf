@@ -832,4 +832,4 @@ l'alternative reste une remarque argumentée.
 |---|---|
 | `schedule="0 7 * * *"` | Un run chaque jour à 07:00. Airflow 3 en fait un `CronTriggerTimetable` : déclenchement à l'heure dite, sans intervalle de données (Q26) |
 | `start_date=…, tz="Europe/Paris"` | Donne son **fuseau** au planning : 07:00 à Paris, soit 06:00 UTC l'hiver et 05:00 UTC l'été. Sans ce fuseau, le cron serait lu en UTC (fuseau par défaut d'Airflow), et le run partirait à 8 h l'hiver et 9 h l'été, heure de Paris |
-| `catchup=False` | Le planning a été activé à 16:25, après 7 h : aucun run de rattrapage n'a été créé, le premier part le 18/12 à 07:00 |
+| `catchup=False` | Pas de rattrapage des jours passés, sauf le **dernier déclenchement manqué** : activé vers 16:24, le planning a aussitôt lancé le run de 07:00 du jour (`scheduled__2026-12-17T06:00:00+00:00`, preuve 39). Le suivant part le 18/12 à 07:00 |

@@ -161,3 +161,7 @@ Cinq champs, de gauche à droite : minute `0`, heure `7`, jour du mois `*` (tous
 ## Q26
 
 L'heure de déclenchement est le moment où le run démarre ; l'intervalle de données est la période qu'il traite. En Airflow 2, un run quotidien part à la fin de son intervalle : celui qui démarre le 19/12 à 7 h traite la période du 18/12 7 h au 19/12 7 h. En Airflow 3, par défaut, un cron est un simple déclencheur, sans intervalle (mesuré : début = fin = 18/12 7 h). Pour notre photographie de l'API, c'est la bonne lecture.
+
+## Q27
+
+Panne réseau temporaire : oui. La coupure peut disparaître d'elle-même, et la tentative suivante, 2 min plus tard, a des chances de réussir sans intervention (délai à allonger si besoin, ou `retry_exponential_backoff=2.0` pour le doubler à chaque tentative). Colonne mal nommée : non. L'erreur est déterministe : même exception à chaque tentative, alerte retardée de 4 min pour rien. Mesuré avec une URL invalide : 3 échecs identiques (`NameResolutionError`) à 16:54, 16:56 et 16:58, puis `failed` et 5 tâches en `upstream_failed`. Contre une erreur de code, il faut un test unitaire, ou `AirflowFailException` pour échouer sans retry.

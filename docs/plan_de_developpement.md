@@ -155,7 +155,8 @@ rapport court `docs/latex/rapport.tex` compilé en PDF.
 | 17/12/2026 | 21 (relecture) | Schéma du flux des XComArg dessiné d'après les journaux de l'api-server (API d'exécution), Graph View du rapport recadrée sur deux lignes | Demande de l'utilisateur ; le schéma montre ce qui a été mesuré (5 `POST`, 4 `GET`), pas un fonctionnement supposé |
 | 17/12/2026 | 22 | Règle `station_code_format` faussée sans commit (`[A-Z]{4}`), déclenchement après vérification du code chargé en base ; relance depuis l'interface, 3 tâches cochées | Fichier rétabli par `git checkout`. Mesuré : 3 tentatives identiques (4 min 09 s), tâches aval sans log, base intacte ; relance dans le même run, XCom amont relu. `AirflowFailException` reproposée sur cette mesure, non appliquée sans validation |
 | 17/12/2026 | 22 (validation) | `ValueError` de l'énoncé conservée ; `AirflowFailException` documentée comme alternative, avec code et test | Décision de l'utilisateur : fidélité à l'énoncé. Alternative mesurée sur une copie temporaire du DAG (1 tentative, 6 s, contre 3 et 4 min 09 s), 2 tests qui passent, 9 tests actuels à adapter |
-| 17/12/2026 | 23 | `schedule="0 7 * * *"` ; fuseau laissé au `start_date` (Europe/Paris) ; lecture « déclencheur » d'Airflow 3 conservée ; script `comparer_plannings.py` et deux tests du planning | Mesuré : prochain run le 18/12 à 06:00 UTC = 07:00 Paris, intervalle vide, pas de rattrapage. La lecture « intervalle » d'Airflow 2 ne convient pas à une photographie de l'API (Q26) |
+| 17/12/2026 | 23 | `schedule="0 7 * * *"` ; fuseau laissé au `start_date` (Europe/Paris) ; lecture « déclencheur » d'Airflow 3 conservée ; script `comparer_plannings.py` et deux tests du planning | Mesuré : prochain run le 18/12 à 06:00 UTC = 07:00 Paris, intervalle vide. Correction (section 24, preuve 39) : `catchup=False` a quand même lancé le dernier déclenchement manqué, le run de 07:00 du 17/12, à 16:24. La lecture « intervalle » d'Airflow 2 ne convient pas à une photographie de l'API (Q26) |
+| 17/12/2026 | 24 | Hôte de `API_URL` en `.invalid` le temps d'un run, restauré par `git checkout` ; retries laissés à 2 × 2 min ; `resumer_logs.py` tronque les messages longs (200 caractères) | Mesuré : 3 tentatives (16:54, 16:56, 16:58), même `NameResolutionError`, aval en `upstream_failed`, base intacte. Q27 : retry utile contre l'erreur transitoire, inutile contre l'erreur déterministe. `retry_exponential_backoff` vérifié dans le conteneur : multiplicateur `float` en 3.3.2. Le relevé des runs a révélé l'erreur de la section 23 sur le rattrapage, corrigée partout (preuve 39) |
 
 ## Découpage
 
@@ -233,6 +234,7 @@ gantt
     section Partie 5
     Bilan partie 4                        :done, p5z, 2026-12-17 16:07, 12m
     Section 23, planification (Q25, Q26)  :done, p5a, 2026-12-17 16:20, 10m
+    Section 24, retries (Q27)             :done, p5b, 2026-12-17 16:52, 20m
 ```
 
 | Étape | Prévu | Réalisé | Rapport |

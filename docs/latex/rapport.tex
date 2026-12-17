@@ -1096,8 +1096,11 @@ jour à 07:00 dans le fuseau du DAG, Europe/Paris, hérité du
 \texttt{start\_date} (Q25). Le scheduler prévoit le prochain run le
 18/12 à 06:00~UTC, soit 07:00 à Paris (preuve 35). L'été, ce sera
 05:00~UTC : le changement d'heure est géré. Avec
-\texttt{catchup=False}, aucun run de rattrapage n'a été créé pour 7~h ce
-matin-là.
+\texttt{catchup=False}, Airflow ne rattrape pas les jours du 01/01 au
+16/12, mais il crée quand même un run pour le \emph{dernier}
+déclenchement manqué : activé vers 16:24, le planning a lancé aussitôt
+le run de 07:00 du jour (preuve 39). Une première version de cette
+analyse l'avait manqué, faute d'avoir lu toute la liste des runs.
 
 \paragraph{Q26 : déclenchement et intervalle de données.} L'heure de
 déclenchement est le moment où le run démarre. L'intervalle de données
@@ -1124,7 +1127,9 @@ lecture « déclencheur » est la bonne.
   \node[anchor=east, font=\scriptsize] at (-0.7,-3.0) {(intervalles)};
   % déclenchement du changement
   \draw[red!70, dashed] (2.4,0.4) -- (2.4,-3.4);
-  \node[red!70, font=\scriptsize, align=center] at (2.4,1.15) {planning activé\\17/12, 16:25};
+  \node[red!70, font=\scriptsize, align=center] at (2.4,1.15) {planning activé\\17/12, 16:24};
+  \fill[blue!40] (2.4,-1.2) circle (3pt);
+  \node[font=\tiny, above=3pt, align=center, fill=white, inner sep=1pt] at (2.4,-1.2) {rattrapage\\du 17/12};
   % Airflow 3
   \foreach \x/\n in {4.5/18, 9/19, 13.5/20} {
     \fill[blue!70] (\x,-1.2) circle (3pt);
@@ -1140,11 +1145,59 @@ lecture « déclencheur » est la bonne.
 \end{tikzpicture}
 \caption{Deux lectures du même cron, calculées par
 \texttt{scripts/comparer\_plannings.py}. Airflow~3 lance un run chaque
-jour à 7~h, sans intervalle. Airflow~2 lance chaque run à la
-\emph{fin} de l'intervalle qu'il traite : le premier n'aurait lieu que
-le 19/12.}
+jour à 7~h, sans intervalle ; à l'activation, il a aussi rattrapé le
+run de 7~h du jour (preuve 39). Airflow~2 lance chaque run à la
+\emph{fin} de l'intervalle qu'il traite : calculé à partir du 17/12 à
+17:00, son premier run n'aurait lieu que le 19/12 (rattrapage non
+représenté).}
 \label{fig:planning}
 \end{figure}
+
+\subsection{Tester les retries (section 24)}\label{sec:retries}
+L'hôte de \texttt{API\_URL} a été remplacé, le temps d'un run, par
+\texttt{ressources.data.sncf.invalid}. Le domaine \texttt{.invalid} est
+réservé et ne se résout jamais. Le tableau~\ref{tab:retries} donne les
+états relevés dans la base de métadonnées (preuve 37).
+
+\begin{table}[htbp]
+\centering\small
+\begin{tabular}{lll}
+\toprule
+Heure (Paris) & \texttt{check\_api} & Tâches en aval \\
+\midrule
+16:54:18 & \texttt{queued}, tentative 1 & --- \\
+16:54:23 & \texttt{up\_for\_retry} (1 échec) & --- \\
+16:56:18 & \texttt{up\_for\_retry} (2 échecs) & --- \\
+16:58:19 & \texttt{failed} (3 échecs) & --- \\
+16:58:23 & \texttt{failed} & 5 en \texttt{upstream\_failed} \\
+16:58:27 & \multicolumn{2}{l}{run en \texttt{failed}} \\
+\bottomrule
+\end{tabular}
+\caption{Le run \texttt{manual\_\_2026-12-17T15:54:17}, avec une URL
+invalide : trois tentatives à 2~min d'intervalle.}
+\label{tab:retries}
+\end{table}
+
+Chaque tentative échoue en moins d'une seconde. La chaîne d'exceptions
+est la même à chaque fois : d'abord \texttt{ConnectionError}, puis
+\texttt{NameResolutionError} et enfin \texttt{gaierror} (preuve 38). Les
+4~min~10~s du run sont donc surtout de l'attente. Les tâches en aval ne
+démarrent pas, et la base n'est pas touchée (même inode).
+
+\paragraph{Q27 : quand un retry est-il utile ?} Contre une panne
+réseau \emph{temporaire}, oui : la coupure peut disparaître d'elle-même,
+et la tentative suivante a des chances de réussir sans intervention. Le
+délai peut être allongé, ou multiplié à chaque tentative par
+\texttt{retry\_exponential\_backoff} (un \texttt{float} en 3.3.2,
+plafonné par \texttt{max\_retry\_delay}). Les tâches doivent pouvoir être
+rejouées sans effet de bord, ce qui est le cas ici. Contre une colonne
+mal nommée, non : l'erreur est \emph{déterministe}. Elle se reproduit à
+chaque tentative et retarde l'alerte de 4~minutes, comme en
+section~\ref{sec:echec}. Il faut la prévenir par un test unitaire (celui
+de la colonne manquante, qui attend un \texttt{KeyError}), ou échouer
+sans retry avec \texttt{AirflowFailException}. Le test de l'URL invalide
+relève d'ailleurs de ce second cas : c'est une erreur de configuration,
+et le retry n'a rien réparé.
 
 \section{Les tests du DAG}\label{sec:tests}
 Un test unitaire appelle la fonction d'une tâche \textbf{hors d'Airflow}.

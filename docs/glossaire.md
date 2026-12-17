@@ -51,7 +51,7 @@ ne fonctionnent que dans la copie locale, pas sur GitHub.
 | **SQL** | *Structured Query Language* | Requêtes sur la base SQLite (sections 19 et 25) | *à venir* |
 | **TLS** | *Transport Layer Security* : chiffrement des échanges, le « S » de HTTPS | Absent ici (HTTP sur `localhost`) : limite connue, acceptable en local seulement | 7 |
 | **UI** | *User Interface* : interface graphique | L'interface web d'Airflow sur `http://localhost:8080` | 7 |
-| **URL** | *Uniform Resource Locator* : adresse web | `API_URL`, rendue invalide en section 24 pour tester les retries | *à venir* |
+| **URL** | *Uniform Resource Locator* : adresse web | `API_URL`, rendue invalide en section 24 pour tester les retries (hôte en `.invalid`) | 24 |
 | **UTC** | *Coordinated Universal Time* : temps universel | Fuseau des conteneurs (observé : un fichier daté 11:09 dans le conteneur, 12:09 sur le poste), fuseau du DAG de prise en main ; le DAG SNCF utilise `Europe/Paris` | 5 |
 | **WSL** | *Windows Subsystem for Linux* | Le Linux (Ubuntu) dans lequel tournent Docker et le projet | 1 |
 | **XCom** | *cross-communication* : petites valeurs échangées entre tâches, stockées dans la base de métadonnées | `describe_dag_folder` pousse `dag_folder` et `file_count`, lus par `show_dag_folder_stats` ; plus tard, les chemins de fichiers du pipeline | 8 |
@@ -97,7 +97,11 @@ ne fonctionnent que dans la copie locale, pas sur GitHub.
 | **Modèle Jinja `{{ }}`** | Texte rempli par Airflow à l'exécution de chaque task instance (`{{ task_instance_key_str }}`), à ne pas confondre avec une f-string remplie par Python | 8 |
 | **Cron** | Notation d'un planning en 5 champs : minute, heure, jour du mois, mois, jour de la semaine. `0 0 * * *` = chaque jour à 00:00 ; `0 7 * * *` = chaque jour à 07:00, dans le fuseau du DAG (Europe/Paris ici : 06:00 UTC l'hiver, 05:00 UTC l'été) | 8, 23 |
 | **`CronTriggerTimetable` / `CronDataIntervalTimetable`** | Les deux façons dont Airflow lit une chaîne cron. *Trigger* (défaut d'Airflow 3, `create_cron_data_intervals=False`) : un run à l'heure dite, sans intervalle. *Data interval* (Airflow 2) : un run à la fin de chaque intervalle, qui couvre la période écoulée | 23 |
-| **Retry** | Nouvelle tentative automatique d'une tâche en échec (`retries`, `retry_delay`). Mesuré en section 22 : avec `retries: 2`, `check_quality` est tentée 3 fois à 2 min d'intervalle, et le run échoue après 4 min 09 s. Chaque tentative a son log (`attempt=N.log`) | 22 |
+| **Retry** | Nouvelle tentative automatique d'une tâche en échec (`retries`, `retry_delay`). Mesuré en section 22 : avec `retries: 2`, `check_quality` est tentée 3 fois à 2 min d'intervalle, et le run échoue après 4 min 09 s. Chaque tentative a son log (`attempt=N.log`). Section 24 : même schéma sur `check_api` avec une URL invalide, trois `NameResolutionError` identiques. Utile contre une panne transitoire, inutile contre une erreur déterministe (Q27) | 22, 24 |
+| **`up_for_retry`** | État d'une tâche qui a échoué mais à qui il reste une tentative : elle attend `retry_delay` avant de repartir. Après la dernière tentative, elle passe en `failed` | 22, 24 |
+| **`retry_exponential_backoff`** | En Airflow 3.3.2, multiplicateur du délai entre deux tentatives (`float`, `0` = délai constant ; `2.0` = délai doublé à chaque fois), plafonné par `max_retry_delay`. Non utilisé ici | 24 |
+| **Erreur transitoire / déterministe** | Transitoire : dépend du moment (coupure réseau, 503, délai dépassé) et peut disparaître seule, d'où l'intérêt d'un retry. Déterministe : dépend du code ou des données (colonne mal nommée) et se reproduit à l'identique, d'où l'inutilité du retry | 24 |
+| **`.invalid`** | Domaine de premier niveau réservé (RFC 2606) qui ne se résout jamais : sert à fabriquer une URL invalide sans risque de joindre un vrai serveur | 24 |
 | **Sensor** | Tâche qui attend un événement (fichier présent, table disponible…) | support de cours |
 
 ## Concepts Docker

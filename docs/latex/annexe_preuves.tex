@@ -165,6 +165,19 @@ du DAG : avec \texttt{AirflowFailException}, une seule tentative de
 vide.}
 \preuve{36_trigger_ou_intervalle}{Les deux lectures du cron calculées
 par \texttt{scripts/comparer\_plannings.py}, l'hiver et l'été.}
+\preuve{39_rattrapage_dernier_run}{Le run planifié de 07:00 du 17/12,
+créé et exécuté à 16:24, dès l'activation du planning : avec
+\texttt{catchup=False}, Airflow rattrape le dernier déclenchement
+manqué.}
+
+\subsection{Retries (section 24, Q27)}
+\preuve{37_retries_etats}{États du run à l'URL invalide :
+\texttt{check\_api} passe deux fois par \texttt{up\_for\_retry}, puis
+en \texttt{failed} ; les cinq tâches en aval en
+\texttt{upstream\_failed}.}
+\preuve{38_retries_logs}{Les trois tentatives, résumées par
+\texttt{scripts/resumer\_logs.py} : la même \texttt{NameResolutionError}
+à 16:54, 16:56 et 16:58.}
 
 \subsection{Qualité et versions}
 \preuve{07_tests_pytest}{Les tests de non-régression passent (49 au 17/12).}

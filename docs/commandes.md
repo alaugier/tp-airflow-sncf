@@ -165,6 +165,10 @@ installé que dans les conteneurs.
 | `dmesg \| grep "Time jumped backwards"` | Reculs de l'horloge de WSL (resynchronisation avec Windows). Explique des horodatages Airflow incohérents, par exemple une tâche qui finit avant d'avoir commencé |
 | `ls logs/dag_id=sncf_services_gare/run_id=<run>/task_id=*/` | Un fichier `attempt=N.log` par tentative de tâche, monté depuis le conteneur. Format JSON, un événement par ligne |
 | `.venv/bin/python scripts/resumer_logs.py [run_id]` | Messages de notre code et erreurs de chaque tâche du run (dernier run par défaut), en heure de Paris. Voir [la page du script](script/resumer_logs.md) |
+| `docker compose exec postgres psql -U airflow -d airflow -At -c "select task_id, state, try_number from task_instance where run_id='<run>' order by task_id"` | État et numéro de tentative de chaque tâche d'un run, à l'instant. Relancée toutes les quelques secondes dans une boucle `while`, elle montre le passage `queued` → `up_for_retry` → `failed` (section 24, preuve 37). `-At` : sortie brute, champs séparés par `\|` |
+| `docker compose exec postgres psql -U airflow -d airflow -c "select run_id, run_type, start_date, state from dag_run where dag_id='<dag>' order by start_date desc"` | **Tous** les runs d'un DAG, avec leur type (`manual`, `scheduled`). À lire en entier : tronquée par `head`, cette liste m'a caché en section 23 le run de rattrapage `scheduled__…` |
+| `getent hosts <nom>` | Résout un nom de machine comme le ferait un programme (DNS, `/etc/hosts`). Code de sortie 2 : nom introuvable. Vérifié sur `ressources.data.sncf.invalid` avant le test des retries |
+| `docker compose exec airflow-scheduler python -c "import inspect; from airflow.sdk import BaseOperator; print(inspect.signature(BaseOperator.__init__))"` | Paramètres acceptés par un opérateur et leurs valeurs par défaut, dans la version installée. `inspect.getsource` en donne le code et la docstring. Sert à vérifier un paramètre (ici `retry_exponential_backoff`) au lieu de se fier à une doc d'une autre version |
 
 ### Lire une expression cron
 

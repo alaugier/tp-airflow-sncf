@@ -1,0 +1,20 @@
+# 17/12/2026 16:59:03 CET | code de sortie : 0 | avertissements FERNET_KEY masqués : 0
+alaugier@GIGABYTE:~/projets/data_eng/tp_airflow_sncf$ docker compose exec postgres psql -U airflow -d airflow -c "select run_id, run_type, logical_date, data_interval_start, data_interval_end, queued_at, start_date, end_date, state from dag_run where run_id='scheduled__2026-12-17T06:00:00+00:00';" -x; .venv/bin/python scripts/resumer_logs.py 'scheduled__2026-12-17T06:00:00+00:00' | grep -E '==|Chargé'
+-[ RECORD 1 ]-------+-------------------------------------
+run_id              | scheduled__2026-12-17T06:00:00+00:00
+run_type            | scheduled
+logical_date        | 2026-12-17 06:00:00+00
+data_interval_start | 2026-12-17 06:00:00+00
+data_interval_end   | 2026-12-17 06:00:00+00
+queued_at           | 2026-12-17 15:24:46.325973+00
+start_date          | 2026-12-17 15:24:46.394574+00
+end_date            | 2026-12-17 15:24:53.249776+00
+state               | success
+
+== check_api (attempt=1)
+== extract_services (attempt=1)
+== transform_services (attempt=1)
+== check_quality (attempt=1)
+== load_sqlite (attempt=1)
+  16:24:51 INFO    Chargé dans /opt/airflow/data/sncf_services_gare.db : 252 faits, 202 gares, 6 types de service
+== validate_business_result (attempt=1)

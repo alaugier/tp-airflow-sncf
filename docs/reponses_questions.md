@@ -2241,9 +2241,16 @@ compare les deux lectures possibles du cron par Airflow.
   hérité du `start_date`. Le fuseau par défaut d'Airflow (`utc`) ne
   compte pas ici. Calculé pour l'été : 07:00 CEST = **05:00 UTC**. Le
   changement d'heure est donc géré sans rien écrire.
-- **Pas de rattrapage** : le changement de planning a eu lieu à 16:25,
-  après 7 h. Avec `catchup=False`, aucun run n'a été créé pour 7 h ce
-  matin : le premier part demain.
+- **Rattrapage limité au dernier déclenchement manqué** (corrigé en
+  section 24, preuve 39). J'avais d'abord écrit qu'aucun run n'était
+  créé pour 7 h ce matin : c'était faux, faute d'avoir lu toute la
+  liste des runs (`head -4`). Mesuré : dès l'activation du planning,
+  vers 16:24, le scheduler a créé `scheduled__2026-12-17T06:00:00+00:00`
+  (le déclenchement de 07:00 Paris, manqué) et l'a exécuté de 16:24:46
+  à 16:24:53, avec succès. `catchup=False` ne supprime donc pas tout
+  rattrapage : il évite les runs du 01/01 au 16/12 et ne garde que le
+  plus récent. La base a été réécrite (inode 472670 → 321432), avec le
+  même contenu que le run de 14:34.
 - **Type de planning** : dans cette installation,
   `scheduler.create_cron_data_intervals` vaut `False`, le défaut
   d'Airflow 3. La chaîne cron devient donc un **`CronTriggerTimetable`**
@@ -2303,3 +2310,92 @@ relancée un autre jour daterait la photographie du jour de la relance,
 alors que les données ont été extraites la veille. Lire la date du run
 dans le contexte d'Airflow (`logical_date`) rendrait la date stable.
 Non modifié ici : l'énoncé ne le demande pas.
+
+## Section 24 — Tester les retries
+
+**Manipulation** (temporaire, jamais commitée) : l'hôte de `API_URL` a
+été remplacé par `ressources.data.sncf.invalid`. Le domaine de premier
+niveau `.invalid` est réservé (RFC 2606) : il ne se résout jamais, ce
+que confirme `getent hosts` (code 2). Le `git diff` a été relu avant le
+déclenchement, et le code chargé vérifié dans `dag_code` après
+`airflow dags reserialize`. Le DAG a ensuite été restauré par
+`git checkout`, et le rechargement vérifié (plus aucune occurrence de
+`sncf.invalid` dans `dag_code`).
+
+**Run observé** : `manual__2026-12-17T15:54:17.166939+00:00`, déclenché
+à 16:54:17. États relevés dans `task_instance` (preuve 37) :
+
+| Heure (Paris) | `check_api` | Tâches en aval | Run |
+|---|---|---|---|
+| 16:54:18 | `queued`, tentative 1 | `none` | `running` |
+| 16:54:23 | `up_for_retry`, tentative 1 échouée | `none` | `running` |
+| 16:56:18 | `up_for_retry`, tentative 2 échouée | `none` | `running` |
+| 16:58:19 | `failed`, tentative 3 échouée | `none` | `running` |
+| 16:58:23 | `failed` | les 5 en `upstream_failed` | `running` |
+| 16:58:27 | `failed` | `upstream_failed` | **`failed`** |
+
+- **Trois tentatives**, soit la première plus `retries: 2`, espacées de
+  `retry_delay` (2 min) : 16:54:18, 16:56:18, 16:58:19. Entre deux, la
+  tâche est en **`up_for_retry`** : elle a échoué, mais une tentative
+  reste à faire. Elle ne passe en `failed` qu'après la dernière.
+- **Chaque tentative échoue en moins d'une seconde** (0,3 s pour la
+  troisième) : la résolution DNS échoue tout de suite, le `timeout` de
+  la requête n'entre pas en jeu. L'essentiel des 4 min 10 s du run est
+  donc de l'attente.
+- **La même erreur trois fois** (preuve 38, `scripts/resumer_logs.py`) :
+  `ConnectionError` ← `MaxRetryError` ← `NameResolutionError` ←
+  `gaierror: [Errno -2] Name or service not known`. Rien ne change d'une
+  tentative à l'autre.
+- **Aucune tâche aval ne démarre** : les cinq passent en
+  `upstream_failed` (règle de déclenchement `all_success`), sans
+  journal. La base n'est pas touchée : même inode (321432) avant et
+  après.
+
+**Correction de la section 23.** En relevant les runs pour ce test, j'ai
+trouvé un run `scheduled__2026-12-17T06:00:00+00:00`, exécuté avec
+succès de 16:24:46 à 16:24:53 (preuve 39). C'est le rattrapage du
+déclenchement de 07:00 du jour, créé dès l'activation du planning.
+L'observation « aucun run n'a été créé pour 7 h ce matin » de la section
+23 était donc fausse ; elle est corrigée.
+
+### Q27 — Un retry est-il adapté à une panne réseau temporaire ? Est-il adapté à une colonne mal nommée dans le code ? Justifiez.
+
+**Panne réseau temporaire : oui.** C'est précisément le cas visé. Une
+coupure brève, un DNS qui hésite, un serveur qui répond 503 ou un délai
+dépassé peuvent disparaître d'eux-mêmes. La tentative suivante, quelques
+minutes plus tard, a de bonnes chances de réussir, sans intervention
+humaine ni run manqué. Deux conditions :
+
+- **Un délai adapté à la durée de la panne.** Deux minutes suffisent
+  pour un incident bref. Pour une panne plus longue, on peut allonger
+  `retry_delay` ou espacer les tentatives de plus en plus. En Airflow
+  3.3.2, `retry_exponential_backoff` est un **multiplicateur** (`float`,
+  `0` par défaut, soit un délai constant) : avec `2.0`, le délai double
+  à chaque tentative, dans la limite de `max_retry_delay`. Vérifié dans
+  la signature et la docstring de `BaseOperator` du conteneur.
+- **Une tâche rejouable sans effet de bord.** C'est le cas ici :
+  `check_api` et `extract_services` ne font que lire, et `load_sqlite`
+  remplace la base de façon atomique.
+
+Notre test le montre aussi par l'absurde : une URL invalide n'est **pas**
+une panne temporaire, c'est une erreur de configuration. Les trois
+tentatives ont donné la même erreur, et le retry n'a fait que retarder
+l'échec de 4 minutes.
+
+**Colonne mal nommée : non.** C'est une erreur **déterministe** du code
+: le même code sur les mêmes données lève la même exception à chaque
+tentative. En section 22, une règle de qualité faussée a échoué trois
+fois de suite de la même façon, et l'échec n'a été connu qu'au bout de
+4 min 09 s. Le retry ne corrige rien, il retarde l'alerte et occupe un
+créneau du worker. La bonne réponse est en amont :
+
+- **un test unitaire** qui attrape l'erreur avant le déploiement : ici,
+  `test_transform_services_echoue_si_une_colonne_manque` vérifie qu'une
+  colonne absente lève un `KeyError` nommant la colonne ;
+- **un échec immédiat** si l'erreur survient quand même en production :
+  `AirflowFailException` arrête la tâche sans retry (section 22 :
+  1 tentative, échec en 6 s au lieu de 4 min 09 s).
+
+**En résumé** : le retry traite les erreurs **transitoires**, qui
+dépendent du moment. Il est inutile pour les erreurs **déterministes**,
+qui dépendent du code ou des données, et qu'il faut corriger.
