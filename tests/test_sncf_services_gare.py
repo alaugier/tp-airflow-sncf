@@ -489,3 +489,75 @@ def test_insertion_entre_pages_passe_les_controles(
     df = pd.read_parquet(propre)
     assert len(df) == 252 and len(donnees) == 253
     assert "ZZZ" not in set(df["station_code"])
+
+
+@pytest.fixture
+def charger(dag: Any, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Any:
+    """Renvoie la fonction de ``load_sqlite``, qui écrit la base dans ``tmp_path``.
+
+    Returns:
+        La fonction Python de la tâche ``load_sqlite``.
+    """
+    fonction = dag.get_task("load_sqlite").python_callable
+    monkeypatch.setitem(fonction.__globals__, "DB_FILE", tmp_path / "base.db")
+    return fonction
+
+
+def _lire_tables(chemin: str) -> dict[str, Any]:
+    """Relit les trois tables de la base, triées pour être comparables.
+
+    Args:
+        chemin: Chemin de la base SQLite.
+
+    Returns:
+        Les trois tables, par nom.
+    """
+    import sqlite3
+    from contextlib import closing
+
+    import pandas as pd
+
+    tables = {}
+    with closing(sqlite3.connect(chemin)) as conn:
+        for nom in ("fact_services_gare", "agg_services_par_gare", "agg_services_par_type"):
+            table = pd.read_sql_query(f"SELECT * FROM {nom}", conn)
+            tables[nom] = table.sort_values(list(table.columns)).reset_index(drop=True)
+    return tables
+
+
+def test_load_sqlite_charge_trois_tables_a_leur_grain(charger: Any, tmp_path: Path) -> None:
+    """Vérifie le grain de chaque table et que les agrégats totalisent le fait."""
+    propre = _ecrire_propre(
+        tmp_path,
+        [_ligne(), _ligne(service="Baby-foot"), _ligne(gare="Nantes", code="NTS")],
+    )
+    tables = _lire_tables(charger(propre))
+
+    fait = tables["fact_services_gare"]
+    par_gare = tables["agg_services_par_gare"].set_index("station_code")
+    par_type = tables["agg_services_par_type"].set_index("service_type")
+    assert len(fait) == 3
+    assert list(par_gare.columns) == ["station", "service_count", "service_type_count"]
+    assert par_gare.loc["ABL", "service_count"] == 2
+    assert par_gare.loc["NTS", "service_count"] == 1
+    assert list(par_type.columns) == ["service_count", "station_count"]
+    assert par_type.loc["Piano", "station_count"] == 2
+    assert par_gare["service_count"].sum() == par_type["service_count"].sum() == len(fait)
+
+
+def test_load_sqlite_rejoue_sans_doublon(charger: Any, tmp_path: Path) -> None:
+    """Vérifie l'idempotence : deux chargements identiques donnent la même base (Q19)."""
+    propre = _ecrire_propre(tmp_path, [_ligne(), _ligne(service="Baby-foot")])
+    premier = _lire_tables(charger(propre))
+    second = _lire_tables(charger(propre))
+    for nom, table in premier.items():
+        assert table.equals(second[nom]), nom
+    assert len(second["fact_services_gare"]) == 2
+
+
+def test_load_sqlite_remplace_l_etat_precedent(charger: Any, tmp_path: Path) -> None:
+    """Vérifie qu'un service disparu de la source disparaît aussi de la base."""
+    charger(_ecrire_propre(tmp_path, [_ligne(), _ligne(gare="Nantes", code="NTS")]))
+    tables = _lire_tables(charger(_ecrire_propre(tmp_path, [_ligne()])))
+    assert tables["fact_services_gare"]["station_code"].tolist() == ["ABL"]
+    assert tables["agg_services_par_gare"]["station_code"].tolist() == ["ABL"]

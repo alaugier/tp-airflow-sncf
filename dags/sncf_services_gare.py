@@ -6,7 +6,7 @@ Pipeline quotidien du TP (parties 4 et 5), écrit avec l'API TaskFlow :
 
 Section 13 : structure du DAG, constantes et chemins. Les tâches sont
 ajoutées aux sections 14 à 20 (faites : ``check_api``, ``extract_services``,
-``transform_services``, ``check_quality``).
+``transform_services``, ``check_quality``, ``load_sqlite``).
 
 Tous les chemins sont ceux **vus depuis les conteneurs** : le dossier
 ``data/`` du projet y est monté sur ``/opt/airflow/data``
@@ -271,6 +271,54 @@ def sncf_services_gare() -> None:
 
         return clean_path
 
+    @task
+    def load_sqlite(clean_path: str) -> str:
+        """Charge la table de faits et les deux agrégats dans la base SQLite.
+
+        Trois tables, chacune à son grain (section 12) : le fait (un type de
+        service dans une gare), l'agrégat par gare et l'agrégat par type de
+        service. Chaque table est **remplacée** (``if_exists="replace"``),
+        comme le demande l'énoncé (Q19).
+
+        Args:
+            clean_path: Chemin du Parquet contrôlé, reçu par XCom.
+
+        Returns:
+            Le chemin de la base SQLite, transmis à la validation métier.
+        """
+        import sqlite3
+        from contextlib import closing
+
+        import pandas as pd
+
+        df = pd.read_parquet(clean_path)
+
+        by_station = df.groupby(["station", "station_code"], as_index=False).agg(
+            service_count=("service_type", "size"),
+            service_type_count=("service_type", "nunique"),
+        )
+
+        by_type = df.groupby("service_type", as_index=False).agg(
+            service_count=("station_code", "size"),
+            station_count=("station_code", "nunique"),
+        )
+
+        # closing() ferme la connexion à la sortie : « with sqlite3.connect() »
+        # seul gère la transaction mais laisse la connexion ouverte (mesuré).
+        with closing(sqlite3.connect(DB_FILE)) as conn:
+            df.to_sql("fact_services_gare", conn, if_exists="replace", index=False)
+            by_station.to_sql("agg_services_par_gare", conn, if_exists="replace", index=False)
+            by_type.to_sql("agg_services_par_type", conn, if_exists="replace", index=False)
+
+        logger.info(
+            "Chargé dans %s : %s faits, %s gares, %s types de service",
+            DB_FILE,
+            len(df),
+            len(by_station),
+            len(by_type),
+        )
+        return str(DB_FILE)
+
     # Dans le corps du DAG, raw_path n'est pas encore le chemin : c'est une
     # référence (XComArg) vers l'XCom que extract_services écrira. Airflow la
     # remplace par la vraie chaîne à l'exécution ; mypy ne voit que le type
@@ -278,7 +326,8 @@ def sncf_services_gare() -> None:
     raw_path = extract_services()
     check_api() >> raw_path
     clean_path = transform_services(raw_path)  # type: ignore[arg-type]
-    check_quality(clean_path)  # type: ignore[arg-type]
+    checked_path = check_quality(clean_path)  # type: ignore[arg-type]
+    load_sqlite(checked_path)  # type: ignore[arg-type]
 
 
 sncf_services_gare()

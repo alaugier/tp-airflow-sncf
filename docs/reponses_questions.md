@@ -1494,7 +1494,11 @@ où la photographie a été prise**.
   le fuseau du DAG.
 
 **Limite** : c'est la date de l'**extraction**, pas celle de la mise à
-jour de la donnée chez la SNCF. Et avec le rechargement complet prévu
+jour de la donnée chez la SNCF. Complément du 17/12/2026 : les
+enregistrements ne sont pas datés, mais les **métadonnées du jeu** le
+sont (`metas.default.modified` du catalogue : `2026-12-14T06:00:43+00:00`).
+Les deux dates répondent à des questions différentes : quand la SNCF a
+publié, quand le pipeline a observé. Et avec le rechargement complet prévu
 en section 18 (`if_exists="replace"`), l'historique n'est pas conservé :
 la colonne prépare cette évolution, elle ne la réalise pas encore.
 
@@ -1568,3 +1572,106 @@ dont elle se termine, pas de ce qu'elle écrit. Une tâche qui affiche
   « Raise when the task should be failed without retrying ») ferait
   échouer **sans relance**. À observer au test d'échec forcé de la
   section 22.
+
+## Section 18 — Tâche de chargement SQLite
+
+### Ce qui a été fait
+
+La tâche `load_sqlite` du [DAG](../dags/sncf_services_gare.py) complète
+les deux TODO :
+
+- **`by_type`**, au grain « un type de service » (section 12) :
+  `df.groupby("service_type", as_index=False).agg(service_count=("station_code", "size"), station_count=("station_code", "nunique"))`,
+  sur le modèle de `by_station` : nombre de lignes et nombre de gares
+  distinctes équipées ;
+- **chargement** de `by_type` dans `agg_services_par_type`, avec
+  `if_exists="replace"` comme les deux autres tables.
+
+Un écart à l'énoncé, mesuré avant d'écrire : `with sqlite3.connect(…) as
+conn` **ne ferme pas la connexion**. Le bloc `with` d'une connexion
+sqlite3 gère la **transaction** (validation ou annulation), pas la
+fermeture : après le bloc, `conn.execute("select 1")` répond encore.
+La tâche utilise donc `with closing(sqlite3.connect(DB_FILE)) as conn`.
+
+### Observations réelles
+
+- **Run réel** `manual__2026-12-17T08:12:06` : les cinq tâches
+  réussissent. Log : `Chargé dans /opt/airflow/data/sncf_services_gare.db :
+  252 faits, 202 gares, 6 types de service`.
+- **La base** (`scripts/inspecter_base.py`, 40 960 octets) :
+
+| Table | Lignes | Colonnes (type SQLite écrit par pandas) |
+|---|---|---|
+| `fact_services_gare` | 252 | `service_type`, `station`, `station_code`, `snapshot_date` : TEXT |
+| `agg_services_par_gare` | 202 | `station`, `station_code` : TEXT ; `service_count`, `service_type_count` : INTEGER |
+| `agg_services_par_type` | 6 | `service_type` : TEXT ; `service_count`, `station_count` : INTEGER |
+
+  Les deux agrégats totalisent **252**, comme le fait. Aucune **clé
+  primaire**, aucune contrainte, aucun index : `to_sql` crée des tables
+  « nues » (`PRAGMA index_list` vide).
+- **Par type** : Work & Station 90 gares, Piano en libre service 69,
+  Rechargement portables et tablettes 54, Distributeur d'Histoires
+  Courtes 35, Baby-foot 3, Power & Station 1.
+- **Diversité par gare** : 162 gares ont 1 type de service, 32 en ont 2,
+  6 en ont 3, 2 en ont 4 (les chiffres de la section 12).
+- **Idempotence** : second run `manual__2026-12-17T08:13:29`. La base est
+  réécrite (09:13:34) et les **empreintes** des trois tables (SHA-256 des
+  lignes triées) sont identiques : `a7b8f23dc5c0091b`,
+  `184037bcc062390a`, `e5488270dbaf3d37`.
+- **Validation de chaque table, mesurée** : pendant le bloc, une **autre
+  connexion** voit déjà les lignes écrites par `to_sql`, avant la fin du
+  `with`. Chaque `to_sql` valide sa table **aussitôt** : les trois tables
+  ne sont pas chargées en une seule transaction.
+- **Tests** : 35 passés, dont 3 pour le chargement (grain et totaux,
+  rejeu identique, remplacement de l'état précédent).
+
+### Q19 — Le chargement avec `if_exists="replace"` est-il idempotent ? Quels inconvénients présente-t-il pour un pipeline de production ?
+
+**Oui, il est idempotent** : chaque table est supprimée puis recréée à
+partir des seules données du run. Rejouer le même run donne la **même
+base**, sans doublon : mesuré, deux runs successifs produisent des tables
+aux empreintes identiques. Un service disparu de la source disparaît
+aussi de la base (test `test_load_sqlite_remplace_l_etat_precedent`).
+
+**Ses inconvénients en production** :
+
+- **Pas d'historique** : l'état de la veille est écrasé. `snapshot_date`
+  ne sert à rien si l'on ne garde qu'une photographie (Q17).
+- **Pas atomique** : mesuré, chaque `to_sql` valide sa table aussitôt. Un
+  arrêt entre deux tables laisse une base **incohérente** (un fait neuf,
+  des agrégats de la veille). Pendant le remplacement, un lecteur peut
+  trouver une table supprimée ou vide.
+- **Schéma redéfini par pandas à chaque run** : types déduits des
+  données, **aucune clé primaire, aucune contrainte, aucun index**
+  (mesuré). Ceux qu'on aurait ajoutés à la main seraient perdus au run
+  suivant, et rien n'empêche un doublon d'entrer.
+- **Coût** : tout est rechargé même si une seule ligne a changé. Sans
+  importance pour 252 lignes, pas pour des millions.
+- **Un jeu vide effacerait tout** : d'où l'importance des contrôles en
+  amont (`check_api`, `check_quality`).
+
+En production, on préfère charger dans des **tables à schéma fixe**
+(créées par une migration, avec clé primaire), dans **une transaction**
+(ou des tables temporaires échangées d'un coup), en **ajoutant** chaque
+photographie (clé incluant `snapshot_date`) ou par **upsert** (`INSERT …
+ON CONFLICT DO UPDATE`).
+
+### Q20 — Pourquoi utiliser `nunique` pour mesurer la diversité des services plutôt que `count` ?
+
+Parce que la **diversité**, c'est le nombre de **types différents**, pas
+le nombre de lignes.
+
+- `count` compte les valeurs **non nulles** : il compte des **lignes**.
+  `nunique` compte les valeurs **distinctes**.
+- **Aujourd'hui, les deux donnent le même résultat** (mesuré : 0 gare où
+  ils diffèrent), car la clé (gare, type) est unique après la
+  déduplication de la section 16 : une gare a au plus une ligne par type.
+- **Ils divergent dès que le grain change.** Mesuré en empilant deux
+  photographies (deux `snapshot_date`) : 504 lignes, Ablon a
+  `count` = 2 mais `nunique` = 1 ; le maximum passe à 8 avec `count`,
+  reste à 4 avec `nunique`. Même chose si l'on gardait deux équipements
+  identiques (Q16) ou si un doublon passait la déduplication.
+- `nunique` mesure donc ce qu'on veut **quel que soit le grain** ;
+  `count` ne le fait que par chance. D'où les deux colonnes de
+  `agg_services_par_gare` : `service_count` (volume, `size`) et
+  `service_type_count` (diversité, `nunique`).

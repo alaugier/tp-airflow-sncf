@@ -138,14 +138,18 @@ ne fonctionnent que dans la copie locale, pas sur GitHub.
 | **Inférence de type** (`dtype`) | pandas devine le type d'une colonne à la lecture. Mesuré : `read_json` transforme des codes « 001 », « 002 » en entiers 1, 2. `dtype=False` garde tout en texte | 16 |
 | **XComArg** | Ce que renvoie l'appel d'une tâche dans le corps du DAG : une référence vers l'XCom futur, pas la valeur. Passée en argument d'une autre tâche, elle crée la dépendance et sera remplacée par la valeur à l'exécution | 16 |
 | **`AirflowFailException`** | Exception d'Airflow (`airflow.sdk.exceptions`) qui fait échouer une tâche **sans relance** : adaptée à une erreur qui se reproduira à l'identique, comme un contrôle qualité | 17 |
+| **`nunique` / `count` / `size`** | Valeurs distinctes / valeurs non nulles / lignes d'un groupe (SQL : `COUNT(DISTINCT c)`, `COUNT(c)`, `COUNT(*)`). La diversité se mesure avec `nunique` (Q20) | 18 |
+| **MCD / MLD / MPD** | Modèles conceptuel (entités, associations, cardinalités ; l'attribut **identifiant**), logique (relations, clés primaires et étrangères), physique (le SQL d'un SGBD précis). Voir [modelisation_donnees.md](modelisation_donnees.md) | 18 |
+| **Forme normale (1FN, 2FN, 3FN)** | Règles contre la redondance. 2FN : aucun attribut ne dépend d'une partie de la clé ; la table de faits ne la respecte pas (`station` dépend de `station_code` seul), choix de lecture analytique | 18 |
+| **Donnée dérivée** | Donnée recalculable depuis d'autres (les agrégats). La stocker crée un risque de divergence ; une **vue** la recalcule à la lecture | 18 |
 | **Pagination par offset / par clé** | Par offset : « 100 lignes à partir du rang 200 » ; simple, mais les rangs glissent si les données changent entre deux appels (doublon, oubli). Par clé : « 100 lignes après la dernière clé lue » (`where gare > …`), insensible aux insertions | 15 |
 | **Écriture atomique** | Écrire dans un fichier temporaire puis le **renommer** (`Path.replace`) : le fichier final est toujours complet, ancien ou nouveau, jamais tronqué par une tâche interrompue | 15 |
 | **Snapshot** (photographie) | État des données à une date. `snapshot_date` note le jour de l'extraction, en heure de Paris : une **date**, pas un horodatage, pour que deux runs du même jour donnent la même valeur (Q17) | 16 |
 | **Contrôle qualité** | Règles **bloquantes** vérifiées avant chargement : non vide, non nul, format, unicité de la clé. Toutes évaluées, puis exception si au moins une échoue (Q18). Ne voient pas une ligne **manquante** : il faudrait comparer au volume annoncé par l'API | 17 |
-| **Full refresh** | Rechargement complet qui remplace la table (`if_exists="replace"`) | *à venir (18)* |
-| **Idempotence** | Rejouer une tâche ou un DAG avec la même entrée produit le même état final, sans doublons | énoncé |
+| **Full refresh** | Rechargement complet qui remplace la table (`if_exists="replace"`). Idempotent (mesuré : mêmes empreintes sur deux runs), mais sans historique, non atomique et sans contrainte (Q19) | 18 |
+| **Idempotence** | Rejouer une tâche ou un DAG avec la même entrée produit le même état final, sans doublons. Mesurée par l'empreinte du contenu des tables (`scripts/inspecter_base.py`) | énoncé, 15, 18 |
 | **Parquet** | Format de fichier en colonnes, compressé et typé, adapté à l'analytique. Mesuré : 7 509 octets pour les 252 lignes nettoyées, contre 28 235 pour le JSON brut | 16 |
-| **SQLite** | Base SQL contenue dans un seul fichier, sans serveur | *à venir (18)* |
+| **SQLite** | Base SQL contenue dans un seul fichier, sans serveur. `with sqlite3.connect()` valide ou annule la transaction mais **ne ferme pas** la connexion : `contextlib.closing` (mesuré) | 18 |
 
 ## Topographie des données
 

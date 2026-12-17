@@ -14,7 +14,7 @@
 \usepackage[section]{placeins}
 \usepackage{xcolor}
 \usepackage{tikz}
-\usetikzlibrary{matrix, positioning, arrows.meta, shapes.geometric, fit, backgrounds, calc, babel, decorations.pathreplacing}
+\usetikzlibrary{matrix, positioning, arrows.meta, shapes.geometric, shapes.multipart, fit, backgrounds, calc, babel, decorations.pathreplacing}
 \usepackage[colorlinks=true, linkcolor=blue!50!black, urlcolor=blue!50!black]{hyperref}
 
 \lstset{basicstyle=\ttfamily\small, breaklines=true, frame=single, showstringspaces=false, columns=fullflexible,
@@ -782,13 +782,53 @@ aucune trace. Le jeu final passe les cinq contrôles avec 252 clés pour
 253 lignes côté serveur. Seul un contrôle de \textbf{volume}, comparant
 le nombre de clés au \texttt{total\_count} de l'API, le verrait.
 
+
+\subsection{Charger : \texttt{load\_sqlite}}\label{sec:load}
+La cinquième tâche relit le Parquet contrôlé, calcule les deux agrégats
+avec pandas et écrit trois tables dans \path{data/sncf_services_gare.db}
+(figure~\ref{fig:load}). Chaque \texttt{to\_sql} utilise
+\texttt{if\_exists="replace"} : la table est supprimée puis recréée.
+Rejouer le DAG donne donc le même état, sans doublon (Q19) : deux runs
+réels ont produit les mêmes empreintes de contenu (preuve 21). La
+diversité d'une gare se compte avec \texttt{nunique} et non
+\texttt{count} (Q20) : sur deux photographies empilées, Ablon a 2 lignes
+mais 1 seul type de service.
+
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}[
+    tb/.style={draw, rounded corners=2pt, align=left, font=\scriptsize, text width=5.4cm},
+    b/.style={draw, rounded corners=2pt, minimum height=0.75cm, align=center, font=\small}]
+  \node[b, fill=gray!12] (pq) at (0,0) {\texttt{clean.parquet}\\\scriptsize 252 lignes};
+  \node[tb, fill=blue!8, anchor=west] (f) at (3,1.9) {\textbf{\texttt{fact\_services\_gare}} (252)\\grain : une gare $\times$ un type de service\\\texttt{service\_type}, \texttt{station}, \texttt{station\_code}, \texttt{snapshot\_date}};
+  \node[tb, fill=green!10, anchor=west] (g) at (3,0) {\textbf{\texttt{agg\_services\_par\_gare}} (202)\\grain : une gare\\\texttt{service\_count} (\texttt{size}), \texttt{service\_type\_count} (\texttt{nunique})};
+  \node[tb, fill=green!10, anchor=west] (t) at (3,-1.9) {\textbf{\texttt{agg\_services\_par\_type}} (6)\\grain : un type de service\\\texttt{service\_count} (\texttt{size}), \texttt{station\_count} (\texttt{nunique})};
+  \draw[flow] (pq.east) -- node[above, font=\tiny, sloped] {tel quel} (f.west);
+  \draw[flow] (pq.east) -- node[above, font=\tiny] {\texttt{groupby}} (g.west);
+  \draw[flow] (pq.east) -- node[below, font=\tiny, sloped] {\texttt{groupby}} (t.west);
+  \node[font=\scriptsize, align=left, anchor=west] at ([xshift=3mm]g.east) {\texttt{if\_exists="replace"}\\sur chaque table\\[2pt]somme des\\\texttt{service\_count} = 252};
+\end{tikzpicture}
+\caption{\texttt{load\_sqlite} : une table de faits et deux agrégats,
+chacun à son grain. Les deux agrégats totalisent bien les 252 faits
+(preuve 20).}
+\label{fig:load}
+\end{figure}
+
+Deux limites mesurées. \texttt{to\_sql} valide chaque table aussitôt :
+une autre connexion voit le fait chargé avant les agrégats, le
+chargement des trois tables n'est pas atomique. Et les tables créées par
+pandas n'ont ni clé primaire, ni contrainte, ni index : rien n'y
+empêcherait un doublon si l'on passait à \texttt{"append"}. Enfin,
+\texttt{with sqlite3.connect()} valide la transaction mais ne ferme pas
+la connexion : la tâche l'enveloppe dans \texttt{contextlib.closing}.
+
 \section{Les tests du DAG}\label{sec:tests}
 Un test unitaire appelle la fonction d'une tâche \textbf{hors
 d'Airflow} : \texttt{dag.get\_task("…").python\_callable} est la
 fonction écrite sous \texttt{@task}. Tout ce que la tâche touche hors
 d'elle-même est remplacé par une doublure : l'API par un faux
 \texttt{requests.get}, le dossier \texttt{/opt/airflow/data} par un
-dossier temporaire, l'XCom par un argument passé à la main. 32 tests
+dossier temporaire, l'XCom par un argument passé à la main. 35 tests
 passent, en 3~s, sans réseau ni conteneur.
 
 \subsection{Vue d'ensemble}
@@ -819,14 +859,16 @@ fichier brut) ; les \textbf{tests} assemblent les deux et vérifient.
   \node[fx] (dagf) at (0,-2.2) {\texttt{dag}\\DAG chargé (\texttt{DagBag})};
   \node[fx] (ext) at (0,-3.3) {\texttt{extraire}\\+ \texttt{tmp\_path}};
   \node[fx] (tra) at (0,-4.4) {\texttt{transformer}\\+ \texttt{tmp\_path}};
+  \node[fx] (cha) at (0,-5.5) {\texttt{charger}\\+ \texttt{tmp\_path}};
   % Colonne 2 : tests
-  \node[titre] at (5.0,4.6) {Tests (32 cas)};
+  \node[titre] at (5.0,4.6) {Tests (35 cas)};
   \node[ts] (tstruct) at (5.0,3.9) {\textbf{structure} (4) : planification, relances, chemins, imports};
   \node[ts] (tcheck) at (5.0,2.6) {\textbf{check\_api} (6 cas) : total renvoyé, réponse vide, HTTP 404};
   \node[ts] (text) at (5.0,1.0) {\textbf{extract\_services} (6 cas) : 252 / 140 / 200 lignes, plafond, HTTP 503, insertion entre pages};
   \node[ts] (ttra) at (5.0,-0.8) {\textbf{transform\_services} (4) : nettoyage et date, doublons, codes \og 001 \fg{}, colonne manquante};
   \node[ts] (tq) at (5.0,-2.6) {\textbf{check\_quality} (11 cas) : conforme, 8 cas fautifs, échecs multiples, scénario Q15 complet};
-  \node[ts] (timp) at (5.0,-4.1) {\textbf{test\_dag\_import} (1) : aucun DAG en erreur};
+  \node[ts] (tload) at (5.0,-4.1) {\textbf{load\_sqlite} (3) : grains des trois tables, rejeu sans doublon, remplacement};
+  \node[ts] (timp) at (5.0,-5.4) {\textbf{test\_dag\_import} (1) : aucun DAG en erreur};
   % Colonne 3 : le DAG
   \node[titre, align=center] at (10.0,5.05) {\texttt{dags/sncf\_services\_gare.py}\\[-1pt]\scriptsize\mdseries appelées par \texttt{python\_callable()}};
   \node[db] (const) at (10.0,3.9) {constantes\\\texttt{RAW\_FILE}, \texttt{PAGE\_SIZE}\dots};
@@ -834,7 +876,8 @@ fichier brut) ; les \textbf{tests} assemblent les deux et vérifient.
   \node[tk] (kext) at (10.0,1.0) {\texttt{extract\_services}};
   \node[tk] (ktra) at (10.0,-0.8) {\texttt{transform\_services}};
   \node[tk] (kq) at (10.0,-2.6) {\texttt{check\_quality}};
-  \node[db] (rq) at (10.0,-4.1) {\texttt{requests.get}\\remplacé par \texttt{patch}};
+  \node[tk] (kload) at (10.0,-4.1) {\texttt{load\_sqlite}};
+  \node[db] (rq) at (10.0,-5.4) {\texttt{requests.get}\\remplacé par \texttt{patch}};
   % liens fabriques/fixtures -> tests
   \draw[lien] (rep.east) -- (tcheck.west);
   \draw[lien] (rep.east) -- (text.west);
@@ -851,19 +894,23 @@ fichier brut) ; les \textbf{tests} assemblent les deux et vérifient.
   \draw[lien] (tra.east) -- (tq.west);
   \draw[lien] (dagf.south) -- (ext.north);
   \draw[lien] (ext.south) -- (tra.north);
+  \draw[lien] (tra.south) -- (cha.north);
+  \draw[lien] (cha.east) -- (tload.west);
+  \draw[lien] (propre.east) -- (tload.west);
   % liens tests -> DAG
   \draw[flow] (tstruct.east) -- (const.west);
   \draw[flow] (tcheck.east) -- (kcheck.west);
   \draw[flow] (text.east) -- (kext.west);
   \draw[flow] (ttra.east) -- (ktra.west);
   \draw[flow] (tq.east) -- (kq.west);
+  \draw[flow] (tload.east) -- (kload.west);
   \draw[dashed, gray!70!black] (kcheck.east) -- ++(0.45,0) |- (rq.east);
   \draw[dashed, gray!70!black] (kext.east) -- ++(0.45,0);
   \node[font=\tiny, gray!50!black, rotate=90] at (11.75,-1.6) {appellent};
 \end{tikzpicture}
 \caption{Carte du fichier \texttt{tests/test\_sncf\_services\_gare.py}.
 Orange : fabriques de données ; vert : fixtures (\texttt{extraire} et
-\texttt{transformer} partent du DAG chargé et redirigent les chemins vers
+\texttt{transformer} et \texttt{charger} partent du DAG chargé et redirigent les chemins vers
 un dossier temporaire ; le scénario Q15 complet les utilise toutes les
 deux) ; bleu : groupes de
 tests ; jaune : tâches du DAG appelées par \texttt{python\_callable()}.
@@ -945,6 +992,102 @@ actifs (figure~\ref{fig:tests-with}). C'est l'équivalent de deux
 l'appel, et l'exception attrapée à l'intérieur du bloc.}
 \label{fig:tests-with}
 \end{figure}
+
+\section{Modèle de données}\label{sec:modele}
+Le modèle est établi \emph{après} le chargement, à partir de la base
+réellement produite et de dépendances fonctionnelles mesurées sur les
+252 lignes, pas supposées (détail : \path{docs/modelisation_donnees.md}).
+
+\subsection{Dépendances fonctionnelles et formes normales}
+\begin{table}[htbp]
+\centering\small
+\begin{tabular}{lll}
+\toprule
+Dépendance & Mesure & Conséquence \\
+\midrule
+\texttt{station\_code} $\to$ \texttt{station} & 202 codes, 202 couples & le nom dépend du code \\
+\texttt{station} $\to$ \texttt{station\_code} & 202 noms, 202 couples & bijection gare $\leftrightarrow$ code \\
+(\texttt{station\_code}, \texttt{service\_type}) unique & 252 couples / 252 lignes & identifiant de l'association \\
+\texttt{snapshot\_date} & 1 valeur & propre à la photographie \\
+\bottomrule
+\end{tabular}
+\caption{Dépendances fonctionnelles vérifiées sur les données.}
+\label{tab:df}
+\end{table}
+
+La table de faits est en 1FN (valeurs atomiques) mais \textbf{pas en
+2FN} : sa clé est (\texttt{station\_code}, \texttt{service\_type}) et
+\texttt{station} ne dépend que d'une partie de cette clé. Le nom d'une
+gare est répété autant de fois qu'elle a de services (4 fois pour Gare de
+Lyon, PLY). C'est un choix de lecture analytique, que l'énoncé impose.
+Les agrégats sont des données dérivées : recalculables, ils peuvent
+diverger du fait si on les stocke.
+
+\subsection{MCD et MLD}
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}[
+    ent/.style={draw, thick, rectangle split, rectangle split parts=2, align=left, font=\small, fill=blue!6, text width=2.5cm},
+    ass/.style={draw, thick, ellipse, align=center, font=\small, fill=yellow!15, inner sep=2pt},
+    card/.style={font=\small\bfseries}]
+  \node[ent] (g) at (0,0) {\textbf{GARE}\nodepart{two}\underline{code\_gare}\\nom\_gare};
+  \node[ass] (p) at (5.2,0) {\textbf{PROPOSER}\\date\_photographie};
+  \node[ent, text width=3.1cm] (t) at (10.6,0) {\textbf{TYPE\_SERVICE}\nodepart{two}\underline{libelle\_service}};
+  \draw[thick] (g) -- node[card, above, pos=0.3] {1,n} (p);
+  \draw[thick] (p) -- node[card, above, pos=0.7] {1,n} (t);
+\end{tikzpicture}
+
+\vspace{4mm}
+\begin{tikzpicture}[
+    rel/.style={draw, rectangle split, rectangle split parts=2, align=left, font=\scriptsize, fill=gray!8, text width=2.9cm},
+    fk/.style={-{Stealth[length=2mm]}, thick}]
+  \node[rel] (g) at (0,0) {\textbf{gare}\nodepart{two}\underline{code\_gare} : TEXT\\nom\_gare : TEXT};
+  \node[rel, text width=3.9cm] (p) at (5.2,0) {\textbf{proposer}\nodepart{two}\underline{\#code\_gare} : TEXT\\\underline{\#libelle\_service} : TEXT\\date\_photographie : TEXT};
+  \node[rel, text width=3.3cm] (t) at (10.6,0) {\textbf{type\_service}\nodepart{two}\underline{libelle\_service} : TEXT};
+  \draw[fk] (p.west) -- (g.east);
+  \draw[fk] (p.east) -- (t.west);
+\end{tikzpicture}
+\caption{En haut, le MCD : deux entités et une association porteuse de
+la date de photographie. Les identifiants sont soulignés. Une gare
+propose au moins un service, un type est proposé par au moins une gare
+(le jeu ne liste que des couples existants). En bas, le MLD : l'association
+n,n devient une relation dont la clé primaire réunit les deux clés
+étrangères (\#).}
+\label{fig:mcd}
+\end{figure}
+
+Si le DAG conservait l'historique, la date deviendrait l'identifiant
+d'une entité \textsc{photographie} et \textsc{proposer} une association
+ternaire : la clé du MLD deviendrait (code, libellé, date).
+
+\subsection{MPD : produit par le DAG et normalisé}
+\begin{table}[htbp]
+\centering\small
+\begin{tabular}{p{3.4cm}p{4.6cm}p{5.6cm}}
+\toprule
+ & MPD du DAG (\texttt{to\_sql}) & MPD normalisé (\path{docs/modele/mpd_normalise.sql}) \\
+\midrule
+Tables & 1 fait + 2 agrégats & \texttt{gare}, \texttt{type\_service}, \texttt{proposer} ; agrégats en \textbf{vues} \\
+Clés & aucune & primaires et étrangères (\texttt{PRAGMA foreign\_keys = ON}) \\
+Format du code & non contrôlé & \texttt{CHECK (code\_gare GLOB '[A-Z][A-Z][A-Z]')} \\
+Date & texte libre & \texttt{CHECK (date(d) IS d)} \\
+Doublon de clé & accepté & refusé \\
+\bottomrule
+\end{tabular}
+\caption{Les deux MPD. Le normalisé a été éprouvé sur les données réelles
+(preuve 22) : 202 gares, 6 types, 252 associations, aucune clé orpheline,
+vues identiques aux tables du DAG, 6 insertions fautives refusées.}
+\label{tab:mpd}
+\end{table}
+
+Deux pièges SQLite ont été trouvés en l'éprouvant. Un \texttt{CHECK}
+évalué à \texttt{NULL} est accepté : \texttt{date(d) = d} laissait passer
+une date invalide, d'où \texttt{IS}. Et \texttt{upper(code) = code}
+acceptait \og AB1 \fg{} : \texttt{GLOB} impose trois lettres.
+
+Le DAG garde le modèle de l'énoncé, qui est le livrable attendu. Le MPD
+normalisé est une cible documentée : il garantirait, dans la base même,
+ce que \texttt{check\_quality} ne contrôle qu'avant le chargement.
 
 \section{Exploitation}
 % À compléter : partie 5 (planification, retries, idempotence).

@@ -544,3 +544,80 @@ le vérifie.
 `return clean_path` : le contrôle ne modifie pas les données, il
 **laisse passer** le fichier. Le chargement reçoit ce chemin par XCom ;
 il ne peut donc pas démarrer sur un fichier non contrôlé.
+
+## Section 18 — Tâche `load_sqlite`
+
+```python
+@task
+def load_sqlite(clean_path: str) -> str:
+    import sqlite3
+    from contextlib import closing
+
+    import pandas as pd
+
+    df = pd.read_parquet(clean_path)
+    by_station = df.groupby(["station", "station_code"], as_index=False).agg(
+        service_count=("service_type", "size"),
+        service_type_count=("service_type", "nunique"),
+    )
+    by_type = df.groupby("service_type", as_index=False).agg(
+        service_count=("station_code", "size"),
+        station_count=("station_code", "nunique"),
+    )
+    with closing(sqlite3.connect(DB_FILE)) as conn:
+        df.to_sql("fact_services_gare", conn, if_exists="replace", index=False)
+        by_station.to_sql("agg_services_par_gare", conn, if_exists="replace", index=False)
+        by_type.to_sql("agg_services_par_type", conn, if_exists="replace", index=False)
+    return str(DB_FILE)
+```
+
+### 1. `groupby` + `agg` avec des agrégations nommées
+
+```python
+df.groupby(["station", "station_code"], as_index=False).agg(
+    service_count=("service_type", "size"),
+    service_type_count=("service_type", "nunique"),
+)
+```
+
+| Élément | Sens | SQL |
+|---|---|---|
+| `groupby([...])` | Un groupe par couple (gare, code) | `GROUP BY station, station_code` |
+| `as_index=False` | Les colonnes du regroupement restent des colonnes (sinon elles deviennent l'index) | — |
+| `nom=("colonne", "fonction")` | *Agrégation nommée* : crée la colonne `nom` en appliquant `fonction` à `colonne` dans chaque groupe | `fonction(colonne) AS nom` |
+| `"size"` | Nombre de lignes du groupe, valeurs manquantes comprises | `COUNT(*)` |
+| `"nunique"` | Nombre de valeurs **distinctes** (Q20) | `COUNT(DISTINCT colonne)` |
+| `"count"` (non utilisé) | Nombre de valeurs **non nulles** | `COUNT(colonne)` |
+
+Grouper sur (`station`, `station_code`) plutôt que sur le code seul garde
+le nom de la gare dans l'agrégat ; c'est sans risque, car code et nom se
+correspondent un pour un (vérifié, [modélisation](../modelisation_donnees.md)).
+
+### 2. `to_sql`
+
+| Argument | Sens |
+|---|---|
+| `"fact_services_gare"` | Nom de la table |
+| `conn` | Connexion `sqlite3` (pandas accepte une connexion sqlite3 directe, sans SQLAlchemy) |
+| `if_exists="replace"` | Si la table existe : la **supprimer** puis la recréer. Autres valeurs : `"fail"` (erreur, par défaut), `"append"` (ajouter les lignes) |
+| `index=False` | Ne pas écrire la numérotation des lignes comme une colonne |
+
+pandas **déduit le schéma** : `str` → `TEXT`, entiers → `INTEGER`, sans
+clé primaire ni contrainte (mesuré, voir Q19). Chaque appel **valide**
+sa table aussitôt : une autre connexion voit les lignes avant la fin du
+bloc (mesuré).
+
+### 3. `with sqlite3.connect()` ne ferme pas la connexion
+
+```python
+>>> with sqlite3.connect("t.db") as conn:
+...     ...
+>>> conn.execute("select 1").fetchone()     # après le bloc
+(1,)
+```
+
+Le gestionnaire de contexte d'une connexion sqlite3 **valide** la
+transaction à la sortie (ou l'**annule** en cas d'exception), mais ne
+ferme pas la connexion. `contextlib.closing(objet)` est un gestionnaire
+qui appelle `objet.close()` à la sortie : `with closing(sqlite3.connect(…)) as
+conn:` garantit la fermeture, même en cas d'erreur.

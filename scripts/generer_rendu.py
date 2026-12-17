@@ -69,6 +69,7 @@ CODE_PAR_SECTION: dict[int, tuple[Path, str]] = {
     15: (DAG_SNCF, "extract_services"),
     16: (DAG_SNCF, "transform_services"),
     17: (DAG_SNCF, "check_quality"),
+    18: (DAG_SNCF, "load_sqlite"),
 }
 """Section de l'énoncé → fichier et morceau de code qui complète son script à trous.
 

@@ -523,3 +523,22 @@ suivraient plus l'ordre des rangs : `(2, 1, 0)` garde les codes dans
 l'ordre alphabétique, comme les gares fabriquées (`Gare 000`,
 `Gare 001`…). 26³ = 17 576 codes possibles ; les tests en fabriquent au
 plus 350, et `ZZZ` (rang 17 575) reste libre pour la ligne insérée.
+
+## 10. Tester le chargement (section 18)
+
+- *Fixture* `charger` : la fonction de `load_sqlite`, avec `DB_FILE`
+  redirigé vers `tmp_path / "base.db"` ; chaque test a sa propre base.
+- `_lire_tables` relit les trois tables avec `pd.read_sql_query` et les
+  **trie** (`sort_values` sur toutes les colonnes) : SQLite ne garantit
+  aucun ordre sans `ORDER BY`, il faut un ordre fixe pour comparer.
+- `table.equals(autre)` : vrai si deux tableaux ont les mêmes valeurs,
+  colonnes et types.
+
+| Test | Données | Attendu |
+|---|---|---|
+| `…_charge_trois_tables_a_leur_grain` | Ablon : Piano et Baby-foot ; Nantes : Piano | 3 faits ; Ablon 2 services, Nantes 1 ; Piano dans 2 gares ; les deux agrégats totalisent 3 |
+| `…_rejoue_sans_doublon` | le même fichier chargé deux fois | tables identiques, 2 faits et non 4 (Q19) |
+| `…_remplace_l_etat_precedent` | Ablon et Nantes, puis Ablon seule | Nantes a disparu des deux tables : le remplacement suit la source |
+
+`par_gare.loc["ABL", "service_count"]` : après `set_index("station_code")`,
+`.loc[ligne, colonne]` lit une case par son étiquette.

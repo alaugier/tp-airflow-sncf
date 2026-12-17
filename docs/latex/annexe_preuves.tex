@@ -101,6 +101,19 @@ onglet \og Stockage \fg{}, sous-onglet \og XCom \fg{} : clé
 \texttt{return\_value}, valeur 252. La page de la tâche seule, tous runs
 confondus, n'a pas cet onglet.}
 
+\subsection{Tâche \texttt{load\_sqlite} et modèle de données (section 18, Q19, Q20)}
+\preuve{19_load_run}{Run réel : les cinq tâches réussissent ;
+\texttt{load\_sqlite} charge 252 faits, 202 gares et 6 types de service.}
+\preuve{20_base_sqlite}{La base relue : schéma créé par pandas (sans clé
+ni contrainte), volume et empreinte de chaque table ; les deux agrégats
+totalisent les 252 faits.}
+\preuve{21_load_idempotent}{Après un second run, la base a été réécrite
+(heure du fichier) et les trois empreintes sont identiques : le
+rechargement est idempotent (Q19).}
+\preuve{22_modele_normalise}{Le MPD normalisé rempli avec les données
+réelles : aucune clé orpheline, vues égales aux tables du DAG, et six
+insertions fautives refusées par les contraintes.}
+
 \subsection{Qualité et versions}
-\preuve{07_tests_pytest}{Les tests de non-régression passent.}
+\preuve{07_tests_pytest}{Les tests de non-régression passent (35 au 17/12).}
 \preuve{08_releases}{Les releases publiées sur GitHub, une par partie.}

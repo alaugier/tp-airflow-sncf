@@ -144,6 +144,8 @@ rapport court `docs/latex/rapport.tex` compilé en PDF.
 | 16/12/2026 | 16 | Section « Les tests du DAG » dans le rapport (carte des tests, séquence d'un test, `with` à deux contextes) | Demande de l'apprenant : se représenter l'ensemble d'un fichier de tests est difficile à la seule lecture du script |
 | 16/12/2026 | 17 | Rendu Word : sous chaque script à trous, le code réel complété, extrait des DAG sans docstrings ni commentaires, repris de l'énoncé en noir, ajouté ou modifié en bleu | Demande de l'apprenant ; extraction automatique (`ast`, `tokenize`, `difflib`) plutôt qu'une copie, pour que le rendu montre toujours le code qui tourne |
 | 16/12/2026 | 17 | `check_quality` garde la `ValueError` de l'énoncé ; `AirflowFailException` (échec sans relance) notée comme option, à observer en section 22 ; contrôle de volume proposé, non ajouté | Correction de Q15 établie par un test : la déduplication efface le doublon, l'oubli n'est vu par aucun contrôle de l'énoncé |
+| 17/12/2026 | 18 | `contextlib.closing` autour de la connexion SQLite ; `by_type` compte aussi les gares (`station_count`) | Mesuré : `with sqlite3.connect()` laisse la connexion ouverte. Q20 : `nunique` et non `count`, deux photographies empilées donnent 2 lignes mais 1 type pour Ablon |
+| 17/12/2026 | 18 | Modèle de données (MCD, MLD, MPD) établi sur les dépendances fonctionnelles mesurées ; MPD normalisé fourni comme cible (`docs/modele/mpd_normalise.sql`), le DAG garde le modèle de l'énoncé | La table de faits viole la 2FN (`station` dépend de `station_code` seul), choix assumé de lecture analytique ; le MPD normalisé est éprouvé sur les données réelles (`scripts/verifier_modele.py`) sans changer le livrable attendu |
 
 ## Découpage
 
@@ -211,6 +213,7 @@ gantt
     Section 15                            :done, p4b, 2026-12-16 14:12, 30m
     Section 16, clé Fernet, schémas tests :done, p4c, 2026-12-16 15:26, 25m
     Section 17, code complété du rendu    :done, p4d, 2026-12-16 16:27, 15m
+    Section 18, modèle de données         :done, p4e, 2026-12-17 09:10, 15m
 ```
 
 | Étape | Prévu | Réalisé | Rapport |

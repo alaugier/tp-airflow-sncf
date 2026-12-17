@@ -129,3 +129,11 @@ L'API ne date pas l'état qu'elle décrit : ses enregistrements n'ont aucun cham
 ## Q18
 
 Airflow fixe l'état d'une tâche selon sa façon de se terminer, pas selon ce qu'elle affiche. Un simple message laisserait la tâche en succès. `load_sqlite` remplacerait alors les tables par des données invalides, et le run serait vert. L'exception met la tâche en échec et bloque le chargement (`upstream_failed`), si bien que la base garde le dernier bon état. L'échec est visible et peut déclencher une alerte, et le message nomme les contrôles en échec.
+
+## Q19
+
+Oui : chaque table est recréée à partir des seules données du run, et deux runs donnent des tables identiques (mesuré). En production, ce chargement ne garde pas d'historique et n'est pas atomique : chaque `to_sql` valide sa table aussitôt (mesuré), donc un arrêt entre deux tables laisse la base incohérente. Les tables sont recréées sans clé primaire, contrainte ni index, et un jeu vide effacerait tout. On préfère des tables à schéma fixe, chargées dans une transaction, par ajout daté ou par upsert.
+
+## Q20
+
+La diversité est le nombre de types différents : `nunique` compte les valeurs distinctes, `count` compte les lignes non nulles. Aujourd'hui, les deux coïncident parce que la clé (gare, type) est unique. Mais ils divergent dès que le grain change. Mesuré avec deux photographies empilées : à Ablon, `count` vaut 2 et `nunique` vaut 1. `nunique` mesure la diversité quel que soit le grain.

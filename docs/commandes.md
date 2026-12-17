@@ -489,6 +489,24 @@ l'option 3 :
 | `localhost:8080/dags/<dag_id>/runs/<run_id>/tasks/<task_id>` (clic sur une **case** de la grille) | Une **task instance** : onglets Journaux, Modèles rendus, **Stockage**, Événements d'actifs, Journal d'audit, Code, Détails. Les XCom sont dans **Stockage → XCom** (clé `return_value`, horodatage, valeur ; boutons pour modifier ou supprimer) |
 | Menu **Parcourir → XComs** | Tous les XCom, filtrables par DAG, run, tâche |
 
+### Inspecter la base SQLite et le modèle
+
+| Commande | Rôle |
+|---|---|
+| `.venv/bin/python scripts/inspecter_base.py` | Schéma, nombre de lignes et **empreinte** du contenu de chaque table, totaux des agrégats. Deux runs aux empreintes égales = base identique (idempotence) |
+| `.venv/bin/python scripts/verifier_modele.py` | Verse les données réelles dans le modèle normalisé (`docs/modele/mpd_normalise.sql`), compare les vues aux tables du DAG, teste les contraintes |
+| `.venv/bin/python -c "import sqlite3; c = sqlite3.connect('data/sncf_services_gare.db'); print(c.execute('select * from agg_services_par_type').fetchall())"` | Une requête ponctuelle, sans client `sqlite3` installé |
+
+Requêtes SQLite utiles :
+
+| Requête | Rôle |
+|---|---|
+| `SELECT name, sql FROM sqlite_master WHERE type = 'table'` | Liste les tables et leur `CREATE TABLE` |
+| `PRAGMA table_info('fact_services_gare')` | Colonnes d'une table : nom, type, `NOT NULL`, clé primaire |
+| `PRAGMA index_list('fact_services_gare')` | Index d'une table (vide ici : `to_sql` n'en crée pas) |
+| `PRAGMA foreign_keys = ON` / `PRAGMA foreign_key_check` | Active la vérification des clés étrangères / liste les lignes orphelines |
+| `ATTACH DATABASE 'autre.db' AS tp` | Ouvre une deuxième base dans la même connexion, tables préfixées `tp.` |
+
 ### Remettre des colonnes en ordre : `awk`
 
 | Commande | Rôle |
