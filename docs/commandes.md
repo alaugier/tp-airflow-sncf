@@ -152,6 +152,7 @@ installé que dans les conteneurs.
 
 | Commande | Rôle |
 |---|---|
+| `dmesg \| grep "Time jumped backwards"` | Reculs de l'horloge de WSL (resynchronisation avec Windows). Explique des horodatages Airflow incohérents, par exemple une tâche qui finit avant d'avoir commencé |
 | `ls logs/dag_id=sncf_services_gare/run_id=<run>/task_id=*/` | Un fichier `attempt=N.log` par tentative de tâche, monté depuis le conteneur. Format JSON, un événement par ligne |
 | `.venv/bin/python scripts/resumer_logs.py [run_id]` | Messages de notre code et erreurs de chaque tâche du run (dernier run par défaut), en heure de Paris. Voir [la page du script](script/resumer_logs.md) |
 

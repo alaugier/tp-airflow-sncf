@@ -1977,6 +1977,37 @@ inutile. Non fait : l'énoncé fixe la signature de `check_quality`.
   `unusual_prefix_<empreinte>_sncf_services_gare`, celui sous lequel
   Airflow importe le fichier du DAG.
 
+### Run déclenché depuis l'interface
+
+Run `manual__2026-12-17T13:34:25.814964+00:00`, déclenché par
+l'utilisateur `airflow` avec le bouton **Déclencher**. Il réussit en
+6,6 s selon l'interface. Les six tâches sont en succès, la base garde
+les trois mêmes empreintes, et les fichiers de `data/` ont de nouveaux
+inodes. Le log de `validate_business_result` ouvert dans l'interface
+montre le top 10 (captures `s21_run_interface.png` et
+`s21_log_validate.png`).
+
+**Anomalie observée : des horodatages qui reculent.** Dans la liste des
+tâches, `check_quality` n'a pas de durée. En ligne de commande, la tâche
+commence à 13:34:32.16 et finit à 13:34:30.58 (UTC), donc **avant**
+d'avoir commencé. Elle aurait aussi fini avant `transform_services`, dont
+elle dépend. Son log le confirme : la première ligne est horodatée
+13:34:32.17 et la dernière 13:34:30.59. L'horloge a donc reculé
+d'environ 1,6 s **à l'intérieur d'un seul processus**.
+
+Ce n'est pas une faute de dépendance. C'est l'horloge de la machine
+virtuelle WSL qui est recalée en arrière quand elle se resynchronise
+avec Windows. Les conteneurs Docker partagent cette horloge.
+`dmesg | grep "Time jumped backwards"` compte 12 reculs depuis le
+démarrage du 17/12. L'ordre réel est garanti autrement : `check_quality`
+lit le Parquet écrit par `transform_services` (dépendance par XCom), et
+`load_sqlite` n'est planifiée qu'après le succès de `check_quality`.
+
+Conséquence : sur ce poste, durées et horodatages ne sont fiables qu'à
+quelques secondes près, et une durée peut sortir négative. En
+production, un serveur synchronisé en continu par NTP corrige l'horloge
+en douceur (*slew*) au lieu de la faire sauter.
+
 ### Q22 — Quel avantage apporte `airflow dags list-import-errors` par rapport à l'attente dans l'interface ?
 
 L'interface affiche les erreurs d'import **qu'une fois enregistrées dans
