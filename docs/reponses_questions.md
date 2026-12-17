@@ -2485,8 +2485,9 @@ pour ne pas compter deux fois une gare qui aurait les deux services.
 « Work & Station » n'est **pas compté**. Le nom évoque un espace de
 travail, probablement avec des prises, mais ni la fiche ni les données
 ne le disent. Avec lui, le total monterait à 140 gares (mesuré : 90 + 55,
-moins 5 gares qui ont les deux). Ce choix de
-périmètre est à valider avec le métier.
+moins 5 gares qui ont les deux). Choix validé le
+17/12 : Work & Station désigne plutôt la possibilité de **travailler** en
+gare (par exemple en salle d'attente), pas une recharge.
 
 ### Quels services semblent concentrés dans un petit nombre de gares ?
 
@@ -2564,3 +2565,183 @@ Deux précautions à présenter avec la métrique :
 - **Une présence n'est pas un usage.** Les données disent qu'un service
   existe, pas s'il est utilisé ni s'il fonctionne. Pour juger de son
   intérêt, il faudrait des données de fréquentation ou d'utilisation.
+
+## Section 26 — Bilan et recul
+
+### Q30 — Décrivez en cinq phrases le rôle d'Airflow dans ce pipeline.
+
+1. Airflow **déclenche** le pipeline chaque jour à 7 h, heure de Paris,
+   sans intervention (`schedule="0 7 * * *"`, section 23).
+2. Il **ordonne** les six tâches selon leurs dépendances, déduites des
+   arguments passés entre tâches, et n'exécute une tâche que si les
+   précédentes ont réussi : un contrôle qualité en échec bloque le
+   chargement (section 22).
+3. Il **exécute** chaque tâche sur un worker Celery et lui transmet, par
+   XCom, de petites valeurs : un entier et des chemins de fichiers.
+4. Il **relance** automatiquement une tâche en échec (2 nouvelles
+   tentatives à 2 min d'intervalle) et permet de relancer à la main à
+   partir d'une tâche, dans le même run (sections 22 et 24).
+5. Il **trace** tout ce qui se passe : état de chaque tâche, tentatives,
+   journaux et durées, consultables dans l'interface et dans sa base de
+   métadonnées.
+
+Ce qu'Airflow ne fait **pas** : il ne transforme aucune donnée lui-même.
+Le nettoyage, les contrôles et le chargement sont du code Python
+ordinaire (pandas, SQLite) qu'il se contente d'appeler.
+
+### Q31 — Quelles parties du code relèvent de la logique métier et quelles parties relèvent de l'orchestration ?
+
+Dans `dags/sncf_services_gare.py` :
+
+| Orchestration (Airflow) | Logique métier (Python ordinaire) |
+|---|---|
+| Le décorateur `@dag` : `schedule`, `start_date`, `catchup`, `default_args` (retries, délai), tags | Les constantes de la source : `API_URL`, `PAGE_SIZE`, `PAGE_COUNT`, `ORDER_BY` |
+| Les décorateurs `@task` | La pagination et l'écriture du brut (`extract_services`) |
+| Le câblage en fin de DAG : appels qui créent les dépendances, `total_count >> raw_path` | Le nettoyage, le renommage, la clé métier `BUSINESS_KEY`, `snapshot_date` (`transform_services`) |
+| Le passage des chemins par XCom (valeurs de retour) | Les règles de qualité (`check_quality`) |
+| Le choix de lever une exception pour faire échouer une tâche | Les agrégats et le chargement SQLite (`load_sqlite`), la requête du top 10 (`validate_business_result`) |
+
+**Ce qui est mélangé** : la logique métier est écrite **dans** les
+fonctions décorées par `@task`. Pour la tester, il faut passer par
+`dag.get_task("…").python_callable`, donc importer Airflow (section 13).
+En production, je la sortirais dans un module Python sans Airflow
+(`sncf/transformation.py`, par exemple), appelé par des tâches de
+quelques lignes. Le métier se testerait seul, et le DAG ne garderait que
+l'orchestration.
+
+### Q32 — Pourquoi les DataFrames ne sont-ils pas échangés directement avec XCom ?
+
+Parce qu'un XCom est rangé dans la **base de métadonnées** d'Airflow
+(table `xcom` de PostgreSQL ici), faite pour de petites valeurs de
+pilotage, pas pour des données.
+
+**Mesuré.** Ce n'est pas impossible en Airflow 3.3.2 : le sérialiseur
+d'Airflow convertit un DataFrame (en Parquet, encodé en hexadécimal), et
+l'aller-retour redonne un DataFrame identique. Mais :
+
+| Ce qui passe par XCom | Taille de la valeur stockée |
+|---|---|
+| Nos XCom actuels (un entier, des chemins) | 3 à 47 caractères |
+| Le DataFrame nettoyé de 252 lignes | **15 951 caractères**, soit environ 340 fois plus |
+
+- **Le volume croît avec les données** et se répète à chaque run et à
+  chaque tâche qui renvoie le DataFrame. Pour 252 lignes, c'est
+  supportable ; pour des millions de lignes, la base de métadonnées
+  grossirait vite et ralentirait le scheduler et l'interface.
+- **La donnée est copiée** à chaque passage : écrite en base par une
+  tâche, relue par la suivante, à travers l'API d'exécution
+  (section 20). Un fichier n'est écrit qu'une fois.
+- **Un fichier reste consultable** : on peut l'ouvrir, le relire, relancer
+  une tâche à partir de lui (section 22) ou le donner à un autre outil.
+
+Le choix du TP est donc le bon : les données vont dans des fichiers
+(`data/`, volume partagé), et XCom ne transporte que leur chemin. Au-delà
+d'une machine, ce rôle reviendrait à un stockage objet (S3, MinIO), ou à
+un *backend* XCom personnalisé qui y range les gros objets.
+
+### Q33 — Quelles tâches peuvent être relancées sans risque ? Lesquelles nécessitent une attention particulière ?
+
+**Sans risque** :
+
+- `check_api` et `validate_business_result` : elles ne font que **lire**
+  (l'API, la base).
+- `check_quality` : elle lit le Parquet et lève une exception ou non ;
+  elle ne modifie rien.
+
+**Avec attention** :
+
+- `extract_services` : la relance est techniquement sûre, car l'écriture
+  est atomique (fichier `.tmp` puis renommage). Mais l'API renvoie l'état
+  **du moment** : relancée le lendemain, la tâche d'un run de la veille
+  récupère les données du jour.
+- `transform_services` : `snapshot_date` est calculée au moment de la
+  transformation (`pd.Timestamp.now`). Relancée un autre jour, elle
+  daterait la photographie du jour de la relance (vu en section 23).
+- `load_sqlite` : idempotente (même contenu, empreintes égales, section
+  18) et atomique (base temporaire puis renommage), mais elle
+  **remplace** la base entière. Rejouer un ancien run écraserait une
+  photographie plus récente.
+
+**Le point commun : les chemins sont fixes et partagés par tous les
+runs** (`data/services_gare_raw.json`, `…clean.parquet`, `…db`). Un run
+ne relit donc pas forcément **ses** fichiers : en section 22, la relance
+de `check_quality` a relu le chemin publié 18 min plus tôt, et donc le
+Parquet présent à ce chemin au moment de la relance, qu'un autre run
+aurait pu remplacer entre-temps. De plus, `max_active_runs` n'est pas
+fixé dans le DAG et vaut **16** par défaut (lu dans la configuration) :
+rien n'empêche deux runs de tourner en même temps sur les mêmes
+fichiers. Je ne l'ai pas provoqué, mais le code le permet. Corrections :
+`max_active_runs=1`, et des chemins propres à chaque run (par exemple
+`data/<date du run>/…`).
+
+### Q34 — Comment conserver l'historique des services ajoutés ou retirés entre deux photographies quotidiennes ?
+
+Aujourd'hui, `load_sqlite` **remplace** la base : seule la dernière
+photographie existe (Q19). Pour garder l'historique :
+
+1. **Ajouter chaque photographie au lieu de la remplacer**, dans une
+   table `historique_services (station_code, service_type,
+   snapshot_date)`, de clé primaire ces trois colonnes.
+2. **Garder l'idempotence** : avant d'insérer une journée, effacer cette
+   même date. Rejouer le run du jour donne alors le même résultat, sans
+   doublon (la clé primaire refuse d'ailleurs tout doublon).
+3. **Déduire les changements** entre deux jours par différence
+   d'ensembles : `EXCEPT` donne ce qui est présent un jour et absent
+   l'autre. Présent le 18 et pas le 17 : **ajouté** ; l'inverse :
+   **retiré**.
+4. **Dater par la date du run** (`logical_date`), et non par l'heure de
+   la transformation, pour qu'une relance n'invente pas une nouvelle
+   journée.
+
+**Essayé** sur une copie de la base (preuve 42,
+[docs/modele/historique_services_demo.sql](modele/historique_services_demo.sql)),
+avec une photographie du 18/12 **fabriquée** : Rouen Rive Droite perd
+Power & Station, Ablon gagne un piano. La requête trouve exactement ces
+deux changements, et rejouer le chargement du 17/12 laisse 252 lignes par
+jour. Au premier essai, j'avais pris Brest, qui a déjà un piano : la clé
+primaire a refusé le doublon.
+
+**Coût** : environ 250 lignes par jour, soit à peu près 92 000 par an,
+ce qui reste petit pour SQLite. Si le volume devenait gênant, on ne
+garderait que les **changements** (une table d'événements « ajouté /
+retiré » datés), ou des périodes de validité par service (`date_debut`,
+`date_fin`, approche dite *SCD de type 2*).
+
+### Q35 — Que changeriez-vous avant de déployer ce pipeline en production ?
+
+Par ordre de priorité :
+
+1. **Isoler les runs** : `max_active_runs=1` et des fichiers propres à
+   chaque run (Q33). Aujourd'hui, deux runs simultanés partagent les
+   mêmes fichiers.
+2. **Historiser** au lieu de remplacer (Q34), et dater la photographie
+   par la date du run (`logical_date`).
+3. **Alerter** en cas d'échec : aujourd'hui, un échec ne se voit que dans
+   l'interface. Ajouter un `on_failure_callback` (courriel, messagerie)
+   ou un outil de supervision.
+4. **Contrôler les volumes** : les règles de qualité ne voient pas une
+   ligne manquante. Comparer le nombre de lignes extraites au
+   `total_count` annoncé par l'API, et alerter sur une baisse brutale.
+   `PAGE_COUNT = 3` plafonne aussi l'extraction à 300 lignes, avec un
+   simple avertissement dans le journal si le plafond est atteint : il
+   faudrait lire jusqu'à la dernière page, garder une limite de sécurité
+   plus haute, et faire échouer la tâche si elle est atteinte.
+5. **Configurer plutôt que coder** : l'URL de l'API dans une *Connection*
+   Airflow, les chemins dans une *Variable* ou la configuration, au lieu
+   de constantes dans le code.
+6. **Séparer le métier de l'orchestration** (Q31), pour tester le métier
+   sans Airflow.
+7. **Changer de stockage** si plusieurs outils lisent la base : SQLite
+   tient dans un fichier local au worker, ce qui ne convient pas à
+   plusieurs workers sur plusieurs machines. Passer à PostgreSQL, et
+   ranger les fichiers intermédiaires dans un stockage objet.
+8. **Sécuriser l'installation** : HTTPS devant l'interface, comptes
+   nominatifs à la place de `airflow/airflow`, clés (`FERNET_KEY`, clé
+   JWT) dans un gestionnaire de secrets, mises à jour de l'image suivies.
+9. **Exploiter** : purge des journaux et des anciens runs, sauvegarde de
+   la base de métadonnées et des données, retries plus espacés
+   (`retry_exponential_backoff`) pour les pannes de l'API.
+
+Ce qui est déjà prêt pour la production : les tests automatiques en CI,
+les écritures atomiques, les contrôles qualité bloquants et la
+planification avec son fuseau horaire.

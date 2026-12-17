@@ -187,6 +187,12 @@ fréquents, diversité (types abrégés).}
 services concentrés, poids des gares multiservices, et grain des tables
 (252 faits, 202 gares, somme 252).}
 
+\subsection{Bilan et recul (section 26, Q34)}
+\preuve{42_historique_services}{Historisation essayée sur une copie de la
+base, avec une photographie du 18/12 fabriquée : un service ajouté et un
+retiré sont retrouvés par \texttt{EXCEPT}, le rejeu d'une journée ne
+crée pas de doublon, et la base du DAG reste inchangée.}
+
 \subsection{Qualité et versions}
 \preuve{07_tests_pytest}{Les tests de non-régression passent (49 au 17/12, capture de la section 23 ; 53 depuis la section 25).}
 \preuve{08_releases}{Les releases publiées sur GitHub, une par partie.}

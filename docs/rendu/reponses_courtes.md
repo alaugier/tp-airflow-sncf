@@ -189,3 +189,27 @@ Les deux tables n'ont pas le même grain. `fact_services_gare` a une ligne par c
 ## Q29
 
 Le taux de couverture par type de service : la part des gares équipées (Work & Station 44,6 %, piano 34,2 %, recharge 26,7 %, Baby-foot 1,5 %). Il se lit sans explication, il guide le déploiement et il se suit dans le temps grâce à la photographie quotidienne. Deux précautions : la source ne liste que les 202 gares qui ont au moins un service, ce n'est donc pas un taux national ; et une présence ne dit rien de l'usage, qu'il faudrait mesurer à part.
+
+## Q30
+
+Airflow déclenche le pipeline chaque jour à 7 h, heure de Paris. Il ordonne les six tâches selon leurs dépendances et bloque la suite si une tâche échoue, par exemple le contrôle qualité. Il exécute chaque tâche sur un worker et leur fait passer de petites valeurs par XCom (un entier, des chemins de fichiers). Il relance automatiquement une tâche en échec, et permet de relancer à la main à partir d'une tâche. Il trace les états, tentatives, journaux et durées, sans transformer lui-même aucune donnée.
+
+## Q31
+
+Orchestration : le `@dag` (planning, date de début, rattrapage, retries), les décorateurs `@task`, le câblage des dépendances et le passage des chemins par XCom. Logique métier : l'URL et la pagination de l'API, le nettoyage et la clé métier, les règles de qualité, les agrégats, le chargement SQLite et la requête du top 10. Limite : le métier est écrit dans les fonctions `@task`, donc testable seulement en important Airflow. En production, je le sortirais dans un module Python appelé par des tâches courtes.
+
+## Q32
+
+Un XCom est stocké dans la base de métadonnées d'Airflow, faite pour de petites valeurs de pilotage. Mesuré : Airflow 3 sait sérialiser un DataFrame, mais nos 252 lignes y pèsent 15 951 caractères, contre 3 à 47 pour nos XCom actuels (entier, chemins). Ce volume croît avec les données, se répète à chaque run et transite par l'API d'exécution. Un fichier n'est écrit qu'une fois, reste consultable et permet de relancer une tâche : XCom ne transporte donc que son chemin.
+
+## Q33
+
+Sans risque : `check_api`, `check_quality` et `validate_business_result`, qui ne font que lire. Avec attention : `extract_services` récupère l'état de l'API au moment de la relance, `transform_services` date la photographie du jour de la relance, et `load_sqlite` remplace toute la base (un ancien run écraserait une photographie récente). Surtout, les chemins sont fixes et partagés par tous les runs, et `max_active_runs` vaut 16 par défaut. À corriger : `max_active_runs=1` et un dossier par run.
+
+## Q34
+
+Ajouter chaque photographie au lieu de remplacer la base : une table `historique_services (station_code, service_type, snapshot_date)` à clé primaire sur les trois colonnes, alimentée en effaçant puis réinsérant la date du run (idempotent). Les changements se déduisent par `EXCEPT` entre deux dates : présent le jour J et absent la veille = ajouté, l'inverse = retiré. Essayé sur une copie avec une photographie fabriquée : les deux changements sont retrouvés, et rejouer une journée ne crée pas de doublon.
+
+## Q35
+
+Par priorité : isoler les runs (`max_active_runs=1`, fichiers par run) ; historiser et dater par la date du run ; alerter en cas d'échec (`on_failure_callback`) ; contrôler les volumes (lignes extraites contre `total_count`, plafond de pages qui fait échouer) ; mettre l'URL et les chemins en configuration (Connection, Variable) ; sortir le métier du DAG ; passer à PostgreSQL et à un stockage objet ; sécuriser (HTTPS, comptes nominatifs, secrets) ; purger journaux et anciens runs, sauvegarder.

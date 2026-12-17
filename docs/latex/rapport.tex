@@ -1496,8 +1496,28 @@ Le DAG garde le modèle de l'énoncé, qui est le livrable attendu. Le MPD
 normalisé est une cible documentée : il garantirait, dans la base même,
 ce que \texttt{check\_quality} ne contrôle qu'avant le chargement.
 
-\section{Exploitation}
-% À compléter : partie 5 (planification, retries, idempotence).
+\section{Exploitation}\label{sec:exploitation}
+Le DAG tourne chaque jour à 7~h, heure de Paris
+(section~\ref{sec:planning}). Une tâche en échec est retentée deux fois,
+à 2~minutes d'intervalle (section~\ref{sec:retries}), puis les tâches
+suivantes sont bloquées. Une relance manuelle peut repartir de la tâche
+en échec, dans le même run (section~\ref{sec:echec}).
+
+\paragraph{Q33 : quelles tâches relancer sans risque ?} Les trois
+tâches qui ne font que lire : \texttt{check\_api},
+\texttt{check\_quality} et
+\texttt{validate\_business\_result}. Les trois autres demandent de
+l'attention. L'extraction récupère l'état de l'API au moment de la
+relance, et la transformation date la photographie du jour de la
+relance. Le chargement est idempotent et atomique, mais il remplace toute
+la base : un ancien run écraserait une photographie plus récente.
+
+Surtout, tous les runs partagent les mêmes chemins de fichiers. Or
+\texttt{max\_active\_runs}, qui limite le nombre de runs simultanés, vaut
+16 par défaut (lu dans la configuration). Un run ne relit donc pas forcément \emph{ses} fichiers,
+et deux runs simultanés écriraient aux mêmes endroits. Je ne l'ai pas
+provoqué, mais le code le permet. Il faudrait fixer
+\texttt{max\_active\_runs=1} et donner à chaque run son propre dossier.
 
 \section{Pilotage}
 Le prévisionnel initial plaçait tout le TP dans la journée du 15/12. La
@@ -1547,7 +1567,6 @@ de matinée, avant les présentations du 18/12.
 \end{figure}
 
 \section{Résultats et limites}
-% À compléter en section 26 : recul, évolutions pour la production.
 
 \subsection{Questions métier (section 25)}\label{sec:metier}
 Les questions sont traitées en SQL par \texttt{scripts/questions\_metier.py},
@@ -1604,6 +1623,55 @@ déploiement et il se suivrait dans le temps grâce à la photographie
 quotidienne. Deux précautions l'accompagnent. La source ne liste que les
 gares qui ont au moins un service : ce n'est pas un taux national. Et une
 présence ne dit rien de l'usage, qu'il faudrait mesurer à part.
+
+\subsection{Bilan et recul (section 26)}\label{sec:recul}
+\paragraph{Q30 : le rôle d'Airflow.} Airflow déclenche le pipeline chaque
+jour à 7~h. Il ordonne les six tâches et bloque la suite si l'une échoue.
+Il les exécute sur un worker et leur fait passer de petites valeurs par
+XCom. Il relance automatiquement une tâche en échec. Il trace états,
+tentatives et journaux, mais ne transforme lui-même aucune donnée.
+
+\paragraph{Q31 : métier et orchestration.} L'orchestration tient dans le
+décorateur \texttt{@dag} (planning, retries), les \texttt{@task} et le
+câblage final. Tout le reste est du métier : pagination, nettoyage, clé,
+règles de qualité, agrégats, top~10. Ce métier est écrit \emph{dans} les
+fonctions \texttt{@task}, et ne se teste donc qu'en important Airflow
+(section~\ref{sec:tests}). En production, je le sortirais dans un module
+sans Airflow.
+
+\paragraph{Q32 : pas de DataFrame dans XCom.} Un XCom est rangé dans la
+base de métadonnées. Airflow~3.3.2 sait sérialiser un DataFrame, mais nos
+252 lignes y pèsent 15\,951 caractères, contre 3 à 47 pour nos XCom (un
+entier, des chemins). Ce volume croîtrait avec les données à chaque run.
+Un fichier n'est écrit qu'une fois et reste consultable : XCom ne
+transporte que son chemin.
+
+\paragraph{Q34 : garder l'historique.} Au lieu de remplacer la base,
+chaque photographie s'ajoute à une table \texttt{historique\_services}
+dont la clé est (gare, type, date). Pour rester idempotent, le
+chargement efface d'abord la date du run, puis la réinsère. Un
+\texttt{EXCEPT} entre deux dates donne les services ajoutés et retirés.
+Essayé sur une copie de la base, avec une photographie du 18/12
+fabriquée : les deux changements introduits sont retrouvés, et rejouer
+une journée ne crée pas de doublon (preuve 42).
+
+\paragraph{Q35 : avant la production.} Par priorité :
+\begin{enumerate}
+  \item isoler les runs (Q33) ;
+  \item historiser (Q34) et dater par la date du run ;
+  \item alerter en cas d'échec (\texttt{on\_failure\_callback}) ;
+  \item contrôler les volumes : lignes extraites contre
+        \texttt{total\_count}, plafond de pages qui fait échouer la tâche
+        au lieu d'un simple avertissement ;
+  \item mettre l'URL et les chemins en configuration (\emph{Connection},
+        \emph{Variable}) ;
+  \item sortir le métier du DAG ;
+  \item passer à PostgreSQL et à un stockage objet ;
+  \item sécuriser l'installation (HTTPS, comptes nominatifs, secrets) ;
+  \item purger les journaux et sauvegarder.
+\end{enumerate}
+Sont déjà prêts : les tests en CI, les écritures atomiques, les contrôles
+bloquants et le planning avec son fuseau horaire.
 
 \appendix
 \section{Glossaire}

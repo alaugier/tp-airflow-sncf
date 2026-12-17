@@ -1,0 +1,15 @@
+# 17/12/2026 18:37:37 CET | code de sortie : 0 | avertissements FERNET_KEY masqués : 0
+alaugier@GIGABYTE:~/projets/data_eng/tp_airflow_sncf$ d=$(mktemp -d); cp data/sncf_services_gare.db "$d/"; sqlite3 "$d/sncf_services_gare.db" < docs/modele/historique_services_demo.sql; rm -r "$d"; sqlite3 data/sncf_services_gare.db ".tables"
+evenement  station_code  service_type          
+---------  ------------  ----------------------
+ajouté     ABL           Piano en libre service
+retiré     RRD           Power & Station       
+snapshot_date  services
+-------------  --------
+2026-12-17     252     
+2026-12-18     252     
+snapshot_date  services
+-------------  --------
+2026-12-17     252     
+2026-12-18     252     
+agg_services_par_gare  agg_services_par_type  fact_services_gare   

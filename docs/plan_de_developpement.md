@@ -158,6 +158,8 @@ rapport court `docs/latex/rapport.tex` compilé en PDF.
 | 17/12/2026 | 23 | `schedule="0 7 * * *"` ; fuseau laissé au `start_date` (Europe/Paris) ; lecture « déclencheur » d'Airflow 3 conservée ; script `comparer_plannings.py` et deux tests du planning | Mesuré : prochain run le 18/12 à 06:00 UTC = 07:00 Paris, intervalle vide. Correction (section 24, preuve 39) : `catchup=False` a quand même lancé le dernier déclenchement manqué, le run de 07:00 du 17/12, à 16:24. La lecture « intervalle » d'Airflow 2 ne convient pas à une photographie de l'API (Q26) |
 | 17/12/2026 | 24 | Hôte de `API_URL` en `.invalid` le temps d'un run, restauré par `git checkout` ; retries laissés à 2 × 2 min ; `resumer_logs.py` tronque les messages longs (200 caractères) | Mesuré : 3 tentatives (16:54, 16:56, 16:58), même `NameResolutionError`, aval en `upstream_failed`, base intacte. Q27 : retry utile contre l'erreur transitoire, inutile contre l'erreur déterministe. `retry_exponential_backoff` vérifié dans le conteneur : multiplicateur `float` en 3.3.2. Le relevé des runs a révélé l'erreur de la section 23 sur le rattrapage, corrigée partout (preuve 39) |
 | 17/12/2026 | 25 | Questions en SQL dans `scripts/questions_metier.py` (lecture seule, `RANK()` pour rendre les égalités visibles) et 4 tests ; recharge = « Rechargement portables et tablettes » + « Power & Station » (vélos, d'après la fiche du jeu de données), Work & Station exclu faute de description ; métrique proposée : taux de couverture par type | Mesuré : 8 gares en tête puis 32 ex æquo aux places 9-10, 55 gares avec recharge, Q28 = deux grains raccordés par la somme (252). Erreur de rang après jointure trouvée et corrigée, verrouillée par un test (vérifié en remettant l'ancienne requête). Réponse à la question sur les réglages de planification, valeurs lues dans le conteneur, ajoutée au mémento |
+| 17/12/2026 | 25 (relecture) | Tableau des cinq questions métier inséré avant Q28 dans le rendu Word (bloc `## Avant Qn` lu par `generer_rendu.py`, lignes insécables, en-tête répété) ; Work & Station exclu de la recharge, validé : il désigne la possibilité de travailler en gare | Vérifié dans Word par l'utilisateur (capture `s25_tableau_rendu_word.png`) |
+| 17/12/2026 | 26 | Réponses Q30 à Q35 rédigées à partir de mesures : taille d'un DataFrame en XCom (15 951 caractères contre 3 à 47), `max_active_runs` à 16 par défaut, chemins partagés entre runs, `on_failure_callback` présent en 3.3.2 ; historisation (Q34) essayée sur une copie de la base (`docs/modele/historique_services_demo.sql`, preuve 42) | Aucune modification du DAG : les corrections de Q33 et Q35 (`max_active_runs=1`, dossier par run, historique) restent des propositions, l'énoncé ne les demande pas |
 
 ## Découpage
 
@@ -237,6 +239,8 @@ gantt
     Section 23, planification (Q25, Q26)  :done, p5a, 2026-12-17 16:20, 10m
     Section 24, retries (Q27)             :done, p5b, 2026-12-17 16:52, 20m
     Section 25, questions métier (Q28, Q29) :done, p5c, 2026-12-17 17:05, 40m
+    Tableau métier dans le rendu Word     :done, p5d, 2026-12-17 18:05, 20m
+    Section 26, bilan et recul (Q30-Q35)  :done, p5e, 2026-12-17 18:36, 25m
 ```
 
 | Étape | Prévu | Réalisé | Rapport |
