@@ -152,6 +152,8 @@ installé que dans les conteneurs.
 
 | Commande | Rôle |
 |---|---|
+| `docker compose logs airflow-apiserver --since <début> --until <fin> \| grep xcoms` | Appels des tâches à l'API d'exécution pour les XCom : `POST` = écriture d'un retour, `GET` = lecture par la tâche aval |
+| `docker compose exec postgres psql -U airflow -d airflow -c "select task_id, key, value from xcom where run_id='<run>'"` | Les XCom d'un run, lus directement dans la base de métadonnées |
 | `dmesg \| grep "Time jumped backwards"` | Reculs de l'horloge de WSL (resynchronisation avec Windows). Explique des horodatages Airflow incohérents, par exemple une tâche qui finit avant d'avoir commencé |
 | `ls logs/dag_id=sncf_services_gare/run_id=<run>/task_id=*/` | Un fichier `attempt=N.log` par tentative de tâche, monté depuis le conteneur. Format JSON, un événement par ligne |
 | `.venv/bin/python scripts/resumer_logs.py [run_id]` | Messages de notre code et erreurs de chaque tâche du run (dernier run par défaut), en heure de Paris. Voir [la page du script](script/resumer_logs.md) |

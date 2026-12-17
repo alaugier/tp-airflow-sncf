@@ -896,6 +896,66 @@ un ordre, sans donnée transmise.}
 \label{fig:deps}
 \end{figure}
 
+La figure~\ref{fig:xcomflow} suit le chemin d'un \texttt{XComArg}, de
+l'analyse du fichier à l'exécution d'un run. Le circuit a été relevé
+dans les journaux de l'api-server pour le run de 14:34. Le worker
+n'écrit jamais lui-même dans la base : il passe par l'\textbf{API
+d'exécution} de l'api-server (\texttt{/execution/xcoms/…}). Chaque tâche
+qui renvoie une valeur fait un \texttt{POST}, et la tâche aval fait un
+\texttt{GET} avant de démarrer. On ne relève aucun \texttt{GET} sur
+l'XCom de \texttt{check\_api}, puisque personne ne lit
+\texttt{total\_count}. On ne relève pas non plus de \texttt{POST} pour
+\texttt{validate\_business\_result}, qui renvoie \texttt{None}.
+
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}[
+  font=\small,
+  code/.style={draw, rounded corners=2pt, fill=gray!8, align=left, inner sep=4pt, font=\scriptsize\ttfamily},
+  life/.style={draw, rounded corners=2pt, fill=blue!8, minimum width=2.5cm, minimum height=9mm, align=center, font=\scriptsize},
+  msg/.style={-{Stealth[length=2mm]}, thick},
+  ret/.style={-{Stealth[length=2mm]}, dashed},
+  lbl/.style={font=\scriptsize, fill=white, inner sep=1pt, align=center},
+  phase/.style={font=\bfseries\small, anchor=west},
+]
+% ---------- Phase 1 : analyse
+\node[phase] at (-1.4,1.2) {1. Analyse du fichier, par le DAG processor (avant tout run)};
+\node[code, anchor=west] (c1) at (-1.4,0) {raw\_path = extract\_services()\\clean\_path = transform\_services(raw\_path)};
+\node[align=left, font=\scriptsize, anchor=west] (r1) at (6.1,0)
+  {aucune tâche n'est exécutée : \texttt{raw\_path} est un \textbf{XComArg},\\
+   une promesse « le retour de \texttt{extract\_services} » ;\\
+   passé en argument, il crée l'arête \texttt{extract} $\rightarrow$ \texttt{transform}};
+\draw[msg] (c1.east) -- (r1.west);
+% ---------- Phase 2 : exécution
+\node[phase] at (-1.4,-1.5) {2. Exécution d'un run (mesuré le 17/12, run de 14:34)};
+\node[life] (w1) at (0,-2.6)    {worker\\\texttt{extract\_services}};
+\node[life] (api) at (3.6,-2.6) {api-server\\API d'exécution};
+\node[life] (db) at (7.2,-2.6)  {PostgreSQL\\table \texttt{xcom}};
+\node[life] (sch) at (10.4,-2.6){scheduler};
+\node[life] (w2) at (13.6,-2.6) {worker\\\texttt{transform\_services}};
+\foreach \n in {w1,api,db,sch,w2} \draw[gray, densely dotted] (\n.south) -- ++(0,-6.3);
+% messages
+\draw[msg] (0,-3.9) -- node[lbl, above, font=\tiny] {\texttt{POST /xcoms/…/}\\\texttt{extract\_services/return\_value}} (3.6,-3.9);
+\node[lbl, anchor=east, align=right] at (-0.2,-3.9) {\texttt{return}\\chemin};
+\draw[msg] (3.6,-4.5) -- node[lbl, above] {écrit la ligne} (7.2,-4.5);
+\node[lbl, anchor=west, font=\tiny\ttfamily, align=left] at (7.35,-4.5) {return\_value =\\"/opt/airflow/data/\\services\_gare\_raw.json"};
+\draw[msg] (0,-5.6) -- node[lbl, above, pos=0.8] {tâche \textbf{success}} (10.4,-5.6);
+\draw[msg] (10.4,-6.4) -- node[lbl, above] {amont en succès : met en file} (13.6,-6.4);
+\draw[msg] (13.6,-7.3) -- node[lbl, above, pos=0.25, font=\tiny] {\texttt{GET /xcoms/…/}\\\texttt{extract\_services/return\_value}} (3.6,-7.3);
+\draw[msg] (3.6,-7.9) -- node[lbl, above] {lit la ligne} (7.2,-7.9);
+\draw[ret] (3.6,-8.7) -- node[lbl, above, pos=0.6] {le chemin} (13.6,-8.7);
+\node[lbl, anchor=north, align=center] at (13.6,-8.9)
+  {appel réel :\\\texttt{transform\_services(}\\\texttt{raw\_path="/opt/…raw.json")}};
+\end{tikzpicture}
+\caption{Le flux d'un \texttt{XComArg}. \textbf{1.} À l'analyse,
+l'appel d'une tâche ne l'exécute pas : il renvoie une référence, qui
+crée la dépendance. \textbf{2.} Au run, la valeur de retour est écrite
+dans la table \texttt{xcom} par l'API d'exécution. Le scheduler ne met
+la tâche aval en file qu'une fois l'amont en succès. La tâche aval lit
+alors la valeur et la reçoit comme un argument ordinaire.}
+\label{fig:xcomflow}
+\end{figure}
+
 \subsection{Exécution complète (section 21)}\label{sec:run}
 
 Le run manuel du 17/12 à 14:04 réussit en 10,5~s, du déclenchement à
@@ -934,11 +994,12 @@ tâche lit le fichier que la précédente vient d'écrire.
 
 \begin{figure}[htbp]
 \centering
-\includegraphics[width=\textwidth]{../captures/s21_graph_view_recadre.png}
-\caption{Graph View du run déclenché depuis l'interface (recadrée ;
-capture entière, avec le log de \texttt{validate\_business\_result} :
-\texttt{docs/captures/s21\_graph\_view.png}) : les six tâches en succès,
-enchaînées.}
+\includegraphics[width=0.95\textwidth]{../captures/s21_graph_view_recadre.png}
+\caption{Graph View du run déclenché depuis l'interface : les six tâches
+en succès. La capture est recadrée et coupée en deux lignes : la chaîne
+continue de \texttt{transform\_services} à \texttt{check\_quality}.
+La capture entière, avec le log de la dernière tâche, est dans
+\texttt{docs/captures/}.}
 \label{fig:graphview}
 \end{figure}
 

@@ -1921,6 +1921,42 @@ référence est passée à une autre tâche, Airflow en déduit deux choses :
 la tâche consommatrice attend la productrice, et elle recevra la vraie
 valeur, lue dans l'XCom au moment de l'exécution.
 
+Le schéma ci-dessous suit ce chemin. La figure 22 du rapport le
+reprend. Les appels ont été relevés dans les journaux de l'api-server,
+pour le run du 17/12 à 14:34 (ajout à la relecture de la section 21).
+
+```text
+1. ANALYSE (DAG processor, avant tout run : aucune tâche ne s'exécute)
+   raw_path = extract_services()             → XComArg « retour de extract_services »
+   clean_path = transform_services(raw_path) → arête extract_services → transform_services
+
+2. EXÉCUTION D'UN RUN
+ worker               api-server              PostgreSQL       scheduler       worker
+ extract_services     (API d'exécution)       table xcom                       transform_services
+   │ return chemin       │                       │                 │                 │
+   ├─ POST /execution/xcoms/…/extract_services/return_value        │                 │
+   │                     ├─ écrit la ligne ─────►│                 │                 │
+   ├─ tâche success ────────────────────────────────────────────────►                 │
+   │                     │                       │                 ├─ amont OK : ───►│
+   │                     │                       │                 │  met en file    │
+   │                     ◄── GET /execution/xcoms/…/extract_services/return_value ───┤
+   │                     ├─ lit la ligne ───────►│                 │                 │
+   │                     ├── "/opt/airflow/data/services_gare_raw.json" ────────────►│
+   │                     │                       │                 │   transform_services(raw_path="…")
+```
+
+- Le worker **n'écrit pas** lui-même dans PostgreSQL. Il passe par
+  l'**API d'exécution** de l'api-server : `AIRFLOW__CORE__EXECUTION_API_SERVER_URL`
+  vaut `http://airflow-apiserver:8080/execution/`. Tous les appels
+  viennent de 172.20.0.4, l'adresse du conteneur `airflow-worker`.
+- Relevé pour le run de 14:34 : 5 `POST`, un par tâche qui renvoie une
+  valeur, et 4 `GET`, un par tâche aval. On ne trouve **aucun `GET`**
+  sur l'XCom de `check_api`, puisque `total_count` n'est lu par personne.
+  On ne trouve pas non plus de `POST` pour `validate_business_result`,
+  qui renvoie `None`.
+- La table `xcom` contient les 5 lignes, sous la clé `return_value` :
+  `252` et quatre chemins de fichier.
+
 **À ajouter** : `check_api → extract_services`. `extract_services` ne
 prend pas `total_count` en argument, donc rien ne relie les deux tâches.
 Mesuré : sans `total_count >> raw_path`, `extract_services` n'a aucune
