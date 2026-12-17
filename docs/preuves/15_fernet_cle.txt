@@ -1,0 +1,11 @@
+# 16/12/2026 15:28:46 CET | code de sortie : 0 | avertissements FERNET_KEY masqués : 0
+alaugier@GIGABYTE:~/projets/data_eng/tp_airflow_sncf$ docker compose ps --format 'table {{.Service}}\t{{.Status}}'; docker compose exec -T airflow-scheduler python -c "from airflow.configuration import conf; from cryptography.fernet import Fernet; k = conf.get('core', 'fernet_key'); Fernet(k.encode()); print('FERNET_KEY valide, longueur', len(k), '(valeur non affichée)')"
+SERVICE                 STATUS
+airflow-apiserver       Up About a minute (healthy)
+airflow-dag-processor   Up About a minute (healthy)
+airflow-scheduler       Up About a minute (healthy)
+airflow-triggerer       Up About a minute (healthy)
+airflow-worker          Up 56 seconds (healthy)
+postgres                Up 7 hours (healthy)
+redis                   Up 7 hours (healthy)
+FERNET_KEY valide, longueur 44 (valeur non affichée)

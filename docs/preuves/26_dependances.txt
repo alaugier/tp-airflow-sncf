@@ -1,0 +1,8 @@
+# 17/12/2026 12:25:01 CET | code de sortie : 0 | avertissements FERNET_KEY masqués : 0
+alaugier@GIGABYTE:~/projets/data_eng/tp_airflow_sncf$ docker compose exec -T airflow-scheduler airflow dags list-import-errors; docker compose exec -T airflow-scheduler airflow dags show sncf_services_gare | grep -- '->'
+No data found
+	check_api -> extract_services
+	check_quality -> load_sqlite
+	extract_services -> transform_services
+	load_sqlite -> validate_business_result
+	transform_services -> check_quality

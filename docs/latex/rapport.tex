@@ -14,7 +14,7 @@
 \usepackage[section]{placeins}
 \usepackage{xcolor}
 \usepackage{tikz}
-\usetikzlibrary{matrix, positioning, arrows.meta, shapes.geometric, fit, backgrounds, calc, babel, decorations.pathreplacing}
+\usetikzlibrary{matrix, positioning, arrows.meta, shapes.geometric, shapes.multipart, fit, backgrounds, calc, babel, decorations.pathreplacing}
 \usepackage[colorlinks=true, linkcolor=blue!50!black, urlcolor=blue!50!black]{hyperref}
 
 \lstset{basicstyle=\ttfamily\small, breaklines=true, frame=single, showstringspaces=false, columns=fullflexible,
@@ -358,7 +358,7 @@ du conteneur.}
 \subsection{Premier DAG TaskFlow}
 Le DAG \texttt{00\_prise\_en\_main} déclare deux tâches avec le
 décorateur \texttt{@task} et les ordonne par
-\texttt{dire\_bonjour() >> afficher\_contexte()}. Sans planification
+\texttt{dire\_bonjour() >{}> afficher\_contexte()}. Sans planification
 (\texttt{schedule=None}), sa réactivation n'a créé aucun run : il ne
 tourne que sur déclenchement. Il est apparu dans Airflow 74~s après
 l'enregistrement du fichier, et son run manuel a réussi en 9~s.
@@ -466,7 +466,10 @@ page (\texttt{limit=101} : HTTP 400), et plafonne \texttt{offset +
 limit} à 10\,000. Une transformation testée sur le premier appel aurait
 ignoré 92\,\% du jeu sans erreur (Q9). L'extraction lit donc des pages de
 100, triées par \texttt{order\_by=trigramme, serviceattente} pour que
-les pages ne se chevauchent pas (figure~\ref{fig:pagination}).
+les pages ne se chevauchent pas (figure~\ref{fig:pagination}). Le DAG
+(section~\ref{sec:extract}) suit la formulation de l'énoncé et trie par
+(gare, serviceattente) : même résultat, car gare et trigramme se
+correspondent un pour un (202 et 202, mesuré).
 
 \begin{figure}[htbp]
 \centering
@@ -543,6 +546,842 @@ compte quatre fois.}
 
 \section{Architecture du DAG}
 % À compléter : partie 4 (tâches, dépendances, XCom, contrôles qualité).
+
+\subsection{Structure et chemins}
+Le fichier \path{dags/sncf_services_gare.py} déclare le DAG
+(\texttt{schedule=None}, \texttt{catchup=False}, 2 relances espacées de
+2~min) et ses chemins. Tous sont \textbf{absolus}, sous
+\texttt{/opt/airflow/data} : c'est là que le compose monte le dossier
+\texttt{data/} du projet, dans chaque service Airflow
+(figure~\ref{fig:chemins}).
+
+Un chemin relatif se résout depuis le dossier courant du processus, et non
+depuis le fichier du DAG. Mesuré avec un DAG jetable, une tâche tourne dans
+\texttt{/opt/airflow}, le \texttt{WORKDIR} de l'image : \texttt{./data}
+y tomberait donc par chance sur le bon dossier. Le même code lancé
+ailleurs (test sur le poste, autre image) écrirait ailleurs (Q11).
+
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}[
+    box/.style={draw, rounded corners=2pt, minimum height=0.8cm, align=center, font=\small},
+    ctr/.style={draw, rounded corners=3pt, fill=blue!5, inner sep=6pt}]
+  \node[box, fill=green!10, minimum width=4.4cm] (host) at (0,0) {\path{~/projets/.../tp_airflow_sncf/data/}\\\scriptsize poste (WSL)};
+  \node[box, fill=orange!15, minimum width=3.6cm] (w) at (7.2,0.9) {\texttt{/opt/airflow/data}\\\scriptsize airflow-worker};
+  \node[box, fill=orange!15, minimum width=3.6cm] (p) at (7.2,-0.9) {\texttt{/opt/airflow/data}\\\scriptsize autres services Airflow};
+  \draw[flow, <->] (host.east) -- node[above, font=\scriptsize, sloped] {volume lié} (w.west);
+  \draw[flow, <->] (host.east) -- (p.west);
+  \node[font=\scriptsize, align=center, below=3mm of p]
+    {dossier courant d'une tâche : \texttt{/opt/airflow} (\texttt{WORKDIR})\\
+     \texttt{./data} $\rightarrow$ \texttt{/opt/airflow/data} : vrai ici, par chance};
+\end{tikzpicture}
+\caption{Le même dossier vu du poste et des conteneurs. Le DAG utilise le
+chemin des conteneurs, en absolu.}
+\label{fig:chemins}
+\end{figure}
+
+\texttt{catchup=False} évite le rattrapage des intervalles passés : quand
+le DAG deviendra quotidien (section 23), \texttt{catchup=True} créerait
+349 runs depuis le 01/01/2026 (calcul fait avec le calendrier d'Airflow),
+qui téléchargeraient tous le même état actuel de l'API (Q12).
+
+\texttt{pandas} et \texttt{requests} sont importés dans les tâches, pas
+en tête du fichier : le code de premier niveau est réexécuté à chaque
+analyse, environ toutes les 30~s (tableau~\ref{tab:parse}).
+
+\begin{table}[htbp]
+\centering
+\small
+\begin{tabular}{lcc}
+\toprule
+Durée d'analyse du fichier & sans les deux imports & avec \\
+\midrule
+\texttt{airflow dags report} (processus neuf) & 1,1 à 1,5~ms & 0,38 à 2,7~s \\
+DAG processor (statistiques) & 0,05~s & 0,08 à 0,12~s \\
+\bottomrule
+\end{tabular}
+\caption{Coût mesuré de pandas et requests importés en tête du DAG.}
+\label{tab:parse}
+\end{table}
+
+\subsection{Contrôler la source : \texttt{check\_api}}
+La première tâche demande une seule ligne à l'API et renvoie
+\texttt{total\_count} (252), stocké en XCom pour la suite. Elle échoue
+explicitement si l'API ne renvoie rien. Mesuré : une requête sans
+résultat reçoit \textbf{HTTP 200} et \texttt{total\_count: 0}, que
+\texttt{raise\_for\_status()} laisse passer (figure~\ref{fig:checkapi}).
+Sans ce contrôle, le run serait vert et le chargement remplacerait les
+tables de la veille par des tables vides (Q13).
+
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}[
+    b/.style={draw, rounded corners=2pt, minimum height=0.75cm, align=center, font=\small},
+    d/.style={draw, diamond, aspect=2.2, inner sep=1pt, align=center, font=\scriptsize, fill=yellow!15}]
+  \node[b, fill=blue!8] (get) at (0,0) {\texttt{GET ?limit=1}};
+  \node[d, right=7mm of get] (http) {code HTTP\\$\geq 400$ ?};
+  \node[d, right=7mm of http] (vide) {\texttt{total\_count} = 0\\ou \texttt{results} vide ?};
+  \node[b, fill=green!15, right=7mm of vide] (ok) {\texttt{return 252}\\\scriptsize XCom};
+  \node[b, fill=red!12, below=9mm of http] (e1) {\texttt{HTTPError}\\\scriptsize ex. jeu inexistant : 404};
+  \node[b, fill=red!12, below=9mm of vide] (e2) {\texttt{ValueError}\\\scriptsize mesuré : 200 et 0 résultat};
+  \draw[flow] (get) -- (http);
+  \draw[flow] (http) -- node[above, font=\scriptsize] {non} (vide);
+  \draw[flow] (vide) -- node[above, font=\scriptsize] {non} (ok);
+  \draw[flow] (http) -- node[right, font=\scriptsize] {oui} (e1);
+  \draw[flow] (vide) -- node[right, font=\scriptsize] {oui} (e2);
+  \node[font=\scriptsize, align=center, below=2mm of e1, xshift=17mm] {échec : 2 relances, puis les tâches suivantes ne s'exécutent pas};
+\end{tikzpicture}
+\caption{Les deux contrôles de \texttt{check\_api}. \texttt{raise\_for\_status}
+ne couvre que le premier.}
+\label{fig:checkapi}
+\end{figure}
+
+\subsection{Extraire : \texttt{extract\_services}}\label{sec:extract}
+La deuxième tâche lit l'API par pages de 100 (le maximum accepté),
+triées par (gare, serviceattente), et s'arrête à la première page
+incomplète. Run réel : 100, 100, puis 52 lignes, soit 252 enregistrements
+et 252 paires distinctes. Trois choix la rendent sûre :
+\begin{itemize}
+\item \textbf{un chemin en XCom, pas les données} (Q14) : mesuré dans la
+base d'Airflow, l'XCom pèse 42~octets, le fichier JSON 28\,235 ;
+\item \textbf{une écriture atomique} : le JSON est écrit dans un
+\texttt{.tmp}, puis renommé ; une tâche interrompue ne laisse jamais de
+fichier tronqué. Rejouée, la tâche réécrit un fichier à l'empreinte
+SHA-256 identique ;
+\item \textbf{un avertissement si les 3 pages sont pleines} : il resterait
+peut-être des lignes au-delà de 300.
+\end{itemize}
+
+Le tri stable rend les pages reproductibles, mais ne protège pas d'une
+\textbf{insertion entre deux appels} (Q15). La pagination par
+\texttt{offset} repose sur des rangs : une ligne ajoutée en tête après
+la lecture de la page~1 décale tout d'un rang (figure~\ref{fig:offset}).
+Un test le reproduit avec une fausse API : 253 lignes lues, une en
+double, la nouvelle jamais lue. La transformation supprime ensuite le
+doublon : le jeu final passe tous les contrôles de la section~17 alors
+qu'il manque une ligne. Seule une comparaison au \texttt{total\_count}
+annoncé par l'API le révélerait (section~\ref{sec:quality}).
+
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}[
+    c/.style={draw, minimum width=1.45cm, minimum height=0.75cm, font=\scriptsize, align=center},
+    lu1/.style={c, fill=green!15}, lu2/.style={c, fill=blue!12},
+    dbl/.style={c, fill=red!20, very thick}, neuf/.style={c, fill=orange!25}]
+  % Une colonne par rang ; une même lettre désigne toujours la même ligne de données.
+  \foreach \x/\r in {0/0, 1.45/1, 4.35/98, 5.8/99, 7.25/100, 8.7/101}
+    \node[font=\scriptsize, text=gray] at (\x,0.7) {rang \r};
+  \node[font=\small, anchor=east] at (-0.95,0) {appel 1};
+  \node[lu1] at (0,0) {A};
+  \node[lu1] at (1.45,0) {B};
+  \node[c, draw=none] at (2.9,0) {\dots};
+  \node[lu1] at (4.35,0) {Y};
+  \node[dbl] at (5.8,0) {C};
+  \node[c] at (7.25,0) {D};
+  \node[c] at (8.7,0) {E};
+  \node[font=\scriptsize, text=green!40!black] at (2.2,-0.6) {page 1 lue : rangs 0 à 99};
+  \node[font=\small, anchor=east] at (-0.95,-1.9) {appel 2};
+  \node[neuf] at (0,-1.9) {N};
+  \node[c] at (1.45,-1.9) {A};
+  \node[c, draw=none] at (2.9,-1.9) {\dots};
+  \node[c] at (4.35,-1.9) {X};
+  \node[c] at (5.8,-1.9) {Y};
+  \node[dbl] at (7.25,-1.9) {C};
+  \node[lu2] at (8.7,-1.9) {D};
+  \node[font=\scriptsize, text=blue!50!black, anchor=west] at (6.55,-2.5) {page 2 lue : rangs 100 à 199};
+  \node[font=\scriptsize, text=orange!60!black, align=center] at (0,-2.65) {N insérée,\\jamais lue};
+  \draw[->, red!70!black, thick] (5.8,-0.4) -- node[right, font=\scriptsize, pos=0.45] {C lue deux fois} (7.25,-1.5);
+\end{tikzpicture}
+\caption{Pagination par \texttt{offset} : une colonne par rang, une
+lettre par ligne de données (X, Y, C\dots{} sont les lignes des rangs 97,
+98, 99 à l'appel~1). Une ligne N insérée en tête entre deux appels décale
+chaque ligne d'un rang. C, dernière ligne de la page~1, revient en tête
+de la page~2 ; N n'est jamais lue. Aucune erreur HTTP ne le signale.}
+\label{fig:offset}
+\end{figure}
+
+\subsection{Transformer : \texttt{transform\_services}}\label{sec:transform}
+La troisième tâche reçoit en argument le chemin du JSON brut : c'est
+l'XCom d'\texttt{extract\_services}, lu par Airflow au moment de
+l'exécution. Elle garde les trois colonnes sous des noms stables
+(\texttt{service\_type}, \texttt{station}, \texttt{station\_code}),
+retire les espaces en bord de chaîne, met le code en majuscules, ajoute
+\texttt{snapshot\_date} (Q17), puis supprime les doublons de la clé
+métier (\texttt{station\_code}, \texttt{service\_type}) (Q16). Elle écrit
+un Parquet et renvoie son chemin (figure~\ref{fig:transform}).
+
+Mesuré avant de coder : les données brutes sont déjà propres (aucun
+espace en trop, aucun code en minuscules, aucun doublon). Le nettoyage
+est donc \textbf{défensif} ; seuls les tests, sur des données
+volontairement sales, l'exercent. Deux pièges évités, constatés :
+\texttt{read\_json} transforme des codes \og 001 \fg{} en entier 1 sans
+\texttt{dtype=False}, et \texttt{print(df.info())} ajoute un
+\og None \fg{} au log, car \texttt{info} renvoie \texttt{None}.
+
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}[
+    st/.style={draw, rounded corners=2pt, minimum height=0.8cm, align=center, font=\scriptsize, fill=blue!6, text width=2.05cm},
+    fi/.style={draw, align=center, font=\scriptsize, fill=gray!12, text width=2.2cm, minimum height=0.9cm}]
+  \node[fi] (json) at (0,0) {\texttt{raw.json}\\252 lignes, 28\,235 o};
+  \node[st, right=4mm of json] (sel) {colonnes et\\renommage};
+  \node[st, right=4mm of sel] (net) {\texttt{strip}\\\texttt{upper}};
+  \node[st, right=4mm of net] (snap) {+ \texttt{snapshot\_date}\\2026-12-16};
+  \node[st, right=4mm of snap] (dedup) {doublons de\\la clé : 0};
+  \node[fi, below=8mm of dedup] (pq) {\texttt{clean.parquet}\\252 lignes, 7\,509 o};
+  \draw[flow] (json) -- (sel);
+  \draw[flow] (sel) -- (net);
+  \draw[flow] (net) -- (snap);
+  \draw[flow] (snap) -- (dedup);
+  \draw[flow] (dedup) -- (pq);
+  \node[font=\scriptsize, align=left, anchor=east] at ([xshift=-4mm]pq.west) {XCom : le chemin du Parquet\\vers \texttt{check\_quality} (section 17)};
+  \node[font=\scriptsize, align=center, above=1mm of json] {XCom d'\texttt{extract\_services}};
+\end{tikzpicture}
+\caption{\texttt{transform\_services} sur le run réel du 16/12/2026. Le
+nettoyage précède la déduplication : \og abl \fg{} et \og ABL~~\fg{} ne
+sont identiques qu'une fois nettoyés.}
+\label{fig:transform}
+\end{figure}
+
+\subsection{Contrôler : \texttt{check\_quality}}\label{sec:quality}
+La quatrième tâche relit le Parquet et évalue cinq règles bloquantes :
+jeu non vide, gare et service renseignés, code de 3 lettres majuscules,
+clé métier unique. Elle les journalise toutes, puis lève une exception si
+au moins une échoue (figure~\ref{fig:quality}). Sans exception, la tâche
+serait réussie et le chargement remplacerait les tables par des données
+invalides (Q18). Run réel : 5 contrôles \og OK \fg{}.
+
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}[
+    ck/.style={draw, rounded corners=2pt, fill=blue!6, font=\scriptsize, align=left, text width=4.6cm, minimum height=0.55cm},
+    b/.style={draw, rounded corners=2pt, minimum height=0.75cm, align=center, font=\small}]
+  \node[b, fill=gray!12] (pq) at (0,0) {\texttt{clean.parquet}};
+  \node[ck, anchor=west] (c1) at (2.2,1.4) {\texttt{dataset\_not\_empty} : \texttt{len(df) > 0}};
+  \node[ck, below=1mm of c1] (c2) {\texttt{station\_not\_null}};
+  \node[ck, below=1mm of c2] (c3) {\texttt{service\_type\_not\_null}};
+  \node[ck, below=1mm of c3] (c4) {\texttt{station\_code\_format} : \texttt{[A-Z]\{3\}}};
+  \node[ck, below=1mm of c4, fill=green!12] (c5) {\texttt{business\_key\_unique} (TODO)};
+  \node[draw, dashed, fit=(c1)(c5), inner sep=2mm, label={[font=\scriptsize]above:tous évalués et journalisés}] (all) {};
+  \node[draw, diamond, aspect=2, fill=yellow!15, font=\scriptsize, inner sep=1pt, right=6mm of all] (q) {\texttt{failed} vide ?};
+  \node[b, fill=green!15, above right=2mm and 6mm of q, font=\scriptsize] (ok) {\texttt{return clean\_path}\\vers \texttt{load\_sqlite}};
+  \node[b, fill=red!12, below right=2mm and 6mm of q, font=\scriptsize] (ko) {\texttt{ValueError}\\liste des échecs};
+  \draw[flow] (pq) -- (all);
+  \draw[flow] (all) -- (q);
+  \draw[flow] (q) |- node[pos=0.25, left, font=\scriptsize] {oui} (ok);
+  \draw[flow] (q) |- node[pos=0.25, left, font=\scriptsize] {non} (ko);
+\end{tikzpicture}
+\caption{\texttt{check\_quality} : cinq règles évaluées ensemble, puis une
+seule décision. En vert, le contrôle à compléter (TODO de l'énoncé).}
+\label{fig:quality}
+\end{figure}
+
+Les contrôles ont une limite, établie par un test : dans le scénario de
+Q15, la déduplication efface le doublon et la ligne jamais lue ne laisse
+aucune trace. Le jeu final passe les cinq contrôles avec 252 clés pour
+253 lignes côté serveur. Seul un contrôle de \textbf{volume}, comparant
+le nombre de clés au \texttt{total\_count} de l'API, le verrait.
+
+
+\subsection{Charger : \texttt{load\_sqlite}}\label{sec:load}
+La cinquième tâche relit le Parquet contrôlé, calcule les deux agrégats
+avec pandas et écrit trois tables dans \path{data/sncf_services_gare.db}
+(figure~\ref{fig:load}). Chaque \texttt{to\_sql} utilise
+\texttt{if\_exists="replace"} : la table est supprimée puis recréée.
+Rejouer le DAG donne donc le même état, sans doublon (Q19) : deux runs
+réels ont produit les mêmes empreintes de contenu (preuve 21). La
+diversité d'une gare se compte avec \texttt{nunique} et non
+\texttt{count} (Q20) : sur deux photographies empilées, Ablon a 2 lignes
+mais 1 seul type de service.
+
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}[
+    tb/.style={draw, rounded corners=2pt, align=left, font=\scriptsize, text width=5.4cm},
+    b/.style={draw, rounded corners=2pt, minimum height=0.75cm, align=center, font=\small}]
+  \node[b, fill=gray!12] (pq) at (0,0) {\texttt{clean.parquet}\\\scriptsize 252 lignes};
+  \node[tb, fill=blue!8, anchor=west] (f) at (3,1.9) {\textbf{\texttt{fact\_services\_gare}} (252)\\grain : une gare $\times$ un type de service\\\texttt{service\_type}, \texttt{station}, \texttt{station\_code}, \texttt{snapshot\_date}};
+  \node[tb, fill=green!10, anchor=west] (g) at (3,0) {\textbf{\texttt{agg\_services\_par\_gare}} (202)\\grain : une gare\\\texttt{service\_count} (\texttt{size}), \texttt{service\_type\_count} (\texttt{nunique})};
+  \node[tb, fill=green!10, anchor=west] (t) at (3,-1.9) {\textbf{\texttt{agg\_services\_par\_type}} (6)\\grain : un type de service\\\texttt{service\_count} (\texttt{size}), \texttt{station\_count} (\texttt{nunique})};
+  \draw[flow] (pq.east) -- node[above, font=\tiny, sloped] {tel quel} (f.west);
+  \draw[flow] (pq.east) -- node[above, font=\tiny] {\texttt{groupby}} (g.west);
+  \draw[flow] (pq.east) -- node[below, font=\tiny, sloped] {\texttt{groupby}} (t.west);
+  \node[font=\scriptsize, align=left, anchor=west] at ([xshift=3mm]g.east) {\texttt{if\_exists="replace"}\\sur chaque table\\[2pt]somme des\\\texttt{service\_count} = 252};
+\end{tikzpicture}
+\caption{\texttt{load\_sqlite} : une table de faits et deux agrégats,
+chacun à son grain. Les deux agrégats totalisent bien les 252 faits
+(preuve 20).}
+\label{fig:load}
+\end{figure}
+
+Deux limites mesurées. \texttt{to\_sql} valide chaque table aussitôt :
+une autre connexion voit le fait chargé avant les agrégats, le
+chargement des trois tables n'est pas atomique. Et les tables créées par
+pandas n'ont ni clé primaire, ni contrainte, ni index : rien n'y
+empêcherait un doublon si l'on passait à \texttt{"append"} (le premier
+défaut est corrigé à la section suivante). Enfin,
+\texttt{with sqlite3.connect()} valide la transaction mais ne ferme pas
+la connexion : la tâche l'enveloppe dans \texttt{contextlib.closing}.
+
+
+\subsection{Valider : \texttt{validate\_business\_result}}\label{sec:validate}
+La dernière tâche relit \texttt{agg\_services\_par\_gare}, journalise le
+top 10 des gares par diversité de services et échoue si le résultat
+dépasse dix lignes. La limite est une constante (\texttt{TOP\_N}) passée
+à la requête comme paramètre (\texttt{LIMIT ?}) : requête et contrôle ne
+peuvent pas diverger. Le contrôle ne peut donc échouer que si la requête
+perd son \texttt{LIMIT} ; c'est un garde-fou, pas un contrôle des données.
+Run réel : les six tâches réussissent (preuve 23), avec Gare de Lyon et
+Nîmes en tête (4 types de service).
+
+Le résultat cache une fragilité, mise au jour par le notebook de requêtes
+SQL (\path{notebooks/02_requetes_metier_sqlite.ipynb}) : 32 gares ont la
+diversité du 10\textsuperscript{e}, mais 2 seulement sont retenues. Le
+second critère de tri ne départage rien (il est égal au premier dans les
+202 gares, puisque la clé gare $\times$ type est unique), et SQL ne
+garantit aucun ordre entre lignes égales : c'est l'ordre physique des
+lignes qui choisit. Après relecture, le nom de la gare, unique, a été
+ajouté en dernier critère : le classement est désormais déterminé. Un
+test le vérifie avec 11 gares à égalité insérées dans l'ordre
+alphabétique inverse ; il échoue sur l'ancien code.
+
+Enfin, le chargement de la section précédente n'est pas protégé par un
+\emph{rollback} : pandas valide chaque \texttt{to\_sql} lui-même. Mesuré
+en faisant échouer le deuxième \texttt{to\_sql} : le fait est déjà
+remplacé, et la table en échec reste \textbf{vide} (supprimée et recréée,
+seule l'insertion est annulée). Écrire les trois tables dans un fichier
+temporaire puis le substituer d'un coup (\texttt{Path.replace}) laisse
+l'ancienne base intacte en cas d'échec. Cette correction a été appliquée
+après relecture : un test simule la panne de la troisième table et
+retrouve l'ancienne base ; au run réel, la base change d'inode (46818
+$\rightarrow$ 88628) et garde les mêmes empreintes (preuve 24). Dans le
+modèle normalisé, la question ne se pose que pour les tables de base :
+les agrégats y sont des vues, recalculées à chaque lecture.
+
+
+\subsection{Dépendances}\label{sec:deps}
+La fin du corps du DAG ne lance rien : elle décrit le graphe. Passer le
+retour d'une tâche (un \texttt{XComArg}) en argument à une autre crée la
+dépendance et transporte la valeur par XCom ; Airflow en déduit quatre
+des cinq arêtes (figure~\ref{fig:deps}). \texttt{extract\_services} ne
+reçoit pas \texttt{total\_count} : la dépendance à \texttt{check\_api}
+doit être déclarée (\texttt{total\_count >{}> raw\_path}). Mesuré sur une
+copie du DAG : sans cette ligne, l'extraction n'a aucune tâche amont et
+démarre en même temps que le contrôle de l'API (Q21). Un test fige les
+tâches amont des six tâches ; \texttt{airflow dags show} retrouve les
+cinq arêtes dans le conteneur (preuve 26).
+
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}[
+    tk/.style={draw, thick, rounded corners=2pt, fill=yellow!15, font=\scriptsize, align=center, minimum height=0.8cm, text width=1.75cm},
+    ded/.style={-{Stealth[length=2mm]}, thick},
+    expl/.style={-{Stealth[length=2mm]}, thick, red!70!black, dashed}]
+  \node[tk] (a) at (0,0) {\texttt{check\_api}};
+  \node[tk] (b) at (4.2,0) {\texttt{extract\_}\\\texttt{services}};
+  \node[tk] (c) at (8.4,0) {\texttt{transform\_}\\\texttt{services}};
+  \node[tk] (d) at (8.4,-2) {\texttt{check\_}\\\texttt{quality}};
+  \node[tk] (e) at (4.2,-2) {\texttt{load\_}\\\texttt{sqlite}};
+  \node[tk] (f) at (0,-2) {\texttt{validate\_}\\\texttt{business\_}\\\texttt{result}};
+  \draw[expl] (a) -- node[above, font=\scriptsize] {\texttt{>{}>}} (b);
+  \draw[ded] (b) -- node[above, font=\scriptsize] {\texttt{raw\_path}} (c);
+  \draw[ded] (c) -- node[right, font=\scriptsize] {\texttt{clean\_path}} (d);
+  \draw[ded] (d) -- node[above, font=\scriptsize] {\texttt{checked\_path}} (e);
+  \draw[ded] (e) -- node[above, font=\scriptsize] {\texttt{database\_path}} (f);
+  \node[font=\tiny, align=center, below=1mm of a] {XCom \texttt{total\_count} (252),\\lu par aucune tâche};
+\end{tikzpicture}
+\caption{Les dépendances du DAG. En noir, déduites des arguments : le
+chemin passe par XCom. En rouge pointillé, la seule déclarée à la main :
+un ordre, sans donnée transmise.}
+\label{fig:deps}
+\end{figure}
+
+La figure~\ref{fig:xcomflow} suit le chemin d'un \texttt{XComArg}, de
+l'analyse du fichier à l'exécution d'un run. Le circuit a été relevé
+dans les journaux de l'api-server pour le run de 14:34. Le worker
+n'écrit jamais lui-même dans la base : il passe par l'\textbf{API
+d'exécution} de l'api-server (\texttt{/execution/xcoms/…}). Chaque tâche
+qui renvoie une valeur fait un \texttt{POST}, et la tâche aval fait un
+\texttt{GET} avant de démarrer. On ne relève aucun \texttt{GET} sur
+l'XCom de \texttt{check\_api}, puisque personne ne lit
+\texttt{total\_count}. On ne relève pas non plus de \texttt{POST} pour
+\texttt{validate\_business\_result}, qui renvoie \texttt{None}.
+
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}[
+  font=\small,
+  code/.style={draw, rounded corners=2pt, fill=gray!8, align=left, inner sep=4pt, font=\scriptsize\ttfamily},
+  life/.style={draw, rounded corners=2pt, fill=blue!8, minimum width=2.5cm, minimum height=9mm, align=center, font=\scriptsize},
+  msg/.style={-{Stealth[length=2mm]}, thick},
+  ret/.style={-{Stealth[length=2mm]}, dashed},
+  lbl/.style={font=\scriptsize, fill=white, inner sep=1pt, align=center},
+  phase/.style={font=\bfseries\small, anchor=west},
+]
+% ---------- Phase 1 : analyse
+\node[phase] at (-1.4,1.2) {1. Analyse du fichier, par le DAG processor (avant tout run)};
+\node[code, anchor=west] (c1) at (-1.4,0) {raw\_path = extract\_services()\\clean\_path = transform\_services(raw\_path)};
+\node[align=left, font=\scriptsize, anchor=west] (r1) at (6.1,0)
+  {aucune tâche n'est exécutée : \texttt{raw\_path} est un \textbf{XComArg},\\
+   une promesse « le retour de \texttt{extract\_services} » ;\\
+   passé en argument, il crée l'arête \texttt{extract} $\rightarrow$ \texttt{transform}};
+\draw[msg] (c1.east) -- (r1.west);
+% ---------- Phase 2 : exécution
+\node[phase] at (-1.4,-1.5) {2. Exécution d'un run (mesuré le 17/12, run de 14:34)};
+\node[life] (w1) at (0,-2.6)    {worker\\\texttt{extract\_services}};
+\node[life] (api) at (3.6,-2.6) {api-server\\API d'exécution};
+\node[life] (db) at (7.2,-2.6)  {PostgreSQL\\table \texttt{xcom}};
+\node[life] (sch) at (10.4,-2.6){scheduler};
+\node[life] (w2) at (13.6,-2.6) {worker\\\texttt{transform\_services}};
+\foreach \n in {w1,api,db,sch,w2} \draw[gray, densely dotted] (\n.south) -- ++(0,-6.3);
+% messages
+\draw[msg] (0,-3.9) -- node[lbl, above, font=\tiny] {\texttt{POST /xcoms/…/}\\\texttt{extract\_services/return\_value}} (3.6,-3.9);
+\node[lbl, anchor=east, align=right] at (-0.2,-3.9) {\texttt{return}\\chemin};
+\draw[msg] (3.6,-4.5) -- node[lbl, above] {écrit la ligne} (7.2,-4.5);
+\node[lbl, anchor=west, font=\tiny\ttfamily, align=left] at (7.35,-4.5) {return\_value =\\"/opt/airflow/data/\\services\_gare\_raw.json"};
+\draw[msg] (0,-5.6) -- node[lbl, above, pos=0.8] {tâche \textbf{success}} (10.4,-5.6);
+\draw[msg] (10.4,-6.4) -- node[lbl, above] {amont en succès : met en file} (13.6,-6.4);
+\draw[msg] (13.6,-7.3) -- node[lbl, above, pos=0.25, font=\tiny] {\texttt{GET /xcoms/…/}\\\texttt{extract\_services/return\_value}} (3.6,-7.3);
+\draw[msg] (3.6,-7.9) -- node[lbl, above] {lit la ligne} (7.2,-7.9);
+\draw[ret] (3.6,-8.7) -- node[lbl, above, pos=0.6] {le chemin} (13.6,-8.7);
+\node[lbl, anchor=north, align=center] at (13.6,-8.9)
+  {appel réel :\\\texttt{transform\_services(}\\\texttt{raw\_path="/opt/…raw.json")}};
+\end{tikzpicture}
+\caption{Le flux d'un \texttt{XComArg}. \textbf{1.} À l'analyse,
+l'appel d'une tâche ne l'exécute pas : il renvoie une référence, qui
+crée la dépendance. \textbf{2.} Au run, la valeur de retour est écrite
+dans la table \texttt{xcom} par l'API d'exécution. Le scheduler ne met
+la tâche aval en file qu'une fois l'amont en succès. La tâche aval lit
+alors la valeur et la reçoit comme un argument ordinaire.}
+\label{fig:xcomflow}
+\end{figure}
+
+\subsection{Exécution complète (section 21)}\label{sec:run}
+
+Le run manuel du 17/12 à 14:04 réussit en 10,5~s, du déclenchement à
+la fin de la dernière tâche (tableau~\ref{tab:run}). Chaque tâche ne
+démarre qu'après la fin de sa tâche amont. Les trois fichiers de
+\texttt{data} sont réécrits avec de nouveaux inodes, signe de
+l'écriture atomique. La base a les mêmes empreintes qu'au run
+précédent du même jour. Le script \path{scripts/resumer_logs.py}
+extrait des logs JSON les 14 messages de notre code, noyés parmi 109
+événements (preuve 29).
+
+\begin{table}[htbp]
+\centering\small
+\begin{tabular}{lll}
+\toprule
+Tâche & Début → fin (Paris) & Message métier \\
+\midrule
+\texttt{check\_api} & 14:04:40 → :41 & 252 enregistrements annoncés \\
+\texttt{extract\_services} & 14:04:42 → :43 & pages de 100, 100 et 52 lignes \\
+\texttt{transform\_services} & 14:04:44 → :45 & 252 lignes, 0 doublon \\
+\texttt{check\_quality} & 14:04:46 → :47 & 5 contrôles OK \\
+\texttt{load\_sqlite} & 14:04:47 → :48 & 252 faits, 202 gares, 6 types \\
+\texttt{validate\_business\_result} & 14:04:48 → :49 & top 10, Gare de Lyon en tête \\
+\bottomrule
+\end{tabular}
+\caption{Le run du 17/12 à 14:04, lu dans les logs.}
+\label{tab:run}
+\end{table}
+
+Le même DAG, déclenché depuis l'interface à 14:34, réussit lui aussi
+(figure~\ref{fig:graphview}). La base garde les mêmes empreintes.
+Dans ce run, l'horloge de WSL recule pendant \texttt{check\_quality} :
+la tâche semble finir 1,6~s avant d'avoir commencé, et l'interface
+n'affiche pas sa durée. Les dépendances, elles, sont respectées : la
+tâche lit le fichier que la précédente vient d'écrire.
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=0.95\textwidth]{../captures/s21_graph_view_recadre.png}
+\caption{Graph View du run déclenché depuis l'interface : les six tâches
+en succès. La capture est recadrée et coupée en deux lignes : la chaîne
+continue de \texttt{transform\_services} à \texttt{check\_quality}.
+La capture entière, avec le log de la dernière tâche, est dans
+\texttt{docs/captures/}.}
+\label{fig:graphview}
+\end{figure}
+
+\paragraph{Q22 : erreurs d'import.} L'interface ne montre une erreur
+qu'une fois que le DAG processor a analysé le fichier et l'a enregistrée
+en base. Il cherche les nouveaux fichiers toutes les 300~s.
+\texttt{airflow dags list-import-errors -l} analyse les fichiers sur le
+moment. Avec un fichier qui importe un module inexistant, l'erreur est
+visible en 7~s avec \texttt{-l}, contre 119~s en base (preuve 30). Après la suppression du fichier, l'erreur périmée reste en base 299~s. Avec
+une erreur, la commande renvoie le code 1 : une CI peut donc bloquer un
+DAG cassé. Limite constatée : un fichier sans les mots
+« airflow » et « dag » est ignoré sans erreur
+(\texttt{dag\_discovery\_safe\_mode}).
+
+\subsection{Échec provoqué et relance (section 22)}\label{sec:echec}
+
+La règle \texttt{station\_code\_format} a été faussée temporairement :
+elle exigeait 4 lettres au lieu de 3. Cette version n'a pas été commitée.
+\texttt{check\_quality} échoue alors trois fois, à 2~minutes
+d'intervalle (\texttt{retries: 2}), chaque fois avec la même
+exception : une \texttt{ValueError} qui nomme le contrôle en échec,
+\texttt{['station\_code\_format']}. Les
+deux tâches suivantes passent en \texttt{upstream\_failed} sans
+s'exécuter : aucun log, et la base garde son inode et sa date
+(figure~\ref{fig:echec}, preuves 31 et 32).
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=0.95\textwidth]{../captures/s22_echec_graph_view_recadre.png}
+\caption{Graph View du run en échec, recadrée sur deux lignes :
+\texttt{check\_quality} en rouge (\texttt{failed}), les deux tâches aval
+en orange (\texttt{upstream\_failed}), jamais exécutées.}
+\label{fig:echec}
+\end{figure}
+
+\paragraph{Q23 : pourquoi ne pas charger.} \texttt{check\_quality} est
+la barrière qui protège la base. Le chargement \emph{remplace} les
+tables : des données non conformes effaceraient la dernière bonne
+version, et les utilisateurs liraient des agrégats faux. La validation
+métier ne contrôle qu'un classement : le run pourrait finir vert sur des
+données fausses. Il suffit que \texttt{check\_quality} lève une
+exception, car la règle par défaut (\texttt{all\_success}) bloque alors
+tout ce qui suit.
+
+\paragraph{Relance.} Une fois la règle rétablie, \texttt{check\_quality}
+et ses tâches aval ont été relancées depuis l'interface (bouton
+« Réinitialiser », Maj+C), dans le même run (preuve 33). La relance
+commence par un \texttt{GET} de l'XCom de \texttt{transform\_services},
+écrit 18~minutes plus tôt.
+
+\begin{table}[htbp]
+\centering\small
+\begin{tabular}{p{3.2cm}p{5cm}p{5.6cm}}
+\toprule
+ & Tout le DAG & À partir de \texttt{check\_quality} \\
+\midrule
+Run & nouveau \texttt{run\_id} & le même, de \texttt{failed} à \texttt{success} \\
+Tâches exécutées & 6 & 3 \\
+Appel à l'API & oui (3 pages) & non \\
+JSON et Parquet & réécrits & ceux du run en échec, relus \\
+Tentatives & essai 1 partout & \texttt{check\_quality} à l'essai 4 \\
+Données & photographie actuelle & photographie du moment de l'échec \\
+Durée mesurée & 10,5~s & 3,4~s \\
+\bottomrule
+\end{tabular}
+\caption{Q24 : relancer tout le DAG ou relancer à partir de la tâche en
+échec (mesuré le 17/12).}
+\label{tab:relance}
+\end{table}
+
+\paragraph{Q24.} Relancer à partir de la tâche en échec ne refait pas ce
+qui a réussi et ne sollicite pas l'API. L'historique du run garde aussi
+la trace de l'incident. C'est le bon choix quand la cause est dans le
+code ou la règle. On relance tout le DAG quand ce sont les données
+d'entrée qui sont en cause. Limite : les chemins de fichiers sont fixes.
+Un autre run passé entre l'échec et la relance aurait réécrit le
+Parquet, et la relance aurait contrôlé ses données.
+
+\paragraph{Alternative documentée.} Les deux relances automatiques ont
+coûté 4~minutes sans aucune chance de succès. Avec
+\texttt{AirflowFailException}, mesuré sur une copie temporaire du DAG,
+le contrôle échoue en une seule tentative, et le run en 6~s
+(preuve 34). Les relances restent disponibles pour les erreurs
+passagères. Le DAG garde la \texttt{ValueError} de l'énoncé :
+l'alternative obligerait aussi à adapter 9 tests, car
+\texttt{AirflowFailException} n'hérite pas de \texttt{ValueError}.
+
+\section{Les tests du DAG}\label{sec:tests}
+Un test unitaire appelle la fonction d'une tâche \textbf{hors d'Airflow}.
+La fonction écrite sous \texttt{@task} s'obtient par
+\texttt{dag.get\_task("…")\allowbreak.python\_callable}.
+Tout ce que la tâche touche hors
+d'elle-même est remplacé par une doublure : l'API par un faux
+\texttt{requests.get}, le dossier \path{/opt/airflow/data} par un
+dossier temporaire, l'XCom par un argument passé à la main. 46 tests
+passent, en 3~s, sans réseau ni conteneur.
+
+\subsection{Vue d'ensemble}
+La figure~\ref{fig:tests-carte} relie les blocs du fichier de tests aux
+tâches qu'ils exercent. Les \textbf{fixtures} préparent (le DAG chargé,
+une tâche branchée sur un dossier temporaire) ; les \textbf{fabriques}
+produisent des données de test (une réponse HTTP, une API paginée, un
+fichier brut) ; les \textbf{tests} assemblent les deux et vérifient.
+
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}[
+    fx/.style={draw, rounded corners=2pt, fill=green!12, align=center, font=\scriptsize, text width=2.9cm, minimum height=0.75cm},
+    fb/.style={draw, rounded corners=2pt, fill=orange!15, align=center, font=\scriptsize, text width=2.9cm, minimum height=0.75cm},
+    ts/.style={draw, rounded corners=2pt, fill=blue!8, align=left, font=\scriptsize, text width=4.0cm},
+    tk/.style={draw, thick, fill=yellow!15, align=center, font=\scriptsize, text width=2.6cm, minimum height=0.85cm},
+    db/.style={draw, dashed, fill=gray!8, align=center, font=\scriptsize, text width=2.6cm, minimum height=0.75cm},
+    lien/.style={-{Stealth[length=1.6mm]}, gray!70!black},
+    titre/.style={font=\small\bfseries}]
+  % Colonne 1 : fabriques et fixtures
+  \node[titre] at (0,4.6) {Fabriques};
+  \node[fb] (rep) at (0,3.9) {\texttt{\_reponse\_api}\\fausse réponse HTTP};
+  \node[fb] (api) at (0,2.8) {\texttt{\_fausse\_api}\\API paginée};
+  \node[fb] (enr) at (0,1.7) {\texttt{\_enregistrements}\\$n$ lignes triées};
+  \node[fb] (brut) at (0,0.6) {\texttt{\_ecrire\_brut}\\faux \texttt{raw.json}};
+  \node[fb] (propre) at (0,-0.5) {\texttt{\_ecrire\_propre}, \texttt{\_ligne}\\faux \texttt{clean.parquet}};
+  \node[titre] at (0,-1.5) {Fixtures};
+  \node[fx] (dagf) at (0,-2.2) {\texttt{dag}\\DAG chargé (\texttt{DagBag})};
+  \node[fx] (ext) at (0,-3.3) {\texttt{extraire}\\+ \texttt{tmp\_path}};
+  \node[fx] (tra) at (0,-4.4) {\texttt{transformer}\\+ \texttt{tmp\_path}};
+  \node[fx] (cha) at (0,-5.5) {\texttt{charger}\\+ \texttt{tmp\_path}};
+  % Colonne 2 : tests
+  \node[titre] at (5.0,4.6) {Tests (46 cas)};
+  \node[ts] (tstruct) at (5.0,3.9) {\textbf{structure} (10 cas) : planification, relances, dépendances, chemins, imports};
+  \node[ts] (tcheck) at (5.0,2.6) {\textbf{check\_api} (6 cas) : total renvoyé, réponse vide, HTTP 404};
+  \node[ts] (text) at (5.0,1.0) {\textbf{extract\_services} (6 cas) : 252 / 140 / 200 lignes, plafond, HTTP 503, insertion entre pages};
+  \node[ts] (ttra) at (5.0,-0.8) {\textbf{transform\_services} (4) : nettoyage et date, doublons, codes \og 001 \fg{}, colonne manquante};
+  \node[ts] (tq) at (5.0,-2.6) {\textbf{check\_quality} (11 cas) : conforme, 8 cas fautifs, échecs multiples, scénario Q15 complet};
+  \node[ts] (tload) at (5.0,-4.1) {\textbf{load\_sqlite} (4) : grains, rejeu sans doublon, remplacement, échec sans dégât};
+  \node[ts] (tval) at (5.0,-5.5) {\textbf{validate\_business\_result} (4) : top 10, moins de 10 gares, garde-fou, égalités};
+  \node[ts] (timp) at (5.0,-6.8) {\textbf{test\_dag\_import} (1) : aucun DAG en erreur};
+  % Colonne 3 : le DAG
+  \node[titre, align=center] at (10.0,5.05) {\texttt{dags/sncf\_services\_gare.py}\\[-1pt]\scriptsize\mdseries appelées par \texttt{python\_callable()}};
+  \node[db] (const) at (10.0,3.9) {constantes\\\texttt{RAW\_FILE}, \texttt{PAGE\_SIZE}\dots};
+  \node[tk] (kcheck) at (10.0,2.6) {\texttt{check\_api}};
+  \node[tk] (kext) at (10.0,1.0) {\texttt{extract\_services}};
+  \node[tk] (ktra) at (10.0,-0.8) {\texttt{transform\_services}};
+  \node[tk] (kq) at (10.0,-2.6) {\texttt{check\_quality}};
+  \node[tk] (kload) at (10.0,-4.1) {\texttt{load\_sqlite}};
+  \node[tk] (kval) at (10.0,-5.5) {\texttt{validate\_business\_}\\\texttt{result}};
+  \node[db] (rq) at (10.0,-6.8) {\texttt{requests.get}\\remplacé par \texttt{patch}};
+  % liens fabriques/fixtures -> tests
+  \draw[lien] (rep.east) -- (tcheck.west);
+  \draw[lien] (rep.east) -- (text.west);
+  \draw[lien] (api.east) -- (text.west);
+  \draw[lien] (enr.east) -- (text.west);
+  \draw[lien] (brut.east) -- (ttra.west);
+  \draw[lien] (propre.east) -- (tq.west);
+  \draw[lien] (dagf.east) -- (tstruct.west);
+  \draw[lien] (dagf.east) -- (tcheck.west);
+  \draw[lien] (dagf.east) -- (tq.west);
+  \draw[lien] (ext.east) -- (text.west);
+  \draw[lien] (ext.east) -- (tq.west);
+  \draw[lien] (tra.east) -- (ttra.west);
+  \draw[lien] (tra.east) -- (tq.west);
+  \draw[lien] (dagf.south) -- (ext.north);
+  \draw[lien] (ext.south) -- (tra.north);
+  \draw[lien] (tra.south) -- (cha.north);
+  \draw[lien] (cha.east) -- (tload.west);
+  \draw[lien] (propre.east) -- (tload.west);
+  % liens tests -> DAG
+  \draw[flow] (tstruct.east) -- (const.west);
+  \draw[flow] (tcheck.east) -- (kcheck.west);
+  \draw[flow] (text.east) -- (kext.west);
+  \draw[flow] (ttra.east) -- (ktra.west);
+  \draw[flow] (tq.east) -- (kq.west);
+  \draw[flow] (tload.east) -- (kload.west);
+  \draw[flow] (tval.east) -- (kval.west);
+  \draw[lien] (cha.east) -- (tval.west);
+  \draw[dashed, gray!70!black] (kcheck.east) -- ++(0.45,0) |- (rq.east);
+  \draw[dashed, gray!70!black] (kext.east) -- ++(0.45,0);
+  \node[font=\tiny, gray!50!black, rotate=90] at (11.75,-1.6) {appellent};
+\end{tikzpicture}
+\caption{Carte du fichier \texttt{tests/test\_sncf\_services\_gare.py}.
+Orange : fabriques de données ; vert : fixtures (\texttt{extraire} et
+\texttt{transformer} et \texttt{charger} partent du DAG chargé et redirigent les chemins vers
+un dossier temporaire ; le scénario Q15 complet les utilise toutes les
+deux) ; bleu : groupes de
+tests ; jaune : tâches du DAG appelées par \texttt{python\_callable()}.
+En pointillés : la dépendance extérieure remplacée pendant les tests.}
+\label{fig:tests-carte}
+\end{figure}
+
+\subsection{Un test de l'intérieur : la pagination}
+La figure~\ref{fig:tests-pagination} déroule
+\texttt{test\_extract\_services\_lit\_toutes\_les\_pages} pour le cas
+réel de 252 lignes. Le test ne connaît pas l'API : il fabrique 252
+lignes, installe une fausse API qui les découpe comme la vraie
+(\texttt{donnees[offset : offset + limit]}), appelle la tâche, puis
+interroge le faux sur ce qu'il a reçu.
+
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}[
+    ent/.style={draw, fill=gray!12, font=\scriptsize\bfseries, minimum width=2.9cm, minimum height=0.6cm, align=center},
+    msg/.style={-{Stealth[length=1.6mm]}, thick},
+    ret/.style={-{Stealth[length=1.6mm]}, dashed},
+    lbl/.style={font=\scriptsize, fill=white, inner sep=1pt}]
+  \node[ent] (t) at (0,0) {le test};
+  \node[ent] (f) at (4.3,0) {faux \texttt{requests.get}\\\scriptsize\mdseries \texttt{\_fausse\_api}};
+  \node[ent] (k) at (8.6,0) {\texttt{extract\_services}};
+  \node[ent] (d) at (12.4,0) {\texttt{tmp\_path}};
+  \foreach \n in {t,f,k,d} \draw[gray] (\n.south) -- ++(0,-6.7);
+  \draw[msg] (0,-1.35) -- node[lbl, above, align=center] {\texttt{patch(side\_effect=}\\\texttt{\_fausse\_api(252 lignes))}} (4.3,-1.35);
+  \draw[msg] (0,-1.95) -- node[lbl, above, pos=0.75] {\texttt{extraire()}} (8.6,-1.95);
+  \draw[msg] (8.6,-2.5) -- node[lbl, above] {\texttt{get(offset=0, limit=100, order\_by=…)}} (4.3,-2.5);
+  \draw[ret] (4.3,-3.0) -- node[lbl, above] {100 lignes} (8.6,-3.0);
+  \draw[msg] (8.6,-3.7) -- node[lbl, above] {\texttt{get(offset=100, …)}} (4.3,-3.7);
+  \draw[ret] (4.3,-4.2) -- node[lbl, above] {100 lignes} (8.6,-4.2);
+  \draw[msg] (8.6,-4.9) -- node[lbl, above] {\texttt{get(offset=200, …)}} (4.3,-4.9);
+  \draw[ret] (4.3,-5.4) -- node[lbl, above] {52 lignes : $52 < 100$, \texttt{break}} (8.6,-5.4);
+  \draw[msg] (8.6,-6.1) -- node[lbl, above] {écrit \texttt{.tmp} puis \texttt{replace}} (12.4,-6.1);
+  \draw[ret] (8.6,-6.7) -- node[lbl, above, pos=0.25] {chemin du fichier} (0,-6.7);
+  \node[draw, fill=yellow!12, font=\scriptsize, align=left, text width=7.5cm, anchor=north west] at (-1.4,-7.25)
+    {\textbf{assert} : fichier $=$ 252 lignes fabriquées ;\\
+     \texttt{faux\_get.call\_count} $=$ 3 ; offsets $=$ [0, 100, 200] ;\\
+     tri \texttt{gare, serviceattente} demandé à chaque appel ;\\
+     aucun \texttt{.tmp} restant};
+\end{tikzpicture}
+\caption{Diagramme de séquence de
+\texttt{test\_extract\_services\_lit\_toutes\_les\_pages}. Le temps
+descend ; trait plein : appel, tirets : réponse. Le faux enregistre ses
+appels, ce qui permet de vérifier après coup ce que la tâche a demandé.}
+\label{fig:tests-pagination}
+\end{figure}
+
+\subsection{Deux contextes dans un même \texttt{with}}
+Les tests d'erreur ouvrent deux gestionnaires de contexte dans un seul
+\texttt{with}. Ce ne sont pas deux commandes lancées l'une après
+l'autre : chacun \textbf{prépare} quelque chose à l'entrée et le
+\textbf{défait} à la sortie, et le corps s'exécute quand les deux sont
+actifs (figure~\ref{fig:tests-with}). C'est l'équivalent de deux
+\texttt{with} imbriqués.
+
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}[lbl/.style={font=\scriptsize, align=left}]
+  \node[draw, thick, fill=orange!8, minimum width=11.5cm, minimum height=3.6cm, anchor=north west] (out) at (0,0) {};
+  \node[lbl, anchor=north west] at (0.15,-0.1) {\texttt{patch("requests.get", \dots{} 404 \dots)}};
+  \node[lbl, anchor=north east, text=orange!50!black] at (11.35,-0.1) {entrée : installe le faux};
+  \node[draw, thick, fill=red!6, minimum width=10.7cm, minimum height=2.3cm, anchor=north west] (in) at (0.4,-0.65) {};
+  \node[lbl, anchor=north west] at (0.55,-0.75) {\texttt{pytest.raises(requests.HTTPError)}};
+  \node[lbl, anchor=north east, text=red!50!black] at (10.95,-0.75) {entrée : commence à surveiller};
+  \node[draw, fill=blue!8, minimum width=9.9cm, minimum height=0.9cm, anchor=north west, lbl, align=left, text width=9.6cm] (body) at (0.8,-1.3)
+    {corps : \texttt{dag.get\_task("check\_api").python\_callable()}\\
+     $\rightarrow$ faux \texttt{requests.get} $\rightarrow$ \texttt{raise\_for\_status()} lève \texttt{HTTPError}};
+  \node[lbl, anchor=south east, text=red!50!black] at (10.95,-2.9) {sortie : \texttt{HTTPError} attrapée $\Rightarrow$ test réussi (sinon : échec)};
+  \node[lbl, anchor=south east, text=orange!50!black] at (11.35,-3.55) {sortie : remet la vraie fonction};
+  \draw[-{Stealth[length=1.8mm]}, thick] (-0.4,-0.2) -- node[left, font=\scriptsize, align=right] {ouverture\\dans l'ordre} (-0.4,-1.5);
+  \draw[-{Stealth[length=1.8mm]}, thick] (-0.4,-2.0) -- node[left, font=\scriptsize, align=right] {fermeture\\en ordre\\inverse} (-0.4,-3.4);
+\end{tikzpicture}
+\caption{Le \texttt{with} à deux contextes du test d'erreur HTTP de
+\texttt{check\_api} : \texttt{patch} renvoie une fausse réponse 404,
+\texttt{pytest.raises} attend l'erreur. Le faux doit être installé avant
+l'appel, et l'exception attrapée à l'intérieur du bloc.}
+\label{fig:tests-with}
+\end{figure}
+
+\section{Modèle de données}\label{sec:modele}
+Le modèle est établi \emph{après} le chargement, à partir de la base
+réellement produite et de dépendances fonctionnelles mesurées sur les
+252 lignes, pas supposées (détail : \path{docs/modelisation_donnees.md}).
+
+\subsection{Dépendances fonctionnelles et formes normales}
+\begin{table}[htbp]
+\centering\small
+\begin{tabular}{lll}
+\toprule
+Dépendance & Mesure & Conséquence \\
+\midrule
+\texttt{station\_code} $\to$ \texttt{station} & 202 codes, 202 couples & le nom dépend du code \\
+\texttt{station} $\to$ \texttt{station\_code} & 202 noms, 202 couples & bijection gare $\leftrightarrow$ code \\
+(\texttt{station\_code}, \texttt{service\_type}) unique & 252 couples / 252 lignes & identifiant de l'association \\
+\texttt{snapshot\_date} & 1 valeur & propre à la photographie \\
+\bottomrule
+\end{tabular}
+\caption{Dépendances fonctionnelles vérifiées sur les données.}
+\label{tab:df}
+\end{table}
+
+La table de faits est en 1FN (valeurs atomiques) mais \textbf{pas en
+2FN} : sa clé est (\texttt{station\_code}, \texttt{service\_type}) et
+\texttt{station} ne dépend que d'une partie de cette clé. Le nom d'une
+gare est répété autant de fois qu'elle a de services (4 fois pour Gare de
+Lyon, PLY). C'est un choix de lecture analytique, que l'énoncé impose.
+Les agrégats sont des données dérivées : recalculables, ils peuvent
+diverger du fait si on les stocke.
+
+\subsection{MCD et MLD}
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}[
+    ent/.style={draw, thick, rectangle split, rectangle split parts=2, align=left, font=\small, fill=blue!6, text width=2.5cm},
+    ass/.style={draw, thick, ellipse, align=center, font=\small, fill=yellow!15, inner sep=2pt},
+    card/.style={font=\small\bfseries}]
+  \node[ent] (g) at (0,0) {\textbf{GARE}\nodepart{two}\underline{code\_gare}\\nom\_gare};
+  \node[ass] (p) at (5.2,0) {\textbf{PROPOSER}\\date\_photographie};
+  \node[ent, text width=3.1cm] (t) at (10.6,0) {\textbf{TYPE\_SERVICE}\nodepart{two}\underline{libelle\_service}};
+  \draw[thick] (g) -- node[card, above, pos=0.3] {1,n} (p);
+  \draw[thick] (p) -- node[card, above, pos=0.7] {1,n} (t);
+\end{tikzpicture}
+
+\vspace{4mm}
+\begin{tikzpicture}[
+    rel/.style={draw, rectangle split, rectangle split parts=2, align=left, font=\scriptsize, fill=gray!8, text width=2.9cm},
+    fk/.style={-{Stealth[length=2mm]}, thick}]
+  \node[rel] (g) at (0,0) {\textbf{gare}\nodepart{two}\underline{code\_gare} : TEXT\\nom\_gare : TEXT};
+  \node[rel, text width=3.9cm] (p) at (5.2,0) {\textbf{proposer}\nodepart{two}\underline{\#code\_gare} : TEXT\\\underline{\#libelle\_service} : TEXT\\date\_photographie : TEXT};
+  \node[rel, text width=3.3cm] (t) at (10.6,0) {\textbf{type\_service}\nodepart{two}\underline{libelle\_service} : TEXT};
+  \draw[fk] (p.west) -- (g.east);
+  \draw[fk] (p.east) -- (t.west);
+\end{tikzpicture}
+\caption{En haut, le MCD : deux entités et une association porteuse de
+la date de photographie. Les identifiants sont soulignés. Une gare
+propose au moins un service, un type est proposé par au moins une gare
+(le jeu ne liste que des couples existants). En bas, le MLD : l'association
+n,n devient une relation dont la clé primaire réunit les deux clés
+étrangères (\#).}
+\label{fig:mcd}
+\end{figure}
+
+Si le DAG conservait l'historique, la date deviendrait l'identifiant
+d'une entité \textsc{photographie} et \textsc{proposer} une association
+ternaire : la clé du MLD deviendrait (code, libellé, date).
+
+\subsection{MPD : produit par le DAG et normalisé}
+\begin{table}[htbp]
+\centering\small
+\begin{tabular}{p{3.4cm}p{4.6cm}p{5.6cm}}
+\toprule
+ & MPD du DAG (\texttt{to\_sql}) & MPD normalisé (\path{docs/modele/mpd_normalise.sql}) \\
+\midrule
+Tables & 1 fait + 2 agrégats & \texttt{gare}, \texttt{type\_service}, \texttt{proposer} ; agrégats en \textbf{vues} \\
+Clés & aucune & primaires et étrangères (\texttt{PRAGMA foreign\_keys = ON}) \\
+Format du code & non contrôlé & \texttt{CHECK (code\_gare GLOB '[A-Z][A-Z][A-Z]')} \\
+Date & texte libre & \texttt{CHECK (date(d) IS d)} \\
+Doublon de clé & accepté & refusé \\
+\bottomrule
+\end{tabular}
+\caption{Les deux MPD. Le normalisé a été éprouvé sur les données réelles
+(preuve 22) : 202 gares, 6 types, 252 associations, aucune clé orpheline,
+vues identiques aux tables du DAG, 7 opérations fautives refusées.}
+\label{tab:mpd}
+\end{table}
+
+Deux pièges SQLite ont été trouvés en l'éprouvant. Un \texttt{CHECK}
+évalué à \texttt{NULL} est accepté : \texttt{date(d) = d} laissait passer
+une date invalide, d'où \texttt{IS}. Et \texttt{upper(code) = code}
+acceptait \og AB1 \fg{} : \texttt{GLOB} impose trois lettres.
+
+Les clés étrangères ne garantissent pas tout (tableau~\ref{tab:proposer}).
+
+\begin{table}[htbp]
+\centering\small
+\begin{tabular}{>{\raggedright\arraybackslash}p{5.2cm}>{\raggedright\arraybackslash}p{4.2cm}>{\raggedright\arraybackslash}p{4.6cm}}
+\toprule
+Risque sur \texttt{proposer} & Garantie & Mesure \\
+\midrule
+Couple orphelin & clé étrangère & refusé \\
+Suppression d'une gare proposée & clé étrangère (\texttt{NO ACTION}) & refusée \\
+Gare ou type sans couple (cardinalité minimale 1) & aucune contrainte ; requête \texttt{LEFT JOIN … IS NULL} & accepté, puis détecté \\
+Connexion sans \texttt{PRAGMA foreign\_keys} & aucune (désactivé par défaut) & orphelin accepté, puis détecté par \texttt{foreign\_key\_check} \\
+\bottomrule
+\end{tabular}
+\caption{Cohérence de l'association \texttt{proposer}, éprouvée par
+\texttt{scripts/verifier\_modele.py} (preuve 22). Sur les données réelles :
+aucun orphelin, aucune gare ni aucun type sans couple.}
+\label{tab:proposer}
+\end{table}
+
+Les couples absents (960 sur $202 \times 6$) signifient \og service non
+proposé \fg{} : le modèle suppose la source complète. Une ligne perdue à
+l'extraction ne s'en distingue que par un contrôle de volume (Q15).
+
+Le DAG garde le modèle de l'énoncé, qui est le livrable attendu. Le MPD
+normalisé est une cible documentée : il garantirait, dans la base même,
+ce que \texttt{check\_quality} ne contrôle qu'avant le chargement.
 
 \section{Exploitation}
 % À compléter : partie 5 (planification, retries, idempotence).

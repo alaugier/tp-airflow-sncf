@@ -101,3 +101,55 @@ Avec `catchup=False`, Airflow n'exécute pas les intervalles passés depuis
 `start_date`. Une fois le DAG quotidien, `catchup=True` créerait 349 runs
 depuis le 01/01/2026, qui téléchargeraient tous le même état actuel de
 l'API. Les essais restent ainsi simples à lire et à relancer.
+
+## Q13
+
+Une réponse vide n'est pas une erreur HTTP : mesuré, l'API renvoie 200 et
+`total_count: 0`, que `raise_for_status()` laisse passer. Sans échec
+explicite, le run serait vert et le chargement remplacerait les tables de
+la veille par des tables vides. L'exception arrête le DAG avant
+l'extraction, préserve la base et déclenche les relances prévues.
+
+## Q14
+
+Ce qu'une tâche renvoie devient un XCom, stocké dans la base de métadonnées d'Airflow. Mesuré : le chemin occupe 42 octets, le fichier JSON 28 235. Les XCom sont faits pour des métadonnées (un compte, un chemin), pas pour des données métier, qui grossissent et ralentiraient l'ordonnanceur. Le fichier reste aussi consultable et réutilisable après le run. Condition : toutes les tâches voient le même disque, ici le volume `/opt/airflow/data`.
+
+## Q15
+
+La pagination par `offset` repose sur les rangs. Si une ligne est ajoutée entre deux appels, les rangs glissent : une ligne déjà lue est relue (doublon) et une autre n'est jamais lue (oubli), sans aucune erreur HTTP. Sans tri, l'ordre n'est même pas garanti d'un appel à l'autre. Le tri stable (`gare, serviceattente`, paire unique) rend l'effet reproductible, mais ne l'empêche pas ; la déduplication efface le doublon et l'oubli reste invisible. Seule une comparaison au `total_count` annoncé par l'API le révélerait.
+
+## Q16
+
+Clé retenue : (`station_code`, `service_type`), un type de service dans une gare, soit le grain de la table de faits (0 doublon mesuré sur 252 lignes). Le code de gare est préféré au nom, car il est court et normalisé. Limite : le jeu n'a ni identifiant d'équipement ni quantité. Deux pianos dans la même gare donneraient deux lignes identiques, fusionnées en une : on sous-compterait, sans pouvoir distinguer un vrai doublon de deux équipements. La clé mesure la présence d'un type de service, pas un nombre d'équipements.
+
+## Q17
+
+L'API ne date pas l'état qu'elle décrit : ses enregistrements n'ont aucun champ date (mesuré). `snapshot_date` note le jour de la photographie, ce qui permet la traçabilité de chaque ligne, un contrôle de fraîcheur et, si l'on accumule les photographies, le suivi des services qui apparaissent ou disparaissent. C'est une date et non un horodatage : deux runs le même jour donnent la même valeur (idempotence). Limite : c'est la date d'extraction, et le rechargement complet ne garde pas l'historique.
+
+## Q18
+
+Airflow fixe l'état d'une tâche selon sa façon de se terminer, pas selon ce qu'elle affiche. Un simple message laisserait la tâche en succès. `load_sqlite` remplacerait alors les tables par des données invalides, et le run serait vert. L'exception met la tâche en échec et bloque le chargement (`upstream_failed`), si bien que la base garde le dernier bon état. L'échec est visible et peut déclencher une alerte, et le message nomme les contrôles en échec.
+
+## Q19
+
+Oui : chaque table est recréée à partir des seules données du run, et deux runs donnent des tables identiques (mesuré). En production, ce chargement ne garde pas d'historique et n'est pas atomique : chaque `to_sql` valide sa table aussitôt (mesuré), donc un arrêt entre deux tables laisse la base incohérente (corrigé dans notre DAG : base temporaire substituée d'un bloc). Les tables sont recréées sans clé primaire, contrainte ni index, et un jeu vide effacerait tout. On préfère des tables à schéma fixe, chargées dans une transaction, par ajout daté ou par upsert.
+
+## Q20
+
+La diversité est le nombre de types différents : `nunique` compte les valeurs distinctes, `count` compte les lignes non nulles. Aujourd'hui, les deux coïncident parce que la clé (gare, type) est unique. Mais ils divergent dès que le grain change. Mesuré avec deux photographies empilées : à Ablon, `count` vaut 2 et `nunique` vaut 1. `nunique` mesure la diversité quel que soit le grain.
+
+## Q21
+
+Airflow déduit les dépendances où le retour d'une tâche est passé en argument à la suivante : extract → transform → quality → load → validate (les chemins transmis par XCom). Il faut ajouter explicitement check_api → extract_services, car extract_services ne reçoit pas total_count : `total_count >> raw_path`. Mesuré : sans cette ligne, les deux tâches démarrent en parallèle et l'extraction tourne même si l'API est en panne.
+
+## Q22
+
+L'interface ne montre une erreur d'import qu'une fois le fichier analysé par le DAG processor et l'erreur enregistrée en base : 119 s mesurées, jusqu'à 300 s pour un nouveau fichier. `list-import-errors -l` analyse les fichiers à la demande : l'erreur apparaît en 7 s avec la trace complète. La commande renvoie le code 1 en cas d'erreur, et peut donc bloquer un DAG cassé dans une CI. Attention : un fichier sans les mots « airflow » et « dag » est ignoré sans erreur.
+
+## Q23
+
+`check_quality` est la barrière qui protège la base. Le chargement remplace les tables : des données non conformes effaceraient la dernière bonne version, et les utilisateurs liraient des agrégats faux sans le savoir. La validation métier, qui ne contrôle qu'un classement, pourrait même finir verte. Mesuré : avec la règle faussée, `load_sqlite` reste en `upstream_failed`, sans aucun log, et la base garde son inode et sa date. C'est la règle par défaut d'Airflow (`all_success`).
+
+## Q24
+
+Tout relancer crée un nouveau run : les 6 tâches, un nouvel appel à l'API, de nouveaux fichiers (10,5 s). Relancer à partir de `check_quality` reste dans le même run : 3 tâches seulement, sans appel à l'API, avec les fichiers et l'XCom de `transform_services` déjà produits (3,4 s). `check_quality` passe à l'essai 4, et l'historique garde la trace de l'échec. Limite : les chemins de fichiers étant fixes, un autre run intercalé aurait remplacé les données relues.

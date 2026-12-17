@@ -1,0 +1,22 @@
+# 17/12/2026 15:34:00 CET | code de sortie : 0 | avertissements FERNET_KEY masqués : 0
+alaugier@GIGABYTE:~/projets/data_eng/tp_airflow_sncf$ docker compose exec airflow-scheduler airflow tasks states-for-dag-run sncf_services_gare 'manual__2026-12-17T14:14:42.643743+00:00' -o plain; for t in check_api extract_services transform_services check_quality load_sqlite validate_business_result; do echo "$t : $(ls logs/dag_id=sncf_services_gare/run_id=manual__2026-12-17T14:14:42.643743+00:00/task_id=$t/ 2>/dev/null | tr '\n' ' ')"; done; ls -li --time-style=+%H:%M:%S data/; .venv/bin/python scripts/inspecter_base.py | grep empreinte
+dag_id              logical_date    task_id                   state    start_date                        end_date
+sncf_services_gare                  check_api                 success  2026-12-17T14:14:43.044867+00:00  2026-12-17T14:14:43.687492+00:00
+sncf_services_gare                  extract_services          success  2026-12-17T14:14:43.965249+00:00  2026-12-17T14:14:44.997742+00:00
+sncf_services_gare                  transform_services        success  2026-12-17T14:14:45.174580+00:00  2026-12-17T14:14:46.276785+00:00
+sncf_services_gare                  check_quality             success  2026-12-17T14:33:12.791828+00:00  2026-12-17T14:33:13.870443+00:00
+sncf_services_gare                  load_sqlite               success  2026-12-17T14:33:14.760054+00:00  2026-12-17T14:33:15.297725+00:00
+sncf_services_gare                  validate_business_result  success  2026-12-17T14:33:15.859080+00:00  2026-12-17T14:33:16.238487+00:00
+check_api : attempt=1.log 
+extract_services : attempt=1.log 
+transform_services : attempt=1.log 
+check_quality : attempt=1.log attempt=2.log attempt=3.log attempt=4.log 
+load_sqlite : attempt=1.log 
+validate_business_result : attempt=1.log 
+total 80
+472644 -rw-rw-r-- 1 alaugier root  7509 15:14:46 services_gare_clean.parquet
+472642 -rw-rw-r-- 1 alaugier root 28235 15:14:44 services_gare_raw.json
+472670 -rw-r--r-- 1 alaugier root 40960 15:33:15 sncf_services_gare.db
+fact_services_gare : 252 lignes, empreinte a7b8f23dc5c0091b
+agg_services_par_gare : 202 lignes, empreinte 184037bcc062390a
+agg_services_par_type : 6 lignes, empreinte e5488270dbaf3d37

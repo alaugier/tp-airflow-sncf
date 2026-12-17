@@ -133,8 +133,28 @@ rapport court `docs/latex/rapport.tex` compilé en PDF.
 | 15/12/2026 | — | Un milestone par partie (7 milestones) au lieu du milestone unique, à la demande de l'apprenant | TP long : avancement lisible par jalon dans le Kanban, échéance propre à chaque partie, milestone fermé à chaque release |
 | 16/12/2026 | 12 | Annexe D « opérations pandas en images » et section pandas du mémento (issue #14), à la demande de l'apprenant | Visualiser `groupby`, `agg`, `merge`, `duplicated` sur un extrait réel, avec le SQL équivalent vérifié sur SQLite ; corrige au passage une formulation fausse (la jointure fait × agrégat ne multiplie pas les lignes, elle recopie une valeur) |
 | 16/12/2026 | 12 | Modèle de données (MCD, MLD, MPD) reporté après la section 18 (tâche ajoutée à l'issue #5) | Le MPD doit être lu dans la base réellement créée par `load_sqlite`, pas supposé |
+| 16/12/2026 | 13 | `pandas` et `requests` importés dans les tâches, pas en tête du DAG (écart au squelette de l'énoncé) | Code de premier niveau réexécuté à chaque analyse : 0,05 s → 0,08 à 0,12 s mesurés dans le DAG processor ; cohérent avec l'import de `sqlite3` dans la tâche de l'énoncé |
 | 16/12/2026 | 13 | Rendu Word/PDF des réponses courtes (5 lignes au plus) et annexe E des preuves d'exécution (issue #18), à la demande de l'apprenant | Les formateurs attendent des réponses brèves ; `reponses_questions.md` reste la version détaillée. Word et PDF générés en local et non versionnés (ils reproduisent l'énoncé, comme `docs/brief/`). Preuves : sorties réelles rendues en images, plus des captures d'écran de l'apprenant |
 | 16/12/2026 | 13 | Annexe « Docker et les processus sous Linux » : idée notée, à arbitrer à la clôture | Proposée par l'apprenant après Q11 ; non prioritaire devant la partie 4 |
+| 16/12/2026 | 15 | Tri de l'extraction sur (gare, serviceattente), comme l'énoncé, et non (trigramme, serviceattente) comme le notebook | Les deux paires sont uniques (ordre total) : gare ↔ trigramme est bijectif, 202/202 mesuré |
+| 16/12/2026 | 15 | Écriture atomique du JSON brut (`.tmp` puis `replace`) et avertissement si les 3 pages sont pleines (ajouts à l'énoncé) | Une tâche interrompue ne laisse pas de fichier tronqué ; un jeu qui dépasse 300 lignes ne serait plus tronqué en silence |
+| 16/12/2026 | 15 | Preuves rendues au style Windows Terminal / Ubuntu ; captures de l'apprenant collées dans la conversation et enregistrées par Claude | Remarque de l'apprenant : le premier rendu imitait un terminal macOS ; passer par la Galerie de Windows pour enregistrer une capture est laborieux |
+| 16/12/2026 | 16 | Clé Fernet générée au hasard dans `.env` (nom documenté dans `.env.example`), conteneurs recréés | Sans elle, Airflow stocke en clair mots de passe des connexions et variables ; validé par l'apprenant ; supprime aussi l'avertissement répété par Compose |
+| 16/12/2026 | 16 | Clé de déduplication (`station_code`, `service_type`) ; `read_json(dtype=False)` ; `df.info` capturé dans le log | Grain de la table de faits (section 12). Mesuré : sans `dtype=False`, des codes « 001 » deviennent 1 ; `print(df.info())` ajoute « None » |
+| 16/12/2026 | 16 | Section « Les tests du DAG » dans le rapport (carte des tests, séquence d'un test, `with` à deux contextes) | Demande de l'apprenant : se représenter l'ensemble d'un fichier de tests est difficile à la seule lecture du script |
+| 16/12/2026 | 17 | Rendu Word : sous chaque script à trous, le code réel complété, extrait des DAG sans docstrings ni commentaires, repris de l'énoncé en noir, ajouté ou modifié en bleu | Demande de l'apprenant ; extraction automatique (`ast`, `tokenize`, `difflib`) plutôt qu'une copie, pour que le rendu montre toujours le code qui tourne |
+| 16/12/2026 | 17 | `check_quality` garde la `ValueError` de l'énoncé ; `AirflowFailException` (échec sans relance) notée comme option, à observer en section 22 ; contrôle de volume proposé, non ajouté | Correction de Q15 établie par un test : la déduplication efface le doublon, l'oubli n'est vu par aucun contrôle de l'énoncé |
+| 17/12/2026 | 18 | `contextlib.closing` autour de la connexion SQLite ; `by_type` compte aussi les gares (`station_count`) | Mesuré : `with sqlite3.connect()` laisse la connexion ouverte. Q20 : `nunique` et non `count`, deux photographies empilées donnent 2 lignes mais 1 type pour Ablon |
+| 17/12/2026 | 18 | Modèle de données (MCD, MLD, MPD) établi sur les dépendances fonctionnelles mesurées ; MPD normalisé fourni comme cible (`docs/modele/mpd_normalise.sql`), le DAG garde le modèle de l'énoncé | La table de faits viole la 2FN (`station` dépend de `station_code` seul), choix assumé de lecture analytique ; le MPD normalisé est éprouvé sur les données réelles (`scripts/verifier_modele.py`) sans changer le livrable attendu |
+| 17/12/2026 | 19 | `validate_business_result` : limite en constante `TOP_N` passée en paramètre SQL, `logger` au lieu de `print` ; requête de l'énoncé gardée malgré les égalités non départagées | Requête et contrôle ne peuvent plus diverger. 32 gares à égalité à la 10e place, 2 retenues par l'ordre physique : ajout de `station` en dernier critère proposé à l'apprenant |
+| 17/12/2026 | 19 | Notebook `02_requetes_metier_sqlite.ipynb`, à la demande de l'apprenant ; chargement atomique par fichier `.tmp` proposé, non appliqué | Mesuré : pandas valide chaque `to_sql`, un rollback n'annule rien et un échec au milieu laisse un agrégat vide ; la correction change le code de l'énoncé, décision de l'apprenant |
+| 17/12/2026 | 19 | Corrections validées par l'apprenant : chargement atomique (base `.tmp` puis `Path.replace`) et `station` en dernier critère du top 10 | Les deux tests ajoutés échouent sur l'ancien code (vérifié) ; run réel : nouvel inode, mêmes empreintes |
+| 17/12/2026 | 19 | Cohérence de `proposer` contrôlée au-delà des clés étrangères (cardinalité minimale, connexion sans `PRAGMA foreign_keys`) ; client `sqlite3` documenté, non installé (mot de passe `sudo`), testé depuis le paquet extrait | Question de l'apprenant ; deux limites de SQLite démontrées plutôt que supposées |
+| 17/12/2026 | 20 | Fin du DAG alignée sur le squelette de l'énoncé (`total_count`, `database_path`), dépendance `total_count >> raw_path` ; test paramétré des tâches amont ; rendu : morceau `dependances` | Mesuré sur une copie : sans `>>`, `extract_services` n'a aucune tâche amont. `total_count` reste inutilisé : le passer à `check_quality` (contrôle de volume, Q15) changerait la signature fixée par l'énoncé |
+| 17/12/2026 | 21 | Run vérifié en ligne de commande (`dags state`, `tasks states-for-dag-run`) en plus de l'interface ; script `scripts/resumer_logs.py` pour lire les logs JSON d'un run ; Q22 mesurée avec un DAG cassé temporaire | Une preuve texte du run entier, et une réponse chiffrée (7 s avec `-l` contre 119 s en base) plutôt que supposée. Premier essai invalide (fichier sans le mot « airflow », ignoré par `dag_discovery_safe_mode`) : refait, et noté comme limite |
+| 17/12/2026 | 21 (relecture) | Schéma du flux des XComArg dessiné d'après les journaux de l'api-server (API d'exécution), Graph View du rapport recadrée sur deux lignes | Demande de l'utilisateur ; le schéma montre ce qui a été mesuré (5 `POST`, 4 `GET`), pas un fonctionnement supposé |
+| 17/12/2026 | 22 | Règle `station_code_format` faussée sans commit (`[A-Z]{4}`), déclenchement après vérification du code chargé en base ; relance depuis l'interface, 3 tâches cochées | Fichier rétabli par `git checkout`. Mesuré : 3 tentatives identiques (4 min 09 s), tâches aval sans log, base intacte ; relance dans le même run, XCom amont relu. `AirflowFailException` reproposée sur cette mesure, non appliquée sans validation |
+| 17/12/2026 | 22 (validation) | `ValueError` de l'énoncé conservée ; `AirflowFailException` documentée comme alternative, avec code et test | Décision de l'utilisateur : fidélité à l'énoncé. Alternative mesurée sur une copie temporaire du DAG (1 tentative, 6 s, contre 3 et 4 min 09 s), 2 tests qui passent, 9 tests actuels à adapter |
 
 ## Découpage
 
@@ -197,6 +217,17 @@ gantt
     Section 11, milestones                :done, p3a, 2026-12-15 16:25, 45m
     Section 12, annexe pandas, v0.3.0     :done, p3b, 2026-12-16 09:07, 84m
     v0.3.0                                :milestone, m3, 2026-12-16 10:31, 0m
+    section Partie 4
+    Sections 13 et 14, rendu et preuves   :done, p4a, 2026-12-16 10:31, 123m
+    Section 15                            :done, p4b, 2026-12-16 14:12, 30m
+    Section 16, clé Fernet, schémas tests :done, p4c, 2026-12-16 15:26, 25m
+    Section 17, code complété du rendu    :done, p4d, 2026-12-16 16:27, 15m
+    Section 18, modèle de données         :done, p4e, 2026-12-17 09:10, 15m
+    Section 19, notebook SQL              :done, p4f, 2026-12-17 09:23, 26m
+    Section 19, corrections et questions  :done, p4g, 2026-12-17 11:44, 10m
+    Section 20, dépendances (Q21)         :done, p4h, 2026-12-17 12:22, 6m
+    Relecture 20, section 21 (Q22)        :done, p4i, 2026-12-17 14:03, 50m
+    Relecture 21, section 22 (Q23, Q24)   :done, p4j, 2026-12-17 14:58, 38m
 ```
 
 | Étape | Prévu | Réalisé | Rapport |

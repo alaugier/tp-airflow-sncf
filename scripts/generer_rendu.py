@@ -9,6 +9,12 @@ L'énoncé et le rendu reproduisent le support du formateur : ils ne sont
 pas versionnés (``.gitignore``). Seuls les réponses courtes et ce script
 le sont.
 
+Sous chaque script à trous de l'énoncé (paragraphes au style « Code TP »)
+d'une section déjà traitée, le script insère le **code complété**, extrait
+des vrais fichiers de ``dags/`` (sans docstrings ni commentaires), et le
+compare ligne à ligne au modèle : en noir les lignes reprises de l'énoncé,
+en bleu et gras les lignes ajoutées ou modifiées.
+
 Avec ``--pdf``, le document est converti en PDF par Microsoft Word, piloté
 depuis WSL par PowerShell : c'est Word qui met en page, comme à
 l'ouverture du fichier par un formateur.
@@ -21,10 +27,14 @@ Usage, depuis la racine du dépôt::
 from __future__ import annotations
 
 import argparse
+import ast
+import difflib
+import io
 import re
 import shutil
 import subprocess
 import tempfile
+import tokenize
 from datetime import date
 from pathlib import Path
 
@@ -47,6 +57,28 @@ COULEUR_A_VENIR = RGBColor(0x80, 0x80, 0x80)
 """Gris : question pas encore traitée."""
 
 MOTIF_QUESTION = re.compile(r"^Q(\d+)\.")
+MOTIF_SECTION = re.compile(r"^(\d+)\s")
+
+DAG_PRISE_EN_MAIN = RACINE / "dags" / "00_prise_en_main.py"
+DAG_SNCF = RACINE / "dags" / "sncf_services_gare.py"
+
+CODE_PAR_SECTION: dict[int, tuple[Path, str]] = {
+    10: (DAG_PRISE_EN_MAIN, "fichier"),
+    13: (DAG_SNCF, "structure"),
+    14: (DAG_SNCF, "check_api"),
+    15: (DAG_SNCF, "extract_services"),
+    16: (DAG_SNCF, "transform_services"),
+    17: (DAG_SNCF, "check_quality"),
+    18: (DAG_SNCF, "load_sqlite"),
+    19: (DAG_SNCF, "validate_business_result"),
+    20: (DAG_SNCF, "dependances"),
+}
+"""Section de l'énoncé → fichier et morceau de code qui complète son script à trous.
+
+``fichier`` : tout le fichier ; ``structure`` : en-tête du module et
+décorateur ``@dag`` ; ``dependances`` : fin du corps du DAG, après la
+dernière tâche ; sinon, le nom de la tâche. À compléter au fil des sections.
+"""
 
 
 def lire_reponses(chemin: Path) -> dict[int, list[str]]:
@@ -97,6 +129,158 @@ def inserer_apres(paragraphe: Paragraph) -> Paragraph:
     element = OxmlElement("w:p")
     paragraphe._p.addnext(element)
     return Paragraph(element, paragraphe._parent)
+
+
+def lignes_sans_commentaires(source: str) -> list[str | None]:
+    """Retire docstrings et commentaires d'un code source, ligne par ligne.
+
+    Args:
+        source: Code Python complet d'un fichier.
+
+    Returns:
+        Une entrée par ligne du fichier (indice 0 = ligne 1) : le texte
+        nettoyé, ou ``None`` si la ligne est entièrement retirée.
+    """
+    lignes: list[str | None] = list(source.splitlines())
+    arbre = ast.parse(source)
+    for noeud in ast.walk(arbre):
+        if (
+            isinstance(noeud, ast.Expr)
+            and isinstance(noeud.value, ast.Constant)
+            and isinstance(noeud.value.value, str)
+            and noeud.end_lineno is not None
+        ):
+            for numero in range(noeud.lineno, noeud.end_lineno + 1):
+                lignes[numero - 1] = None
+    for jeton in tokenize.generate_tokens(io.StringIO(source).readline):
+        if jeton.type != tokenize.COMMENT:
+            continue
+        numero, colonne = jeton.start
+        ligne = lignes[numero - 1]
+        if ligne is None:
+            continue
+        avant = ligne[:colonne].rstrip()
+        lignes[numero - 1] = avant if avant else None
+    return lignes
+
+
+def code_complete(chemin: Path, morceau: str) -> list[str]:
+    """Extrait le code qui complète un script à trous, sans docstrings ni commentaires.
+
+    Args:
+        chemin: Fichier de DAG.
+        morceau: ``fichier``, ``structure``, ``dependances`` ou le nom d'une tâche du DAG.
+
+    Returns:
+        Les lignes de code, sans lignes vides en double ni en bord.
+    """
+    source = chemin.read_text(encoding="utf-8")
+    nettoyees = lignes_sans_commentaires(source)
+    arbre = ast.parse(source)
+    fonction_dag = next(n for n in arbre.body if isinstance(n, ast.FunctionDef))
+    suite: list[str] = []
+    if morceau == "fichier":
+        debut, fin = 1, len(nettoyees)
+    elif morceau == "structure":
+        debut, fin = 1, fonction_dag.lineno
+        suite = ["    ...", "", "", f"{fonction_dag.name}()"]
+    elif morceau == "dependances":
+        taches = [n for n in fonction_dag.body if isinstance(n, ast.FunctionDef)]
+        debut = (taches[-1].end_lineno or taches[-1].lineno) + 1
+        fin = fonction_dag.end_lineno or fonction_dag.lineno
+    else:
+        tache = next(
+            n for n in fonction_dag.body if isinstance(n, ast.FunctionDef) and n.name == morceau
+        )
+        debut = min([tache.lineno] + [d.lineno for d in tache.decorator_list])
+        fin = tache.end_lineno or tache.lineno
+    resultat: list[str] = []
+    for ligne in nettoyees[debut - 1 : fin] + suite:
+        if ligne is None:
+            continue
+        if not ligne.strip() and resultat[-2:] == ["", ""]:
+            continue
+        resultat.append(ligne.rstrip())
+    while resultat and not resultat[0].strip():
+        resultat.pop(0)
+    while resultat and not resultat[-1].strip():
+        resultat.pop()
+    return resultat
+
+
+def ecrire_code_complete(paragraphe: Paragraph, modele: str, code: list[str]) -> None:
+    """Insère sous un script à trous sa version complétée, différences en couleur.
+
+    Args:
+        paragraphe: Paragraphe « Code TP » de l'énoncé (le script à trous).
+        modele: Texte du script à trous.
+        code: Lignes du code complété.
+    """
+    legende = inserer_apres(paragraphe)
+    legende.paragraph_format.left_indent = Cm(0.6)
+    run = legende.add_run("Code complété. ")
+    run.bold = True
+    run.font.color.rgb = COULEUR_REPONSE
+    run = legende.add_run(
+        "En noir : repris de l'énoncé ; en bleu et gras : ajouté ou modifié. "
+        "Code réel du DAG, sans docstrings ni commentaires ; les écarts au "
+        "modèle sont justifiés dans docs/reponses_questions.md."
+    )
+    run.italic = True
+    run.font.color.rgb = COULEUR_REPONSE
+
+    bloc = inserer_apres(legende)
+    bloc.style = paragraphe.style
+    for i, (fourni, ligne) in enumerate(marquer_lignes(modele, code)):
+        run = bloc.add_run(ligne + ("\n" if i < len(code) - 1 else ""))
+        if not fourni:
+            run.font.color.rgb = COULEUR_REPONSE
+            run.bold = True
+
+
+def marquer_lignes(modele: str, code: list[str]) -> list[tuple[bool, str]]:
+    """Indique, pour chaque ligne du code complété, si elle vient du modèle.
+
+    La comparaison ignore les espaces (indentation, alignement) et ne
+    s'accroche pas aux lignes vides, qui ne disent rien de l'origine d'une
+    ligne.
+
+    Args:
+        modele: Texte du script à trous de l'énoncé.
+        code: Lignes du code complété.
+
+    Returns:
+        Pour chaque ligne du code : vrai si elle est reprise du modèle, et son texte.
+    """
+
+    def normaliser(ligne: str) -> str:
+        return " ".join(ligne.split())
+
+    a = [normaliser(ligne) for ligne in modele.splitlines()]
+    b = [normaliser(ligne) for ligne in code]
+    fournies = [False] * len(code)
+    comparaison = difflib.SequenceMatcher(isjunk=lambda x: not x, a=a, b=b, autojunk=False)
+    for bloc in comparaison.get_matching_blocks():
+        for k in range(bloc.b, bloc.b + bloc.size):
+            fournies[k] = True
+    return [(fournies[k] or not b[k], ligne) for k, ligne in enumerate(code)]
+
+
+def section_de(paragraphes: list[Paragraph], indice: int) -> int | None:
+    """Renvoie le numéro de la section (titre « Heading 2 ») qui contient un paragraphe.
+
+    Args:
+        paragraphes: Paragraphes du document.
+        indice: Position du paragraphe.
+
+    Returns:
+        Le numéro de section, ou ``None`` avant la première section numérotée.
+    """
+    for precedent in reversed(paragraphes[:indice]):
+        if precedent.style is not None and precedent.style.name == "Heading 2":
+            trouve = MOTIF_SECTION.match(precedent.text)
+            return int(trouve.group(1)) if trouve else None
+    return None
 
 
 def ecrire_reponse(paragraphe: Paragraph, texte: str, premier: bool) -> None:
@@ -166,6 +350,15 @@ def generer_docx(reponses: dict[int, list[str]], enonce: Path) -> tuple[int, lis
             nouveau = inserer_apres(precedent)
             ecrire_reponse(nouveau, texte, premier=(i == 0))
             precedent = nouveau
+
+    tous = list(document.paragraphs)
+    for i, p in enumerate(tous):
+        if p.style is None or p.style.name != "Code TP" or "..." not in p.text:
+            continue
+        section = section_de(tous, i)
+        if section in CODE_PAR_SECTION:
+            chemin, morceau = CODE_PAR_SECTION[section]
+            ecrire_code_complete(p, p.text, code_complete(chemin, morceau))
 
     SORTIE_DOCX.parent.mkdir(parents=True, exist_ok=True)
     document.save(str(SORTIE_DOCX))

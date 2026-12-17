@@ -1,0 +1,9 @@
+# 17/12/2026 09:14:57 CET | code de sortie : 0 | avertissements FERNET_KEY masqués : 0
+alaugier@GIGABYTE:~/projets/data_eng/tp_airflow_sncf$ .venv/bin/python scripts/inspecter_base.py
+fact_services_gare : 252 lignes, empreinte a7b8f23dc5c0091b
+CREATE TABLE "fact_services_gare" ( "service_type" TEXT, "station" TEXT, "station_code" TEXT, "snapshot_date" TEXT )
+agg_services_par_gare : 202 lignes, empreinte 184037bcc062390a
+CREATE TABLE "agg_services_par_gare" ( "station" TEXT, "station_code" TEXT, "service_count" INTEGER, "service_type_count" INTEGER )
+agg_services_par_type : 6 lignes, empreinte e5488270dbaf3d37
+CREATE TABLE "agg_services_par_type" ( "service_type" TEXT, "service_count" INTEGER, "station_count" INTEGER )
+Totaux : faits 252, somme par gare 252, somme par type 252

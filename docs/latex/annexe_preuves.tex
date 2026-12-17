@@ -30,12 +30,14 @@ constats du rapport. Deux sources :
 \begin{itemize}
 \item des \textbf{rendus} : la commande est relancée par un script qui
 enregistre sa sortie dans \path{docs/preuves/}, avec la date et le code de
-sortie, puis la dessine au style d'un terminal. Le fichier texte reste la
+sortie, puis la dessine au style du terminal réellement utilisé (Windows Terminal,
+profil Ubuntu de WSL, mêmes couleurs que les captures). Le fichier texte reste la
 source vérifiable. Les avertissements \texttt{FERNET\_KEY is not set},
-répétés par \texttt{docker compose} à chaque appel (Q35), sont retirés et
-comptés dans l'en-tête ;
+répétés par \texttt{docker compose} à chaque appel, sont retirés et
+comptés dans l'en-tête (0 depuis la création de la clé, preuve 15) ;
 \item des \textbf{captures d'écran} prises par l'apprenant dans son propre
-terminal WSL, pour les preuves clés.
+terminal WSL ou dans l'interface d'Airflow, pour les preuves clés. Elles montrent la sortie brute,
+avertissements \texttt{FERNET\_KEY} compris.
 \end{itemize}
 
 \subsection{Environnement}
@@ -59,6 +61,104 @@ dossiers (section~9).}
 \texttt{/} pour le processus n\textsuperscript{o}~1, \texttt{/opt/airflow}
 pour le worker Celery et ses sous-processus.}
 
+\subsection{Tâche \texttt{check\_api} (section 14, Q13)}
+\preuve{09_check_api_run}{Premier run du DAG SNCF : \texttt{check\_api} réussit,
+annonce 252 enregistrements et les pousse en XCom.}
+\capture{s14_premier_run_sncf}{Le même run dans l'interface : vue Aperçu du
+DAG \texttt{sncf\_services\_gare}, dernière exécution réussie
+(16/12/2026 12:30:57), 0 tâche et 0 run en échec, durée totale 4~s.}
+\preuve{10_api_reponse_vide}{Sans résultat, l'API répond HTTP 200 avec
+\texttt{total\_count} à 0 : \texttt{raise\_for\_status} ne voit rien, d'où
+le contrôle explicite.}
+
+\subsection{Tâche \texttt{extract\_services} (section 15, Q14, Q15)}
+\preuve{14_api_limit}{\texttt{limit} fixe le nombre de lignes renvoyées,
+pas \texttt{total\_count} (252 dans tous les cas) ; au-delà de 100,
+l'API refuse la requête.}
+\preuve{11_extract_run}{Run réel : 100, 100 puis 52 lignes ; la page
+incomplète arrête la lecture ; la tâche renvoie le chemin du fichier.}
+\preuve{12_xcom_chemin}{Les XCom dans la base d'Airflow : 42~octets pour
+le chemin, contre 28\,235 pour le fichier (Q14).}
+\preuve{13_extract_idempotente}{Deux runs successifs : le fichier est
+réécrit (14:17:18) avec la même empreinte SHA-256, sans fichier
+\texttt{.tmp} restant.}
+
+\subsection{Clé Fernet et tâche \texttt{transform\_services} (section 16)}
+\preuve{15_fernet_cle}{Après génération d'une clé Fernet aléatoire dans
+\texttt{.env} et recréation des conteneurs : services sains, plus aucun
+avertissement \texttt{FERNET\_KEY}, clé valide (valeur jamais affichée).}
+\preuve{16_transform_run}{Run réel : les trois tâches réussissent ; les
+XCom transmettent un compte, puis deux chemins.}
+\preuve{17_parquet_contenu}{Le Parquet relu dans le worker : 252 lignes,
+4 colonnes texte sans valeur nulle, aucun doublon de la clé ; 7\,509
+octets contre 28\,235 pour le JSON.}
+
+\preuve{18_check_quality_run}{Run réel : les quatre tâches réussissent ;
+\texttt{check\_quality} journalise ses cinq contrôles, tous \og OK \fg{}.}
+\capture{s16_xcom_task_instance}{L'XCom de \texttt{check\_api} dans
+l'interface : page de la task instance (clic sur une case de la grille),
+onglet \og Stockage \fg{}, sous-onglet \og XCom \fg{} : clé
+\texttt{return\_value}, valeur 252. La page de la tâche seule, tous runs
+confondus, n'a pas cet onglet.}
+
+\subsection{Tâche \texttt{load\_sqlite} et modèle de données (section 18, Q19, Q20)}
+\preuve{19_load_run}{Run réel : les cinq tâches réussissent ;
+\texttt{load\_sqlite} charge 252 faits, 202 gares et 6 types de service.}
+\preuve{20_base_sqlite}{La base relue : schéma créé par pandas (sans clé
+ni contrainte), volume et empreinte de chaque table ; les deux agrégats
+totalisent les 252 faits.}
+\preuve{21_load_idempotent}{Après un second run, la base a été réécrite
+(heure du fichier) et les trois empreintes sont identiques : le
+rechargement est idempotent (Q19).}
+\preuve{22_modele_normalise}{Le MPD normalisé rempli avec les données
+réelles : aucune clé orpheline, aucune gare ni aucun type sans couple,
+vues égales aux tables du DAG, sept opérations fautives refusées ; puis
+les deux limites : gare sans service et orphelin sans
+\texttt{PRAGMA foreign\_keys}, acceptés puis détectés.}
+
+\subsection{Tâche \texttt{validate\_business\_result} (section 19)}
+\preuve{23_validate_run}{Run réel : les six tâches réussissent ; le log
+de la validation affiche le top 10 des gares par diversité de services.}
+\preuve{24_load_atomique}{Après les deux corrections (chargement
+atomique, égalités départagées par le nom) : les six tâches réussissent,
+la base a un nouvel inode (88628, contre 46818 avant le run) et aucun
+\texttt{.tmp} ne reste ; les empreintes du contenu sont inchangées.}
+
+\preuve{25_sqlite_cli}{Le client \texttt{sqlite3}, installé par
+l'apprenant, ouvre la base en lecture seule : tables, champs de
+l'agrégat par gare (sans contrainte) et top 5 des gares.}
+
+\subsection{Dépendances (section 20, Q21)}
+\preuve{26_dependances}{Le DAG s'importe sans erreur dans le conteneur ;
+\texttt{airflow dags show} trouve les cinq arêtes de la chaîne, dont
+\texttt{check\_api -{}> extract\_services}, déclarée par \texttt{>{}>}.}
+
+\subsection{Exécution complète (section 21, Q22)}
+\preuve{27_dags_list}{Les DAG du dossier \texttt{dags} (filtre
+\texttt{-B dags-folder} : les DAG d'exemple sont écartés), et aucune
+erreur d'import.}
+\preuve{28_run_complet}{Run manuel complet : les six tâches en succès,
+dans l'ordre, en une dizaine de secondes ; les trois fichiers de
+\texttt{data} réécrits (nouveaux inodes).}
+\preuve{29_logs_run}{Les messages métier des six logs du run, extraits
+par \texttt{scripts/resumer\_logs.py}.}
+\preuve{30_import_errors}{Un fichier de DAG cassé : \texttt{-l} analyse
+le dossier sur le moment et montre la trace complète, alors que la base
+de métadonnées ne connaît pas encore l'erreur.}
+
+\subsection{Échec provoqué et relance (section 22, Q23, Q24)}
+\preuve{31_echec_qualite}{Règle faussée : \texttt{check\_quality} en
+échec après trois tentatives, les tâches aval en
+\texttt{upstream\_failed} sans log, la base intacte (même inode).}
+\preuve{32_logs_echec}{L'exception, identique aux trois tentatives,
+retrouvée par \texttt{scripts/resumer\_logs.py}.}
+\preuve{33_relance_aval}{Relance de \texttt{check\_quality} et de ses
+tâches aval dans le même run : essai 4, tâches amont et fichiers
+intermédiaires inchangés, base réécrite avec les mêmes empreintes.}
+\preuve{34_fail_exception}{Alternative mesurée sur une copie temporaire
+du DAG : avec \texttt{AirflowFailException}, une seule tentative de
+\texttt{check\_quality}, et le run échoue en 6~s.}
+
 \subsection{Qualité et versions}
-\preuve{07_tests_pytest}{Les tests de non-régression passent (5 tests).}
+\preuve{07_tests_pytest}{Les tests de non-régression passent (46 au 17/12).}
 \preuve{08_releases}{Les releases publiées sur GitHub, une par partie.}

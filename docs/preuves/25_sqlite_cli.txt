@@ -1,0 +1,17 @@
+# 17/12/2026 12:23:40 CET | code de sortie : 0 | avertissements FERNET_KEY masqués : 0
+alaugier@GIGABYTE:~/projets/data_eng/tp_airflow_sncf$ sqlite3 --version | cut -c1-17; sqlite3 -readonly -header -column data/sncf_services_gare.db '.tables' 'PRAGMA table_info(agg_services_par_gare);' 'SELECT station, station_code, service_type_count FROM agg_services_par_gare ORDER BY service_type_count DESC, station LIMIT 5;'
+3.45.1 2024-01-30
+agg_services_par_gare  agg_services_par_type  fact_services_gare   
+cid  name                type     notnull  dflt_value  pk
+---  ------------------  -------  -------  ----------  --
+0    station             TEXT     0                    0 
+1    station_code        TEXT     0                    0 
+2    service_count       INTEGER  0                    0 
+3    service_type_count  INTEGER  0                    0 
+station                           station_code  service_type_count
+--------------------------------  ------------  ------------------
+Gare de Lyon                      PLY           4                 
+Nîmes                             NMS           4                 
+Aéroport Charles de Gaulle 2 TGV  RYT           3                 
+Champagne-Ardenne TGV             CGV           3                 
+Monaco                            MCO           3                 
