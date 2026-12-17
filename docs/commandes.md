@@ -625,6 +625,8 @@ Requêtes SQLite utiles :
 | `PRAGMA foreign_keys = ON` / `PRAGMA foreign_key_check` | Active la vérification des clés étrangères / liste les lignes orphelines |
 | `ATTACH DATABASE 'autre.db' AS tp` | Ouvre une deuxième base dans la même connexion, tables préfixées `tp.` |
 | `python -c "…dag.get_task('load_sqlite').upstream_task_ids"` | Tâches amont d'une tâche, lues dans le DAG chargé par `DagBag` (c'est ce que vérifie `test_dependances_en_chaine`) |
+| `sqlite3.connect(":memory:")` | Base SQLite **en mémoire**, vide, sans fichier ; disparaît à la fermeture. Pratique dans un test |
+| `conn.executemany("INSERT INTO t VALUES (?, ?)", lignes)` | Exécute l'`INSERT` une fois par tuple de `lignes` ; chaque `?` reçoit une valeur |
 | `sqlite3.connect("file:data/sncf_services_gare.db?mode=ro", uri=True)` | Ouvre la base en **lecture seule** depuis Python : toute écriture échoue |
 | `ls -li data/` | `-i` affiche l'**inode** : un numéro qui change après un run prouve que la base a été remplacée par un nouveau fichier (chargement atomique, preuve 24) |
 | `SELECT … ORDER BY critère DESC, station LIMIT 10` | Un dernier critère unique (ici le nom) rend l'ordre des égalités stable |

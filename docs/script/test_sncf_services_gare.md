@@ -619,6 +619,83 @@ Démonstration exécutée (17/12) : `espion` reçoit `2 positionnels,
 | `…_echoue_au_dela_de_dix_lignes` | `read_sql_query` remplacée par une fonction qui renvoie 11 lignes | `ValueError` « 11 lignes » |
 | `…_departage_les_egalites_par_le_nom` | 11 gares de même diversité, insérées dans l'ordre alphabétique **inverse** (`reversed`) | les 10 premières par ordre alphabétique. Sans `station` dans le `ORDER BY`, SQLite renverrait l'ordre physique : le test échoue sur l'ancien code (vérifié) |
 
+### Le test des égalités, ligne par ligne
+
+Le test fabrique une situation où plusieurs gares sont à égalité pour la
+dernière place. Le tri par diversité ne suffit plus, et seul le nom
+permet de choisir.
+
+1. **Pas de `charger`** : on crée la table `agg_services_par_gare` à la
+   main avec `sqlite3`. Les valeurs sont ainsi fixées exactement, sans
+   passer par la transformation.
+2. `noms = [f"Gare {_trigramme(rang)}" for rang in range(11)]` donne
+   `Gare AAA`, `Gare AAB`, …, `Gare AAK` : 11 noms, déjà dans l'ordre
+   alphabétique.
+3. `executemany("INSERT … VALUES (?, ?, 2, 2)", …)` exécute l'`INSERT`
+   une fois par tuple de la liste. Les deux `?` reçoivent le nom et son
+   code (`nom[-3:]`, les 3 derniers caractères). Les deux colonnes
+   numériques valent 2 partout : **les 11 gares sont à égalité** sur les
+   deux critères de tri.
+4. `reversed(noms)` insère `Gare AAK` en premier et `Gare AAA` en
+   dernier. Sans autre consigne, SQLite rend les lignes à égalité dans
+   l'ordre où il les a rangées. Commencer par `AAK` garantit que cet
+   ordre-là ne coïncide pas par hasard avec l'ordre alphabétique.
+5. `conn.commit()` enregistre les lignes, puis `closing` ferme la
+   connexion. La tâche ouvre ensuite sa propre connexion et doit voir
+   les données.
+6. `fonction(str(base))` appelle la tâche. L'espion range le tableau lu
+   dans `lus`.
+7. `assert lus[0]["station"].tolist() == noms[:10]` vérifie qu'on a gardé
+   `AAA` à `AAJ`, dans cet ordre, et écarté `AAK`.
+
+Rejoué sur la même table (17/12), avec et sans le nom dans le tri :
+
+```text
+sans station : AAK, AAJ, AAI, AAH, AAG, AAF, AAE, AAD, AAC, AAB   ← AAA perdue
+avec station : AAA, AAB, AAC, AAD, AAE, AAF, AAG, AAH, AAI, AAJ   ← attendu
+```
+
+Sur les vraies données, la même situation existe (mesuré le 17/12) :
+2 gares ont 4 types et 6 en ont 3, ce qui remplit les places 1 à 8.
+Ensuite, 32 gares à 2 types se disputent les places 9 et 10. Sans le nom, la liste dépendrait de
+l'ordre d'insertion, donc de l'ordre des pages de l'API.
+
+### `with pytest.raises(ValueError, match="11 lignes"):`
+
+```python
+with pytest.raises(ValueError, match="11 lignes"):
+    fonction(":memory:")
+```
+
+`pytest.raises` est un **gestionnaire de contexte** : le `with` surveille
+le code de son bloc. Il vérifie qu'une exception est levée dans ce bloc,
+et que c'est la bonne.
+
+| Ce qui se passe dans le bloc | Résultat (mesuré le 17/12) |
+|---|---|
+| `ValueError` dont le message contient « 11 lignes » | l'exception est **attrapée**, le test continue et réussit |
+| `ValueError` avec un autre message (« 12 lignes… ») | échec : `Regex pattern did not match` |
+| aucune exception | échec : `DID NOT RAISE ValueError` |
+| une autre exception (`KeyError`…) | elle n'est pas attrapée et fait échouer le test |
+
+- `ValueError` est le type attendu. Ses sous-classes sont acceptées
+  aussi.
+- `match=` est une **expression régulière** cherchée n'importe où dans
+  le message (`re.search`) : « 11 lignes » trouve « 11 lignes au lieu de
+  10 au plus ». Les caractères spéciaux (`.`, `(`, `[`…) doivent être
+  échappés.
+- `as erreur` (non utilisé ici) garde l'exception pour d'autres
+  vérifications (`erreur.value`, voir section 8).
+
+Pourquoi `":memory:"` ? La tâche commence par ouvrir la base. On lui
+donne une base SQLite **en mémoire** : elle s'ouvre sans erreur et ne
+crée aucun fichier. Comme `read_sql_query` est remplacée par
+`lambda *args, **kwargs: onze`, rien n'est vraiment lu : la fausse
+fonction ignore ses arguments et renvoie toujours le tableau de 11
+lignes. Le test vérifie ainsi la ligne de garde
+`if len(result) > TOP_N: raise ValueError(...)`, qu'une vraie requête
+avec `LIMIT 10` ne pourrait jamais déclencher.
+
 ## 12. Tester les dépendances (section 20)
 
 ```python

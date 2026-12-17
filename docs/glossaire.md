@@ -150,6 +150,8 @@ ne fonctionnent que dans la copie locale, pas sur GitHub.
 | **CTE (`WITH … AS`)** | *Common table expression* : une requête nommée en tête d'une requête SQL, réutilisable ensuite comme une table | 19 |
 | **Fonction de fenêtre (`OVER`)** | Calcul sur un ensemble de lignes sans les fusionner : `RANK() OVER (ORDER BY …)` classe en donnant le même rang aux égalités, `SUM(…) OVER ()` totalise tout le résultat | 19 |
 | **Auto-jointure** | Jointure d'une table avec elle-même (deux alias), par exemple pour former les paires de services d'une même gare | 19 |
+| **Gestionnaire de contexte (`with`)** | Objet qui encadre un bloc de code : il prépare avant et nettoie après, même en cas d'exception. `closing(conn)` ferme la connexion ; `pytest.raises(ValueError)` vérifie qu'une `ValueError` est levée dans le bloc et l'attrape | 14 |
+| **Expression régulière** | Motif de recherche dans du texte (`[A-Z]{3}` : trois majuscules). `pytest.raises(..., match=...)` la cherche n'importe où dans le message de l'exception | 17 |
 | **Espion (test)** | Doublure qui appelle la vraie fonction et garde une trace de ses appels ou résultats ; sert à observer une tâche qui ne renvoie rien | 19 |
 | **Pagination par offset / par clé** | Par offset : « 100 lignes à partir du rang 200 » ; simple, mais les rangs glissent si les données changent entre deux appels (doublon, oubli). Par clé : « 100 lignes après la dernière clé lue » (`where gare > …`), insensible aux insertions | 15 |
 | **Écriture atomique** | Écrire dans un fichier temporaire puis le **renommer** (`Path.replace`) : le fichier final est toujours complet, ancien ou nouveau, jamais tronqué par une tâche interrompue | 15 |
