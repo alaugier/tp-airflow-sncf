@@ -165,3 +165,11 @@ L'heure de déclenchement est le moment où le run démarre ; l'intervalle de do
 ## Q27
 
 Panne réseau temporaire : oui. La coupure peut disparaître d'elle-même, et la tentative suivante, 2 min plus tard, a des chances de réussir sans intervention (délai à allonger si besoin, ou `retry_exponential_backoff=2.0` pour le doubler à chaque tentative). Colonne mal nommée : non. L'erreur est déterministe : même exception à chaque tentative, alerte retardée de 4 min pour rien. Mesuré avec une URL invalide : 3 échecs identiques (`NameResolutionError`) à 16:54, 16:56 et 16:58, puis `failed` et 5 tâches en `upstream_failed`. Contre une erreur de code, il faut un test unitaire, ou `AirflowFailException` pour échouer sans retry.
+
+## Q28
+
+Les deux tables n'ont pas le même grain. `fact_services_gare` a une ligne par couple (gare, type de service) : 252 lignes. `agg_services_par_gare` a une ligne par gare : 202 lignes. Une gare à 3 services a 3 lignes de faits et 1 ligne d'agrégat. Les deux se raccordent par la somme : `SUM(service_count)` vaut 252 (mesuré). L'écart de 50 vient des 40 gares qui ont plusieurs services (90 services à elles seules).
+
+## Q29
+
+Le taux de couverture par type de service : la part des gares équipées (Work & Station 44,6 %, piano 34,2 %, recharge 26,7 %, Baby-foot 1,5 %). Il se lit sans explication, il guide le déploiement et il se suit dans le temps grâce à la photographie quotidienne. Deux précautions : la source ne liste que les 202 gares qui ont au moins un service, ce n'est donc pas un taux national ; et une présence ne dit rien de l'usage, qu'il faudrait mesurer à part.

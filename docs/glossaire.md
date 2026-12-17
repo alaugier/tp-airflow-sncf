@@ -130,7 +130,7 @@ ne fonctionnent que dans la copie locale, pas sur GitHub.
 | **Dépendance fonctionnelle** | A → B : une valeur de A détermine une seule valeur de B. Vérifiée sur les données : `trigramme → gare` et `gare → trigramme` | 11 |
 | **Notebook** | Fichier `.ipynb` qui alterne texte et code et conserve les sorties ; utilisé pour l'exploration de l'API | 11 |
 | **Schéma** | Liste des champs réellement renvoyés et de leurs types : `serviceattente`, `gare`, `trigramme`, tous texte | 11 |
-| **Grain** | Ce que représente *une ligne* d'une table (« un service dans une gare », « une gare »…). Il se traduit par une clé unique : (`trigramme`, `serviceattente`) pour la table de faits, 0 doublon mesuré | 12 |
+| **Grain** | Ce que représente *une ligne* d'une table (« un service dans une gare », « une gare »…). Il se traduit par une clé unique : (`trigramme`, `serviceattente`) pour la table de faits, 0 doublon mesuré . Deux tables de grains différents n'ont pas le même nombre de lignes : 252 faits, 202 gares, raccordés par `SUM(service_count)` (Q28) | 12, 25 |
 | **Table de faits / agrégat** | Table détaillée (`fact_services_gare`, 252 lignes) et tables résumées calculées à partir d'elle (`agg_*` : 202 gares, 6 types). Chaque agrégat redonne le total de la table de faits (252) | 12 |
 | **Double compte** (*fan-out*) | Erreur silencieuse quand on joint deux tables de grains différents. Jointure plusieurs-à-un (fait × agrégat par gare) : même nombre de lignes (252), mais le total d'une gare est recopié sur chacun de ses services, et la somme passe à 376. Jointure plusieurs-à-plusieurs (fait × fait sur le trigramme) : ce sont les lignes qui se multiplient (376 lignes) | 12 |
 | **DataFrame** / **Series** | Tableau pandas en mémoire (colonnes nommées, lignes repérées par un index) / une seule colonne avec son index. Dessinés dans l'annexe D du rapport | 11, annexe D |
@@ -171,6 +171,10 @@ ne fonctionnent que dans la copie locale, pas sur GitHub.
 | **Idempotence** | Rejouer une tâche ou un DAG avec la même entrée produit le même état final, sans doublons. Mesurée par l'empreinte du contenu des tables (`scripts/inspecter_base.py`) | énoncé, 15, 18 |
 | **Parquet** | Format de fichier en colonnes, compressé et typé, adapté à l'analytique. Mesuré : 7 509 octets pour les 252 lignes nettoyées, contre 28 235 pour le JSON brut | 16 |
 | **SQLite** | Base SQL contenue dans un seul fichier, sans serveur. `with sqlite3.connect()` valide ou annule la transaction mais **ne ferme pas** la connexion : `contextlib.closing` (mesuré) | 18 |
+| **Taux de couverture** | Part des gares équipées d'un service : `station_count` / nombre de gares. Métrique proposée au responsable des services (Q29) ; dénominateur limité aux 202 gares de la source, qui n'a que des gares avec au moins un service | 25 |
+| **Présence / usage** | La source dit qu'un service **existe** dans une gare, pas combien d'équipements ni s'il est utilisé. Limite de toute analyse de la section 25 | 25 |
+| **`UNION ALL`** | Met bout à bout les résultats de deux requêtes, sans dédoublonner (`UNION` dédoublonne). Remplace le `ROLLUP` absent de SQLite pour ajouter une ligne de total | 25 |
+| **`GROUP_CONCAT(x, ', ' ORDER BY x)`** | Agrégat SQLite qui joint les valeurs d'un groupe en une chaîne. Le `ORDER BY` interne (SQLite ≥ 3.44) fixe l'ordre, sinon non garanti | 25 |
 
 ## Topographie des données
 

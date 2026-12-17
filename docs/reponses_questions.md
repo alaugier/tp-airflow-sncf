@@ -2399,3 +2399,168 @@ créneau du worker. La bonne réponse est en amont :
 **En résumé** : le retry traite les erreurs **transitoires**, qui
 dépendent du moment. Il est inutile pour les erreurs **déterministes**,
 qui dépendent du code ou des données, et qu'il faut corriger.
+
+## Section 25 — Questions métier finales
+
+Les cinq questions sont traitées en SQL par
+`scripts/questions_metier.py` ([explication](script/questions_metier.md)),
+qui ouvre la base en lecture seule. Résultats sur la photographie du
+17/12/2026 (preuves 40 et 41) : 252 lignes de faits, 202 gares, 6 types de
+service.
+
+**Ce que dit la source sur les types.** La fiche du jeu de données
+(métadonnées de l'API) décrit « Power & Station » comme des **vélos pour
+recharger son smartphone ou sa tablette**. Elle cite aussi un « Playing
+Wall » (jukebox digital), **absent** des données, et ne décrit ni
+« Work & Station » ni « Rechargement portables et tablettes ». Les
+données n'ont que trois champs : type, nom de la gare, trigramme.
+
+### Quelles sont les dix gares qui proposent le plus de services ?
+
+| Rang | Gares | Services |
+|---|---|---|
+| 1 | Gare de Lyon, Nîmes | 4 |
+| 3 | Aéroport Charles de Gaulle 2 TGV, Champagne-Ardenne TGV, Monaco, Montpellier Sud de France, Nantes, Nîmes Pont-du-Gard | 3 |
+| 9 | **32 gares** à égalité (Aix-en-Provence TGV, Bordeaux Saint-Jean, Lyon Part Dieu, Toulouse Matabiau…) | 2 |
+
+**Il n'y a pas de « dix premières » au sens strict** : 8 gares se
+détachent, puis 32 sont à égalité pour les places 9 et 10. Le classement
+utilise `RANK()`, qui donne le même rang aux ex æquo, au lieu d'un
+`LIMIT 10` qui en garderait deux au hasard de l'ordre des lignes (déjà
+constaté en section 19). Distribution complète : 2 gares à 4 services,
+6 à 3, 32 à 2, **162 à 1** (80 %).
+
+### Quels types de services sont les plus fréquents ?
+
+| Type | Gares équipées | Part des 202 gares |
+|---|---|---|
+| Work & Station | 90 | 44,6 % |
+| Piano en libre service | 69 | 34,2 % |
+| Rechargement portables et tablettes | 54 | 26,7 % |
+| Distributeur d'Histoires Courtes | 35 | 17,3 % |
+| Baby-foot | 3 | 1,5 % |
+| Power & Station | 1 | 0,5 % |
+
+Quatre services sont répandus, deux sont anecdotiques. Ici, le nombre
+de services d'un type et le nombre de gares qui l'offrent sont égaux :
+une gare n'a jamais deux fois le même type (clé gare × type unique,
+section 16).
+
+### Quelles gares offrent la plus grande diversité de services ?
+
+Les mêmes que pour la première question, dans le même ordre :
+`service_count` et `service_type_count` sont égaux dans **toutes** les
+gares (0 écart mesuré), pour la même raison d'unicité. Avec les types :
+
+- **Gare de Lyon** et **Nîmes** (4) : Distributeur d'Histoires Courtes,
+  Piano, Rechargement, Work & Station ;
+- **Monaco** (3) : Baby-foot, Piano, Rechargement ;
+- **Montpellier Sud de France** (3) : Piano, Rechargement, Work &
+  Station ;
+- **Aéroport CDG 2 TGV, Champagne-Ardenne TGV, Nantes, Nîmes
+  Pont-du-Gard** (3) : Distributeur, Piano, Rechargement.
+
+Les 8 gares les plus diversifiées ont **toutes** un piano et une
+recharge.
+
+Les deux questions ne se distingueraient que si une gare pouvait avoir
+plusieurs exemplaires d'un même service (deux pianos, par exemple).
+Les données ne le disent pas : elles indiquent la **présence** d'un
+service, pas le nombre d'équipements.
+
+Erreur faite puis corrigée à la mise au point : j'avais d'abord calculé
+le rang **après** la jointure avec les faits. Chaque gare y compte
+autant de lignes que de types, ce qui envoyait les gares à 3 types au
+rang 9 au lieu de 3. Le rang est désormais calculé sur l'agrégat, avant
+la jointure. Un test reproduit le piège : avec l'ancienne requête, il
+échoue (`[(1, 'DDD'), (5, 'AAA')]` au lieu de `[(1, 'DDD'), (2, 'AAA')]`).
+
+### Combien de gares proposent une solution de recharge ?
+
+**55 gares** : 54 ont « Rechargement portables et tablettes », 1 a
+« Power & Station » (Rouen Rive Droite), et aucune n'a les deux. La
+requête compte les gares distinctes (`COUNT(DISTINCT station_code)`),
+pour ne pas compter deux fois une gare qui aurait les deux services.
+
+« Work & Station » n'est **pas compté**. Le nom évoque un espace de
+travail, probablement avec des prises, mais ni la fiche ni les données
+ne le disent. Avec lui, le total monterait à 140 gares (mesuré : 90 + 55,
+moins 5 gares qui ont les deux). Ce choix de
+périmètre est à valider avec le métier.
+
+### Quels services semblent concentrés dans un petit nombre de gares ?
+
+- **En nombre de gares** : Power & Station (1 gare, Rouen Rive Droite)
+  et Baby-foot (3 gares : Besançon Franche-Comté TGV, Calais-Fréthun,
+  Monaco). Ce sont des services rares, peut-être des expérimentations.
+- **En type de gare** : les services rares se trouvent **uniquement**
+  dans des gares qui en ont déjà d'autres. Part des implantations situées
+  dans une gare à plusieurs services :
+
+| Type | Seul dans sa gare | Avec d'autres | Part avec d'autres |
+|---|---|---|---|
+| Power & Station | 0 | 1 | 100 % |
+| Baby-foot | 0 | 3 | 100 % |
+| Distributeur d'Histoires Courtes | 12 | 23 | 65,7 % |
+| Piano en libre service | 36 | 33 | 47,8 % |
+| Rechargement portables et tablettes | 34 | 20 | 37,0 % |
+| Work & Station | 80 | 10 | 11,1 % |
+
+Les 40 gares à plusieurs services (20 % des gares) regroupent 90 des
+252 services (36 %). À l'inverse, Work & Station, le plus répandu, est
+presque toujours le seul service de sa gare : il sert de premier
+équipement.
+
+**Limite** : sans fréquentation ni taille des gares, on ne peut pas dire
+si cette concentration suit le trafic. Ce n'est qu'une hypothèse : les
+gares les mieux dotées sont des gares TGV ou de grandes villes.
+
+### Q28 — Pourquoi le nombre de lignes de `fact_services_gare` ne correspond-il pas au nombre de lignes de `agg_services_par_gare` ?
+
+Parce que les deux tables n'ont pas le même **grain** :
+
+- `fact_services_gare` a une ligne par couple **(gare, type de
+  service)** : 252 lignes, autant que de couples distincts ;
+- `agg_services_par_gare` a une ligne par **gare** : 202 lignes. Une gare
+  qui propose 3 services a 3 lignes dans les faits et 1 dans
+  l'agrégat.
+
+Les deux tables se raccordent par la somme : `SUM(service_count)` de
+l'agrégat vaut **252**, le nombre de lignes des faits (mesuré, preuve
+41, et vérifié par `scripts/inspecter_base.py` depuis la section 18).
+L'écart de 50 lignes correspond aux services « en plus » des 40 gares
+multiservices : 90 services pour 40 gares.
+
+Un nombre de lignes égal serait d'ailleurs suspect : il voudrait dire
+que chaque gare n'a qu'un service, ou que l'agrégation n'a rien
+regroupé.
+
+### Q29 — Quelle métrique présenteriez-vous à un responsable des services en gare ? Expliquez votre choix.
+
+**Le taux de couverture par type de service** : la part des gares
+équipées de chaque service (Work & Station 44,6 %, piano 34,2 %,
+recharge 26,7 %…).
+
+- **Il se lit sans explication** : « un piano dans une gare sur trois ».
+- **Il répond à une décision** : où et quoi déployer. Un service peu
+  présent est soit une expérimentation à évaluer (Power & Station,
+  1 gare), soit un manque à combler.
+- **Il se suit dans le temps** : le DAG produit une photographie par
+  jour. En conservant l'historique, le taux montrerait les déploiements
+  et les retraits.
+- **Il se calcule directement** à partir de `agg_services_par_type`,
+  sans retraitement.
+
+En complément, je montrerais la **répartition des gares par nombre de
+services** (80 % n'en ont qu'un), qui situe l'offre globale.
+
+Deux précautions à présenter avec la métrique :
+
+- **Le dénominateur n'est pas le réseau entier.** La source ne liste que
+  les 202 gares qui ont au moins un service : les gares sans service n'y
+  figurent pas. 44,6 % se lit donc « des gares équipées », pas « des
+  gares de France ». Un référentiel complet des gares serait nécessaire
+  pour un vrai taux national.
+- **Une présence n'est pas un usage.** Les données disent qu'un service
+  existe, pas s'il est utilisé ni s'il fonctionne. Pour juger de son
+  intérêt, il faudrait des données de fréquentation ou d'utilisation.

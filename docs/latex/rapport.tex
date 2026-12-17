@@ -1207,7 +1207,8 @@ Tout ce que la tâche touche hors
 d'elle-même est remplacé par une doublure : l'API par un faux
 \texttt{requests.get}, le dossier \path{/opt/airflow/data} par un
 dossier temporaire, l'XCom par un argument passé à la main. 49 tests
-passent, en 3~s, sans réseau ni conteneur.
+passent, en 3~s, sans réseau ni conteneur. Quatre autres tests, hors DAG, fixent les
+requêtes des questions métier (section~\ref{sec:metier}).
 
 \subsection{Vue d'ensemble}
 La figure~\ref{fig:tests-carte} relie les blocs du fichier de tests aux
@@ -1546,7 +1547,63 @@ de matinée, avant les présentations du 18/12.
 \end{figure}
 
 \section{Résultats et limites}
-% À compléter : questions métier, recul, évolutions pour la production.
+% À compléter en section 26 : recul, évolutions pour la production.
+
+\subsection{Questions métier (section 25)}\label{sec:metier}
+Les questions sont traitées en SQL par \texttt{scripts/questions\_metier.py},
+sur la base ouverte en lecture seule (photographie du 17/12 : 252 faits,
+202 gares, 6 types ; preuves 40 et 41). La source n'a que trois champs
+(type, gare, trigramme) ; sa fiche décrit « Power \& Station » comme des
+vélos pour recharger son téléphone.
+
+\begin{table}[htbp]
+\centering\small
+\begin{tabular}{p{4.6cm}p{10.2cm}}
+\toprule
+Question & Réponse mesurée \\
+\midrule
+Gares les mieux dotées & Gare de Lyon et Nîmes (4 services), puis 6 gares
+à 3. Les places 9 et 10 sont partagées par \textbf{32 gares} à 2 services :
+pas de « top 10 » strict. 162 gares (80\,\%) n'ont qu'un service. \\
+Types les plus fréquents & Work \& Station (90 gares, 44,6\,\%), piano (69),
+recharge (54), distributeur d'histoires (35) ; baby-foot (3) et Power \&
+Station (1) restent marginaux. \\
+Plus grande diversité & Les mêmes gares : nombre de services et nombre de
+types sont égaux partout (0 écart), car une gare n'a jamais deux fois le
+même type. Les 8 premières ont toutes un piano et une recharge. \\
+Gares avec une recharge & \textbf{55} : 54 « Rechargement portables et
+tablettes », 1 « Power \& Station », aucune n'a les deux. Work \& Station
+n'est pas compté, faute de description (140 avec lui). \\
+Services concentrés & Power \& Station (Rouen Rive Droite) et baby-foot
+(3 gares), présents uniquement dans des gares qui ont déjà d'autres
+services. Les 40 gares multiservices (20\,\%) portent 36\,\% des services ;
+Work \& Station est seul dans sa gare 8 fois sur 9. \\
+\bottomrule
+\end{tabular}
+\caption{Les cinq questions métier, sur la photographie du 17/12/2026.}
+\label{tab:metier}
+\end{table}
+
+Les classements utilisent \texttt{RANK()}, qui donne le même rang aux
+ex~æquo, plutôt qu'un \texttt{LIMIT~10} qui trancherait en silence. Une
+première version calculait le rang après la jointure avec les faits :
+chaque gare y compte autant de lignes que de types, et les gares à
+3~types tombaient au rang~9 au lieu de 3. Le rang est désormais calculé
+sur l'agrégat, et un test reproduit le piège.
+
+\paragraph{Q28 : deux grains.} \texttt{fact\_services\_gare} a une ligne
+par couple (gare, type) : 252 lignes. \texttt{agg\_services\_par\_gare}
+a une ligne par gare : 202 lignes. Les deux se raccordent par la somme,
+\texttt{SUM(service\_count)} valant 252. L'écart de 50 vient des 40 gares
+à plusieurs services, qui en portent 90.
+
+\paragraph{Q29 : la métrique pour le métier.} Le \emph{taux de
+couverture} par type, c'est-à-dire la part des gares équipées. Il se lit
+sans explication (« un piano dans une gare sur trois »), il oriente le
+déploiement et il se suivrait dans le temps grâce à la photographie
+quotidienne. Deux précautions l'accompagnent. La source ne liste que les
+gares qui ont au moins un service : ce n'est pas un taux national. Et une
+présence ne dit rien de l'usage, qu'il faudrait mesurer à part.
 
 \appendix
 \section{Glossaire}

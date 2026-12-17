@@ -161,6 +161,7 @@ installé que dans les conteneurs.
 | `docker compose exec postgres psql -U airflow -d airflow -At -c "select version_number, created_at from dag_version where dag_id='<dag>' order by 1 desc"` | Versions du DAG enregistrées. Modifier le corps d'une tâche sans changer le graphe ne crée pas de version (mesuré en section 22) |
 | `docker compose exec postgres psql -U airflow -d airflow -x -c "select timetable_summary, next_dagrun, next_dagrun_data_interval_start, next_dagrun_data_interval_end from dag where dag_id='<dag>'"` | Prochain run calculé par le scheduler et son intervalle (UTC). `-x` affiche une ligne par champ |
 | `TZ=Europe/Paris date -d '2026-12-18 06:00 UTC'` | Convertit une heure UTC en heure de Paris |
+| `.venv/bin/python scripts/questions_metier.py` | Les questions métier de la section 25 en SQL, sur la base du DAG, ouverte en lecture seule. Voir [la page du script](script/questions_metier.md) |
 | `.venv/bin/python scripts/comparer_plannings.py` | Prochains runs de `0 7 * * *` selon Airflow 3 (déclencheur) et Airflow 2 (intervalle), l'hiver et l'été |
 | `dmesg \| grep "Time jumped backwards"` | Reculs de l'horloge de WSL (resynchronisation avec Windows). Explique des horodatages Airflow incohérents, par exemple une tâche qui finit avant d'avoir commencé |
 | `ls logs/dag_id=sncf_services_gare/run_id=<run>/task_id=*/` | Un fichier `attempt=N.log` par tentative de tâche, monté depuis le conteneur. Format JSON, un événement par ligne |
@@ -169,6 +170,50 @@ installé que dans les conteneurs.
 | `docker compose exec postgres psql -U airflow -d airflow -c "select run_id, run_type, start_date, state from dag_run where dag_id='<dag>' order by start_date desc"` | **Tous** les runs d'un DAG, avec leur type (`manual`, `scheduled`). À lire en entier : tronquée par `head`, cette liste m'a caché en section 23 le run de rattrapage `scheduled__…` |
 | `getent hosts <nom>` | Résout un nom de machine comme le ferait un programme (DNS, `/etc/hosts`). Code de sortie 2 : nom introuvable. Vérifié sur `ressources.data.sncf.invalid` avant le test des retries |
 | `docker compose exec airflow-scheduler python -c "import inspect; from airflow.sdk import BaseOperator; print(inspect.signature(BaseOperator.__init__))"` | Paramètres acceptés par un opérateur et leurs valeurs par défaut, dans la version installée. `inspect.getsource` en donne le code et la docstring. Sert à vérifier un paramètre (ici `retry_exponential_backoff`) au lieu de se fier à une doc d'une autre version |
+
+### Régler la planification
+
+Deux niveaux : la **configuration** d'Airflow (`airflow.cfg` ou variables
+d'environnement `AIRFLOW__<SECTION>__<CLÉ>`), qui fixe des valeurs par
+défaut pour tous les DAG, et les **paramètres du `@dag`**, qui priment
+pour un DAG. Valeurs lues dans notre conteneur le 17/12 avec
+`airflow config get-value <section> <clé>` :
+
+| Réglage de configuration | Valeur ici | Rôle |
+|---|---|---|
+| `[scheduler] create_cron_data_intervals` | `False` | Une chaîne cron devient un `CronTriggerTimetable` (déclencheur, sans intervalle). `True` : `CronDataIntervalTimetable`, comportement d'Airflow 2 |
+| `[scheduler] create_delta_data_intervals` | `False` | Même choix pour un planning donné en durée (`schedule=timedelta(hours=6)`) : `DeltaTriggerTimetable` ou `DeltaDataIntervalTimetable` |
+| `[scheduler] catchup_by_default` | `False` | Valeur de `catchup` quand le DAG ne la précise pas. Même à `False`, le dernier déclenchement manqué est lancé (mesuré en section 23) |
+| `[core] default_timezone` | `utc` | Fuseau d'un `start_date` sans fuseau. Notre `start_date` en a un (Europe/Paris) : c'est lui qui compte |
+| `[core] dags_are_paused_at_creation` | `true` | Un nouveau DAG arrive en pause (d'où `unpause` en section 21) |
+| `[core] max_active_runs_per_dag` | `16` | Runs simultanés d'un même DAG, par défaut |
+| `[core] max_active_tasks_per_dag` | `16` | Tâches simultanées d'un même DAG, par défaut |
+| `[scheduler] max_dagruns_to_create_per_loop` | `10` | Runs créés au plus par tour du scheduler (limite le rattrapage massif) |
+
+| Paramètre du `@dag` (Airflow 3.3.2) | Rôle |
+|---|---|
+| `schedule` | Chaîne cron, `timedelta`, préréglage (`"@daily"`), objet *timetable*, ou liste d'*assets* (déclenchement par la donnée). `None` : manuel seulement |
+| `start_date`, `end_date` | Bornes de la planification. Le fuseau du `start_date` est celui du cron |
+| `catchup` | Rattraper ou non les intervalles passés depuis `start_date` |
+| `max_active_runs`, `max_active_tasks` | Plafonds propres au DAG |
+| `max_consecutive_failed_dag_runs` | Met le DAG en pause après N runs en échec d'affilée |
+| `dagrun_timeout` | Durée maximale d'un run, au-delà il échoue |
+| `is_paused_upon_creation` | Remplace `dags_are_paused_at_creation` pour ce DAG |
+
+Objets *timetable* exportés par `airflow.sdk` (liste lue dans
+`airflow.sdk.__all__`) : `CronTriggerTimetable` (accepte aussi
+`interval=` et `run_immediately=`), `CronDataIntervalTimetable`,
+`MultipleCronTriggerTimetable` (plusieurs crons pour un DAG),
+`DeltaTriggerTimetable`, `DeltaDataIntervalTimetable`, `EventsTimetable`
+(liste de dates précises), `AssetOrTimeSchedule` (horaire **ou** arrivée
+d'une donnée), `CronPartitionTimetable`, `PartitionedAssetTimetable`.
+Seul `CronTriggerTimetable` a été essayé dans ce TP.
+
+| Commande | Rôle |
+|---|---|
+| `docker compose exec airflow-scheduler airflow config get-value scheduler create_cron_data_intervals` | Valeur effective d'un réglage (fichier, variable d'environnement ou défaut) |
+| `docker compose exec airflow-scheduler airflow config list --section scheduler` | Les réglages d'une section |
+| `docker compose exec airflow-scheduler python -c "import airflow.sdk as s; print([n for n in s.__all__ if 'Timetable' in n])"` | Les classes de planning disponibles dans la version installée |
 
 ### Lire une expression cron
 
