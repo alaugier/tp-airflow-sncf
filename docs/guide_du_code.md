@@ -22,11 +22,21 @@ chaque section du TP qui produit du code.
 | [.github/workflows/ci.yml](../.github/workflows/ci.yml) | CI : ruff, mypy, import des DAG | amorçage |
 | [pyproject.toml](../pyproject.toml) | Configuration de ruff, mypy et pytest | amorçage |
 | [tests/test_dag_import.py](../tests/test_dag_import.py) | Test de non-régression : import des DAG | amorçage |
+| [tests/test_sncf_services_gare.py](../tests/test_sncf_services_gare.py) | Tests de non-régression du DAG SNCF : planification, relances, chemins absolus, pas d'import lourd en tête ; `check_api` avec réponses simulées ; `extract_services` avec une fausse API paginée (pagination, plafond, erreur HTTP, insertion entre deux pages) ; `transform_services` sur des données volontairement sales ; `check_quality` (chaque règle, échecs multiples, scénario Q15 de bout en bout) ; `load_sqlite` (grains, rejeu, remplacement) ; `validate_business_result` (top 10, espion de `read_sql_query`) | sections 13 à 19 ; vue d'ensemble en schémas : rapport, section « Les tests du DAG » |
 | [docker-compose.yaml](../docker-compose.yaml) | Compose **officiel** d'Airflow 3.3.2 : 8 conteneurs. Une seule ligne ajoutée : le volume `data` | sections 3 et 5 |
 | [.env.example](../.env.example) | Modèle du `.env` (le vrai `.env` n'est pas versionné) | section 4 |
 | [dags/](../dags/) | Fichiers de DAG lus par Airflow (`/opt/airflow/dags` dans les conteneurs) | section 2 |
 | [dags/00_prise_en_main.py](../dags/00_prise_en_main.py) | Premier DAG TaskFlow : deux tâches qui écrivent dans les logs | section 10 |
+| [dags/sncf_services_gare.py](../dags/sncf_services_gare.py) | DAG du pipeline SNCF (API → SQLite), construit section par section | sections 13 à 20 |
 | [notebooks/01_exploration_api_sncf.ipynb](../notebooks/01_exploration_api_sncf.ipynb) | Exploration réelle de l'API SNCF, sorties versionnées (Q8, Q9) et vérification du grain des tables cibles (Q10) | sections 11 et 12 |
+| [notebooks/02_requetes_metier_sqlite.ipynb](../notebooks/02_requetes_metier_sqlite.ipynb) | Requêtes métier en SQL sur la base du DAG, en lecture seule, sorties versionnées ([explication](script/02_requetes_metier_sqlite.md)) | après section 18, à la demande de l'apprenant |
+| [scripts/generer_rendu.py](../scripts/generer_rendu.py) | Rendu : copie de l'énoncé Word complétée des réponses courtes, PDF exporté par Word | après section 13 |
+| [scripts/inspecter_base.py](../scripts/inspecter_base.py) | Schéma, volume et empreinte de chaque table de la base SQLite ([explication](script/inspecter_base.md)) | section 18 |
+| [scripts/verifier_modele.py](../scripts/verifier_modele.py) | Éprouve le MPD normalisé sur les données réelles : clés, vues, contraintes ([explication](script/verifier_modele.md)) | section 18 |
+| [scripts/resumer_logs.py](../scripts/resumer_logs.py) | Résume les logs d'un run, tâche par tâche : messages du DAG et exceptions, en heure de Paris ([explication](script/resumer_logs.md)) |
+| [scripts/capturer_preuve.sh](../scripts/capturer_preuve.sh), [scripts/rendre_preuves.py](../scripts/rendre_preuves.py) | Preuves d'exécution : sortie réelle d'une commande enregistrée, puis dessinée en image de terminal | après section 13 |
+| [docs/rendu/reponses_courtes.md](rendu/reponses_courtes.md) | Réponses courtes (5 lignes au plus), source du rendu Word | après section 13 |
+| [docs/preuves/](preuves/) | Sorties réelles des commandes (`.txt`) et leurs rendus (`img/`), annexe E du rapport | après section 13 |
 | [plugins/](../plugins/) | Extensions Airflow (inutilisé dans le TP, attendu par le compose officiel) | section 2 |
 | [config/](../config/) | Configuration Airflow montée dans les conteneurs (`airflow.cfg` non versionné) | section 2 |
 | [data/](../data/) | Données du pipeline : JSON brut, Parquet, base SQLite (seule la base est versionnée) | section 2 |
@@ -44,10 +54,18 @@ pas un dossier vide. Sans lui, un clone du dépôt n'aurait pas `dags/` ni
 |---|---|
 | Installer et démarrer Airflow avec Docker Compose | [docker-compose.yaml](../docker-compose.yaml) ([explication](script/docker_compose.md)) ; [.env.example](../.env.example) ; commandes dans le [README](../README.md#démarrage) ; démarrage observé : [réponses, section 6](reponses_questions.md#section-6--initialiser-puis-démarrer-airflow) |
 | Naviguer dans l'interface, interpréter les états | [réponses, section 8](reponses_questions.md#section-8--explorer-les-vues-principales) (Q4, Q5) ; [example_bash_operator expliqué](script/example_bash_operator.md) |
-| Définir un DAG avec la TaskFlow API | [dags/00_prise_en_main.py](../dags/00_prise_en_main.py) ([explication](script/00_prise_en_main.md)) ; [réponses, section 10](reponses_questions.md#section-10--créer-un-premier-dag-minimal) (Q6, Q7) ; DAG SNCF *à venir (partie 4)* |
-| Dépendances et petites informations via XCom | *à venir (partie 4)* |
+| Définir un DAG avec la TaskFlow API | [dags/00_prise_en_main.py](../dags/00_prise_en_main.py) ([explication](script/00_prise_en_main.md)) ; [réponses, section 10](reponses_questions.md#section-10--créer-un-premier-dag-minimal) (Q6, Q7) ; [dags/sncf_services_gare.py](../dags/sncf_services_gare.py) ([explication](script/sncf_services_gare.md)) ; [réponses, section 13](reponses_questions.md#section-13--préparer-la-structure-du-dag) (Q11, Q12) |
+| Contrôler une source avant de la traiter | Tâche `check_api` de [dags/sncf_services_gare.py](../dags/sncf_services_gare.py) ; tests avec réponses simulées dans [tests/test_sncf_services_gare.py](../tests/test_sncf_services_gare.py) ; [réponses, section 14](reponses_questions.md#section-14--tâche-de-contrôle-de-lapi) (Q13) |
+| Extraire une source paginée de façon fiable | Tâche `extract_services` de [dags/sncf_services_gare.py](../dags/sncf_services_gare.py) (tri stable, arrêt sur la dernière page, écriture atomique) ; [réponses, section 15](reponses_questions.md#section-15--tâche-dextraction-paginée) (Q14, Q15) |
+| Nettoyer et normaliser des données | Tâche `transform_services` de [dags/sncf_services_gare.py](../dags/sncf_services_gare.py) (clé métier, photographie datée, Parquet) ; [réponses, section 16](reponses_questions.md#section-16--tâche-de-transformation) (Q16, Q17) |
+| Contrôler la qualité avant de charger | Tâche `check_quality` de [dags/sncf_services_gare.py](../dags/sncf_services_gare.py) ; [réponses, section 17](reponses_questions.md#section-17--tâche-de-contrôle-qualité) (Q18) |
+| Charger dans SQLite de façon rejouable | Tâche `load_sqlite` de [dags/sncf_services_gare.py](../dags/sncf_services_gare.py) (fait + deux agrégats, `if_exists="replace"`, `closing`) ; [scripts/inspecter_base.py](../scripts/inspecter_base.py) ([explication](script/inspecter_base.md)) ; [réponses, section 18](reponses_questions.md#section-18--tâche-de-chargement-sqlite) (Q19, Q20) |
+| Modéliser les données (MCD, MLD, MPD) | [docs/modelisation_donnees.md](modelisation_donnees.md) ; MPD normalisé [docs/modele/mpd_normalise.sql](modele/mpd_normalise.sql), éprouvé par [scripts/verifier_modele.py](../scripts/verifier_modele.py) ([explication](script/verifier_modele.md)) |
+| Valider un résultat métier | Tâche `validate_business_result` de [dags/sncf_services_gare.py](../dags/sncf_services_gare.py) ; [réponses, section 19](reponses_questions.md#section-19--tâche-de-validation-métier) ; requêtes SQL du [notebook 02](../notebooks/02_requetes_metier_sqlite.ipynb) |
+| Tester un pipeline sans ses dépendances | [tests/test_sncf_services_gare.py](../tests/test_sncf_services_gare.py) ([explication](script/test_sncf_services_gare.md)) ; rapport, section « Les tests du DAG » (carte, séquence, `with`) |
+| Dépendances et petites informations via XCom | Fin du corps du DAG dans [dags/sncf_services_gare.py](../dags/sncf_services_gare.py) : dépendances déduites des arguments, une seule déclarée par `>>` ; seuls des chemins et un entier passent par XCom ; [réponses, section 20](reponses_questions.md#section-20--définir-les-dépendances) (Q21) ; `test_dependances_en_chaine` |
 | Planification, retries, journaux utiles | *à venir (parties 4 et 5)* |
-| Tâches relançables sans doublons | *à venir (partie 4)* |
+| Tâches relançables sans doublons | Extraction réécrite, déduplication, `if_exists="replace"` : [réponses, section 18](reponses_questions.md#section-18--tâche-de-chargement-sqlite) (Q19, empreintes égales sur deux runs) |
 
 ## Code et configuration
 
@@ -120,6 +138,25 @@ tâches `@task`, `dire_bonjour` puis `afficher_contexte`, écrivent dans
 les logs par un logger. La constante `DATASET_ID` donne le nom du jeu de
 données SNCF.
 
+### [dags/sncf_services_gare.py](../dags/sncf_services_gare.py)
+
+Explication détaillée : [docs/script/sncf_services_gare.md](script/sncf_services_gare.md)
+
+DAG du pipeline SNCF. Section 13 : constantes (URL de l'API, chemins
+absolus sous `/opt/airflow/data`), décorateur `@dag` (manuel,
+`catchup=False`, 2 relances espacées de 2 min), corps encore vide.
+`pandas` et `requests` sont importés dans les tâches, pas en tête du
+fichier (coût d'analyse mesuré). Section 14 : `check_api` demande une
+ligne à l'API, échoue si elle ne renvoie rien et passe `total_count` en
+XCom. Section 15 : `extract_services` lit jusqu'à 3 pages de 100 lignes
+triées par (gare, service), s'arrête à la dernière page, écrit le JSON
+brut de façon atomique et passe son **chemin** en XCom. Section 16 :
+`transform_services` reçoit ce chemin en argument, garde et renomme les
+trois colonnes, nettoie (`strip`, `upper`), ajoute `snapshot_date`,
+dédoublonne sur (`station_code`, `service_type`) et écrit un Parquet.
+Section 17 : `check_quality` évalue cinq règles bloquantes, les
+journalise et lève une exception si l'une échoue.
+
 ### [tests/test_dag_import.py](../tests/test_dag_import.py)
 
 Explication détaillée : [docs/script/test_dag_import.md](script/test_dag_import.md)
@@ -142,8 +179,17 @@ assignations, décorateurs…) sans répéter les docstrings.
 | [ci.md](script/ci.md) | `.github/workflows/ci.yml` | YAML, expressions `${{ }}`, bloc `run: \|`, `if/then/else` shell, variables `AIRFLOW__SECTION__CLÉ` |
 | [docker_compose.md](script/docker_compose.md) | `docker-compose.yaml` | ancres `&`/`*` et fusion `<<:`, `${VAR:-défaut}`, volumes, `depends_on` avec conditions, healthcheck, `$$` dans un script bash, profils |
 | [01_exploration_api_sncf.md](script/01_exploration_api_sncf.md) | `notebooks/01_exploration_api_sncf.ipynb` | intérêt d'un notebook, expression conditionnelle, boucle `while True` de pagination, `Counter` et expression génératrice, compréhension de dictionnaire, dépendance fonctionnelle avec `groupby` |
+| [02_requetes_metier_sqlite.md](script/02_requetes_metier_sqlite.md) | `notebooks/02_requetes_metier_sqlite.ipynb` | connexion en lecture seule, sous-requête, fonction de fenêtre, CTE, `RANK`, auto-jointure, requête paramétrée, `EXCEPT` |
+| [inspecter_base.md](script/inspecter_base.md) | `scripts/inspecter_base.py` | `sqlite_master`, empreinte d'une table triée, requête paramétrée et nom de table |
+| [verifier_modele.md](script/verifier_modele.md) | `scripts/verifier_modele.py` | base en mémoire, `executescript`, `ATTACH`, `PRAGMA foreign_key_check`, insertions fautives attendues |
+| [resumer_logs.md](script/resumer_logs.md) | `scripts/resumer_logs.py` | logs JSON d'Airflow 3, nom préfixé du logger du DAG, `error_detail`, UTC → Paris |
+| [test_sncf_services_gare.md](script/test_sncf_services_gare.md) | `tests/test_sncf_services_gare.py` | fixture pytest, comparaison de dates avec fuseau, chargement d'un fichier comme module, `ast`, ensembles `\|=` et `&`, `unittest.mock` (`patch` en détail, `MagicMock`, `side_effect`), `python_callable`, `parametrize`, fausse API avec `nonlocal`, `monkeypatch` et `tmp_path`, `caplog`, `with` à deux contextes, fichier brut fabriqué |
+| [sncf_services_gare.md](script/sncf_services_gare.md) | `dags/sncf_services_gare.py` | chaînes concaténées sur deux lignes, `Path` et l'opérateur `/`, docstring de constante, paramètres de `@dag`, `timedelta`, imports dans les tâches ; `check_api` : `params`, `timeout`, `raise_for_status`, `.get` avec défaut, `raise`, `return` vers XCom, `limit=1` mesuré ; `extract_services` : `limit`/`offset`, `for … else`, `order_by`, `extend`, annotations, écriture atomique (`replace`), `>>`, `ORDER_BY` envoyé au serveur, bibliothèque `json`, où naissent les XCom ; `transform_services` : méthodes pandas et équivalents SQL, nettoyer avant de dédoublonner, `df.info()` qui renvoie `None`, `XComArg` et `type: ignore` |
 | [00_prise_en_main.md](script/00_prise_en_main.md) | `dags/00_prise_en_main.py` | décorateurs `@dag` et `@task`, fonctions imbriquées, constante de module, logger et `%s`, appel qui déclare une tâche sans l'exécuter, `>>` |
 | [example_bash_operator.md](script/example_bash_operator.md) | DAG d'exemple d'Airflow (dans l'image, pas dans le dépôt) | `with DAG(...)`, arguments nommés, opérateurs `>>`, boucle `for` qui crée des tâches, f-string et modèle Jinja `{{ }}`, XCom multiples, `dag=dag` hors du bloc `with` |
+| [generer_rendu.md](script/generer_rendu.md) | `scripts/generer_rendu.py` | rôle, usage, déroulé ; Word piloté par COM depuis WSL ; fonction imbriquée, opérateur morse `:=`, insertion XML dans un `.docx`, `split` et `%`, dossier temporaire `with`, `argparse` |
+| [capturer_preuve.md](script/capturer_preuve.md) | `scripts/capturer_preuve.sh` | rôle, usage, déroulé ; `set -uo pipefail`, `$?`, *here-string*, `${PWD/#$HOME/~}`, chemin relatif au script (`readlink -f "$0"`), pourquoi pas `set -e` |
+| [rendre_preuves.md](script/rendre_preuves.md) | `scripts/rendre_preuves.py` | rôle, usage, déroulé ; style Windows Terminal / Ubuntu ; lignes en morceaux colorés, `partition`, alias de types, dessin Pillow |
 | [test_dag_import.md](script/test_dag_import.md) | `tests/test_dag_import.py` | imports, constante calculée avec `Path`, fonction annotée, `if` avec sortie anticipée, décorateur, `assert` |
 
 ## Documentation
@@ -155,5 +201,6 @@ assignations, décorateurs…) sans répéter les docstrings.
 | [plan_de_developpement.md](plan_de_developpement.md) | Périmètre, mode de travail, découpage en issues, calendrier |
 | [reponses_questions.md](reponses_questions.md) | Réponses Q1 à Q35, appuyées sur des observations réelles |
 | [latex/rapport.tex](latex/rapport.tex) | Rapport technique court avec schémas TikZ et glossaire (compilé en PDF à la clôture) |
+| [latex/annexe_pandas.tex](latex/annexe_pandas.tex) | Annexe D du rapport : opérations pandas dessinées sur un extrait réel de 7 lignes, avec la requête SQL équivalente (vérifiée sur SQLite) |
 | [captures/](captures/) | Captures d'écran : [connexion](captures/s07_connexion.png), [accueil](captures/s07_accueil.png), [runs](captures/s08_runs.png), [grille](captures/s08_grille_apercu.png), [graphe](captures/s08_graphe.png), [détails](captures/s08_details.png), [graphe du DAG de prise en main](captures/s10_graphe_termine.png), [Gantt](captures/s10_gantt.png) ; Graph View à venir (section 21) |
 | [comptes_rendus/](comptes_rendus/) | Comptes rendus de jalons |

@@ -1,0 +1,13 @@
+# 17/12/2026 14:04:58 CET | code de sortie : 0 | avertissements FERNET_KEY masqués : 0
+alaugier@GIGABYTE:~/projets/data_eng/tp_airflow_sncf$ docker compose exec airflow-scheduler airflow tasks states-for-dag-run sncf_services_gare 'manual__2026-12-17T13:04:38.815784+00:00' -o plain; ls -li --time-style=+%H:%M:%S data/
+dag_id              logical_date    task_id                   state    start_date                        end_date
+sncf_services_gare                  check_api                 success  2026-12-17T13:04:40.303054+00:00  2026-12-17T13:04:41.334997+00:00
+sncf_services_gare                  extract_services          success  2026-12-17T13:04:42.138148+00:00  2026-12-17T13:04:43.377260+00:00
+sncf_services_gare                  transform_services        success  2026-12-17T13:04:44.324157+00:00  2026-12-17T13:04:45.819582+00:00
+sncf_services_gare                  check_quality             success  2026-12-17T13:04:46.715866+00:00  2026-12-17T13:04:47.089036+00:00
+sncf_services_gare                  load_sqlite               success  2026-12-17T13:04:47.867763+00:00  2026-12-17T13:04:48.264269+00:00
+sncf_services_gare                  validate_business_result  success  2026-12-17T13:04:48.963179+00:00  2026-12-17T13:04:49.252637+00:00
+total 80
+472494 -rw-rw-r-- 1 alaugier root  7509 14:04:45 services_gare_clean.parquet
+472491 -rw-rw-r-- 1 alaugier root 28235 14:04:43 services_gare_raw.json
+472498 -rw-r--r-- 1 alaugier root 40960 14:04:48 sncf_services_gare.db

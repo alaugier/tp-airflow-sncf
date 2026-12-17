@@ -1,0 +1,17 @@
+# 17/12/2026 15:19:07 CET | code de sortie : 0 | avertissements FERNET_KEY masqués : 0
+alaugier@GIGABYTE:~/projets/data_eng/tp_airflow_sncf$ docker compose exec airflow-scheduler airflow tasks states-for-dag-run sncf_services_gare 'manual__2026-12-17T14:14:42.643743+00:00' -o plain; ls logs/dag_id=sncf_services_gare/run_id=manual__2026-12-17T14:14:42.643743+00:00/task_id=check_quality/; ls logs/dag_id=sncf_services_gare/run_id=manual__2026-12-17T14:14:42.643743+00:00/; ls -li --time-style=+%H:%M:%S data/sncf_services_gare.db
+dag_id              logical_date    task_id                   state            start_date                        end_date
+sncf_services_gare                  check_api                 success          2026-12-17T14:14:43.044867+00:00  2026-12-17T14:14:43.687492+00:00
+sncf_services_gare                  extract_services          success          2026-12-17T14:14:43.965249+00:00  2026-12-17T14:14:44.997742+00:00
+sncf_services_gare                  transform_services        success          2026-12-17T14:14:45.174580+00:00  2026-12-17T14:14:46.276785+00:00
+sncf_services_gare                  check_quality             failed           2026-12-17T14:18:50.057683+00:00  2026-12-17T14:18:50.746544+00:00
+sncf_services_gare                  load_sqlite               upstream_failed  2026-12-17T14:18:51.057275+00:00  2026-12-17T14:18:51.057275+00:00
+sncf_services_gare                  validate_business_result  upstream_failed  2026-12-17T14:18:52.125335+00:00  2026-12-17T14:18:52.125335+00:00
+attempt=1.log
+attempt=2.log
+attempt=3.log
+task_id=check_api
+task_id=check_quality
+task_id=extract_services
+task_id=transform_services
+472142 -rw-r--r-- 1 alaugier root 40960 14:34:31 data/sncf_services_gare.db

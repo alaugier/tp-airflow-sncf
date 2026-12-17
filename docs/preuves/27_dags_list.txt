@@ -1,0 +1,8 @@
+# 17/12/2026 14:04:31 CET | code de sortie : 0 | avertissements FERNET_KEY masqués : 0
+alaugier@GIGABYTE:~/projets/data_eng/tp_airflow_sncf$ docker compose exec airflow-scheduler airflow dags list -B dags-folder; docker compose exec airflow-scheduler airflow dags list-import-errors
+dag_id             | fileloc                                 | owners  | is_paused | bundle_name | bundle_version
+===================+=========================================+=========+===========+=============+===============
+00_prise_en_main   | /opt/airflow/dags/00_prise_en_main.py   | airflow | False     | dags-folder | None          
+sncf_services_gare | /opt/airflow/dags/sncf_services_gare.py | airflow | False     | dags-folder | None          
+                                                                                                                 
+No data found

@@ -73,6 +73,7 @@ ne fonctionnent que dans la copie locale, pas sur GitHub.
 | **Parsing (analyse)** | Le DAG processor importe chaque fichier de `dags/` pour (re)construire les DAG : environ toutes les 30 s par fichier. Le code de premier niveau est donc réexécuté à chaque fois ; le corps des tâches, jamais | 10 |
 | **Scheduler** | Composant qui décide *quand* créer les DAG Runs et soumet les tâches prêtes à l'exécuteur | 3 |
 | **DAG processor** | Composant qui lit et parse les fichiers de `dags/`, puis enregistre les DAG dans la base de métadonnées. Si un fichier lève une exception, on obtient une *import error* | 3 |
+| **Erreur d'import (*import error*)** | Exception levée en important un fichier de `dags/` : le DAG n'est pas créé. Le DAG processor l'enregistre dans la base ; `airflow dags list-import-errors -l` la montre sans attendre ce passage | 21 |
 | **API server** | Sert l'interface web et l'API REST d'Airflow (port 8080). En Airflow 3, il remplace l'ancien *webserver* | 3 |
 | **Executor / CeleryExecutor** | Stratégie d'exécution des tâches. Avec Celery, les tâches passent par une file (Redis) et sont exécutées par un ou plusieurs *workers* | 3 |
 | **Worker** | Processus qui exécute réellement le code des tâches (`airflow-worker`) | 3 |
@@ -83,13 +84,19 @@ ne fonctionnent que dans la copie locale, pas sur GitHub.
 | **Cookie `_token` (`HttpOnly`)** | Après connexion par le formulaire, le navigateur reçoit son JWT dans un cookie `_token` qu'il renvoie à chaque appel d'API. `HttpOnly` interdit au JavaScript de la page de le lire, ce qui limite le vol de jeton | 7 |
 | **Pause** | Un DAG en pause n'est pas planifié. Le réactiver crée immédiatement le run de la dernière échéance (observé en section 8). Dans ce compose, un nouveau DAG est créé en pause (`DAGS_ARE_PAUSED_AT_CREATION`) : les 116 DAG d'exemple l'étaient au démarrage | 3, 6 |
 | **schedule** | Fréquence de déclenchement : `None` (manuel uniquement : la réactivation du DAG ne crée aucun run) ou une expression cron | 10, *à venir (23)* |
-| **start_date / catchup** | Date de début logique du DAG. Avec `catchup=True`, il rattrape tous les intervalles passés depuis cette date | *à venir (13)* |
+| **start_date / catchup** | Date de début du calendrier du DAG. Avec `catchup=True`, il rattrape tous les intervalles passés depuis cette date : 349 runs pour un DAG quotidien démarré le 01/01/2026 (calculé avec la *timetable* d'Airflow). Valeur par défaut d'Airflow 3 : `False` (`scheduler.catchup_by_default`) | 13 |
+| **default_args** | Paramètres du `@dag` appliqués à chaque tâche : ici `retries=2`, `retry_delay` de 2 min | 13 |
+| **raise_for_status** | Méthode de `requests` qui lève une erreur si le code HTTP vaut 400 ou plus. Ne voit pas une réponse 200 vide : mesuré, l'API SNCF renvoie 200 et `total_count: 0` quand rien ne correspond (Q13) | 14 |
+| **XCom (taille)** | Ce que renvoie une tâche est stocké dans la base de métadonnées : réservé aux petites valeurs (un compte, un chemin). Mesuré : 42 octets pour le chemin du JSON brut, contre 28 235 pour les données (Q14) | 15 |
+| **`patch`** (`unittest.mock`) | Remplace un nom (ici `requests.get`) **là où il est cherché à l'appel**, le temps d'un bloc `with`, puis remet l'original, même en cas d'erreur | 14, 15 |
+| **Mock** (`unittest.mock`) | Objet factice qui remplace une dépendance pendant un test (ici `requests.get`) : on teste la logique de la tâche sans réseau, y compris des cas rares comme une réponse vide | 14 |
+| **Code de premier niveau** | Code d'un fichier de DAG hors des fonctions de tâche (imports, constantes) : réexécuté à chaque analyse. Mesuré : pandas et requests importés en tête font passer l'analyse de 0,05 s à 0,08 à 0,12 s | 13 |
 | **Data interval / logical date** | Période de données traitée par un DAG Run, distincte du moment où il s'exécute | *à venir (23)* |
-| **Opérateur `>>`** | Déclare une dépendance : `a >> b` = b après a | 8 |
+| **Opérateur `>>`** | Déclare une dépendance : `a >> b` = b après a. Fonctionne aussi entre deux `XComArg` (`total_count >> raw_path`) ; n'ajoute qu'un ordre, aucune donnée n'est transmise. Seule dépendance explicite du DAG SNCF (Q21) | 8, 20 |
 | **BashOperator / EmptyOperator** | Opérateur qui lance une commande shell (le code de sortie 99 fait sauter la tâche) / opérateur qui ne fait rien, utilisé comme point de jonction | 8 |
 | **Modèle Jinja `{{ }}`** | Texte rempli par Airflow à l'exécution de chaque task instance (`{{ task_instance_key_str }}`), à ne pas confondre avec une f-string remplie par Python | 8 |
 | **Cron** | Notation d'un planning en 5 champs : minute, heure, jour du mois, mois, jour de la semaine. `0 0 * * *` = chaque jour à 00:00 | 8 |
-| **Retry** | Nouvelle tentative automatique d'une tâche en échec (`retries`, `retry_delay`) | *à venir (24)* |
+| **Retry** | Nouvelle tentative automatique d'une tâche en échec (`retries`, `retry_delay`). Mesuré en section 22 : avec `retries: 2`, `check_quality` est tentée 3 fois à 2 min d'intervalle, et le run échoue après 4 min 09 s. Chaque tentative a son log (`attempt=N.log`) | 22 |
 | **Sensor** | Tâche qui attend un événement (fichier présent, table disponible…) | support de cours |
 
 ## Concepts Docker
@@ -102,9 +109,11 @@ ne fonctionnent que dans la copie locale, pas sur GitHub.
 | **Docker Compose** | Outil qui décrit plusieurs conteneurs dans un fichier YAML ([`docker-compose.yaml`](../docker-compose.yaml)) et les démarre ensemble (`docker compose up`) | 3 |
 | **Service** | Entrée de `docker-compose.yaml` (`postgres`, `airflow-scheduler`…) qui donne un ou plusieurs conteneurs | 3 |
 | **Volume lié** (*bind mount*) | Dossier du poste monté dans le conteneur (`./dags:/opt/airflow/dags`). Les deux côtés voient les mêmes fichiers, qui survivent à la suppression du conteneur (expérience de la section 5) | 3, 5 |
+| **WORKDIR / dossier courant** | Dossier de départ des processus d'une image (`WORKDIR=/opt/airflow` pour l'image Airflow). Un chemin relatif (`./data`) se résout depuis lui, et non depuis l'emplacement du fichier : d'où les chemins absolus du DAG (Q11) | 13 |
+| **Clé Fernet** (`FERNET_KEY`) | Clé de chiffrement symétrique (AES + HMAC) avec laquelle Airflow chiffre les mots de passe des *connections* et les *variables* dans sa base. Le compose lit `${FERNET_KEY}` ; non définie dans `.env`, elle vaut une chaîne vide : Compose l'avertit (une fois par usage dans le YAML, 9 fois) et Airflow stocke ces secrets **en clair**. Clé générée au hasard dans `.env` le 16/12/2026 (44 caractères, jamais affichée) : l'avertissement a disparu | 14, 16 |
 | **Environnement virtuel (`.venv`)** | Dossier qui contient un Python et des paquets propres au projet, isolés du système. Ici : outils de la CI pour l'éditeur et les contrôles locaux, pas pour exécuter les DAG | 10 |
 | **Volume nommé** | Stockage géré par Docker (`tp_airflow_sncf_postgres-db-volume`). Il survit à `down` et est supprimé par `down -v` | 3, 6 |
-| **Inode** | Numéro qui identifie un fichier ou un dossier sur le disque. Un volume lié s'accroche à l'inode au démarrage du conteneur : si le dossier est supprimé puis recréé, le conteneur voit encore l'ancien (constaté en section 9, réparé par `docker compose restart`) | 9 |
+| **Inode** | Numéro qui identifie un fichier ou un dossier sur le disque. Un volume lié s'accroche à l'inode au démarrage du conteneur : si le dossier est supprimé puis recréé, le conteneur voit encore l'ancien (constaté en section 9, réparé par `docker compose restart`). Un inode qui change après un run prouve qu'un **nouveau** fichier a remplacé l'ancien (chargement atomique, section 19) | 9, 19 |
 | **Healthcheck** | Commande périodique qui déclare un conteneur `healthy` ou `unhealthy`, état affiché par `docker compose ps`. Les 7 services étaient `healthy` en 78 s | 3, 6 |
 | **Profil** | Service démarré seulement à la demande (`flower`, `airflow-cli`) | 3 |
 | **[`.env`](../.env)** | Fichier de variables lu automatiquement par Compose pour remplacer les `${...}` du YAML. Il n'est pas versionné ; son modèle [`.env.example`](../.env.example) l'est | 4 |
@@ -119,15 +128,44 @@ ne fonctionnent que dans la copie locale, pas sur GitHub.
 | **Grain** | Ce que représente *une ligne* d'une table (« un service dans une gare », « une gare »…). Il se traduit par une clé unique : (`trigramme`, `serviceattente`) pour la table de faits, 0 doublon mesuré | 12 |
 | **Table de faits / agrégat** | Table détaillée (`fact_services_gare`, 252 lignes) et tables résumées calculées à partir d'elle (`agg_*` : 202 gares, 6 types). Chaque agrégat redonne le total de la table de faits (252) | 12 |
 | **Double compte** (*fan-out*) | Erreur silencieuse quand on joint deux tables de grains différents. Jointure plusieurs-à-un (fait × agrégat par gare) : même nombre de lignes (252), mais le total d'une gare est recopié sur chacun de ses services, et la somme passe à 376. Jointure plusieurs-à-plusieurs (fait × fait sur le trigramme) : ce sont les lignes qui se multiplient (376 lignes) | 12 |
-| **Clé métier** | Colonnes qui identifient une ligne du point de vue métier, et qui servent à dédoublonner | *à venir (16)* |
+| **DataFrame** / **Series** | Tableau pandas en mémoire (colonnes nommées, lignes repérées par un index) / une seule colonne avec son index. Dessinés dans l'annexe D du rapport | 11, annexe D |
+| **Découper, appliquer, rassembler** (*split-apply-combine*) | Les trois étapes d'un `groupby` : un groupe par valeur de la clé, une fonction appliquée à chacun, une ligne par groupe dans le résultat | 12, annexe D |
+| **Jointure** (`merge`, `JOIN`) | Rapproche deux tables sur une clé commune. Plusieurs-à-un : même nombre de lignes, valeurs recopiées. Plusieurs-à-plusieurs : lignes multipliées | 12, annexe D |
+| **Auto-jointure** | Jointure d'une table avec elle-même, pour former des paires (services installés ensemble dans une gare : 62 paires) | annexe D |
+| **Fonction de fenêtre** | Agrégat SQL calculé par groupe mais renvoyé sur chaque ligne, sans regrouper : `COUNT(*) OVER (PARTITION BY trigramme)`. Équivalent pandas : `transform` | annexe D |
+| **Clé métier** | Colonnes qui identifient une ligne du point de vue métier, et qui servent à dédoublonner. Retenue : (`station_code`, `service_type`), un type de service dans une gare ; elle ne distingue pas deux équipements identiques (Q16) | 16 |
 | **Pagination** | Lecture d'une API par pages successives (`limit`, `offset`). API SNCF : 10 lignes par défaut, 100 au maximum, `offset + limit ≤ 10 000` | 11, *à venir (15)* |
-| **Tri stable** | Ordre déterministe (`order_by`) qui garantit que deux pages ne se chevauchent pas. Retenu : `order_by=trigramme, serviceattente` | 11, *à venir (15)* |
-| **Snapshot** (photographie) | État des données à une date (`snapshot_date`) | *à venir (16)* |
-| **Contrôle qualité** | Règles bloquantes vérifiées avant chargement (non vide, non nul, format, unicité) | *à venir (17)* |
-| **Full refresh** | Rechargement complet qui remplace la table (`if_exists="replace"`) | *à venir (18)* |
-| **Idempotence** | Rejouer une tâche ou un DAG avec la même entrée produit le même état final, sans doublons | énoncé |
-| **Parquet** | Format de fichier colonne, compressé et typé, adapté à l'analytique | *à venir (16)* |
-| **SQLite** | Base SQL contenue dans un seul fichier, sans serveur | *à venir (18)* |
+| **Tri stable** (ordre total) | Ordre déterministe (`order_by`) sur des colonnes **uniques ensemble**, sans ex æquo : deux appels rangent les lignes pareil, les pages se raccordent. Exploration : `trigramme, serviceattente` ; DAG, selon l'énoncé : `gare, serviceattente`. Équivalents, car gare ↔ trigramme est bijectif (202/202, mesuré). Ne protège pas d'une insertion entre deux pages (Q15) | 11, 15 |
+| **Inférence de type** (`dtype`) | pandas devine le type d'une colonne à la lecture. Mesuré : `read_json` transforme des codes « 001 », « 002 » en entiers 1, 2. `dtype=False` garde tout en texte | 16 |
+| **XComArg** | Ce que renvoie l'appel d'une tâche dans le corps du DAG : une référence vers l'XCom futur, pas la valeur. Passée en argument d'une autre tâche, elle crée la dépendance et sera remplacée par la valeur à l'exécution. Une tâche qui ne reçoit aucun `XComArg` n'a aucune tâche amont déduite (mesuré, Q21) | 16, 20 |
+| **API d'exécution (*Execution API*)** | Interface de l'api-server (`/execution/…`) par laquelle, dans Airflow 3, les tâches lisent et écrivent états et XCom : le worker n'accède pas directement à la base. Mesuré : un `POST /execution/xcoms/…` par retour, un `GET` par tâche aval | 21 |
+| **`upstream_failed`** (« Échec en amont ») | État d'une tâche qui ne s'exécute pas parce qu'une tâche amont a échoué. Elle n'a ni log ni effet : en section 22, `load_sqlite` n'a pas touché la base | 22 |
+| **Règle de déclenchement (`trigger_rule`)** | Condition de démarrage d'une tâche selon l'état de ses tâches amont. Par défaut `all_success` : toutes doivent avoir réussi | 22 |
+| **Clear (« Réinitialiser »)** | Remet des instances de tâche à zéro pour qu'Airflow les relance **dans le même run**. Options : En amont, En aval, Passé, Futur, uniquement les échouées. Le numéro d'essai continue (essai 4 en section 22) | 22 |
+| **`AirflowFailException`** | Exception d'Airflow (`airflow.sdk.exceptions`) qui fait échouer une tâche **sans relance** : adaptée à une erreur qui se reproduira à l'identique, comme un contrôle qualité. Mesuré en section 22 : 1 tentative et 6 s, au lieu de 3 tentatives et 4 min 09 s. N'hérite pas de `ValueError`. Alternative documentée, non appliquée | 17, 22 |
+| **`nunique` / `count` / `size`** | Valeurs distinctes / valeurs non nulles / lignes d'un groupe (SQL : `COUNT(DISTINCT c)`, `COUNT(c)`, `COUNT(*)`). La diversité se mesure avec `nunique` (Q20) | 18 |
+| **MCD / MLD / MPD** | Modèles conceptuel (entités, associations, cardinalités ; l'attribut **identifiant**), logique (relations, clés primaires et étrangères), physique (le SQL d'un SGBD précis). Voir [modelisation_donnees.md](modelisation_donnees.md) | 18 |
+| **Forme normale (1FN, 2FN, 3FN)** | Règles contre la redondance. 2FN : aucun attribut ne dépend d'une partie de la clé ; la table de faits ne la respecte pas (`station` dépend de `station_code` seul), choix de lecture analytique | 18 |
+| **Donnée dérivée** | Donnée recalculable depuis d'autres (les agrégats). La stocker crée un risque de divergence ; une **vue** la recalcule à la lecture | 18 |
+| **Tâches amont / aval** | Une tâche amont (*upstream*) doit finir avant la tâche considérée ; une tâche aval (*downstream*) l'attend. `task.upstream_task_ids` les liste dans le DAG chargé | 20 |
+| **Clé naturelle / clé technique** | Naturelle : identifiant issu des données (trigramme, libellé). Technique (*surrogate*) : numéro attribué par la base (`id_agence`). Avec une clé technique, il faut traduire les clés naturelles (dictionnaire ou jointure) pour remplir une table de jointure | 19 |
+| **Atomicité** | Une opération atomique a lieu entièrement ou pas du tout : un lecteur ne voit jamais d'état intermédiaire. Le chargement l'obtient en écrivant une base temporaire puis en la substituant d'un bloc (`Path.replace`) ; un rollback ne suffisait pas, car pandas valide chaque table (mesuré) | 19 |
+| **Cardinalité (MCD)** | Nombre minimal et maximal de participations d'une entité à une association (`1,n` : au moins une, plusieurs possibles). Le minimum 1 n'est imposé par aucune contrainte SQLite : il se contrôle par requête | 18, 19 |
+| **`*args` / `**kwargs`** | Dans une définition : ramassent les arguments positionnels (tuple) / nommés (dictionnaire) en trop. Dans un appel : déballent une liste / un dictionnaire en arguments. Voir le [mémento](commandes.md#python--args-et-kwargs) | 19 |
+| **CTE (`WITH … AS`)** | *Common table expression* : une requête nommée en tête d'une requête SQL, réutilisable ensuite comme une table | 19 |
+| **Fonction de fenêtre (`OVER`)** | Calcul sur un ensemble de lignes sans les fusionner : `RANK() OVER (ORDER BY …)` classe en donnant le même rang aux égalités, `SUM(…) OVER ()` totalise tout le résultat | 19 |
+| **Auto-jointure** | Jointure d'une table avec elle-même (deux alias), par exemple pour former les paires de services d'une même gare | 19 |
+| **Gestionnaire de contexte (`with`)** | Objet qui encadre un bloc de code : il prépare avant et nettoie après, même en cas d'exception. `closing(conn)` ferme la connexion ; `pytest.raises(ValueError)` vérifie qu'une `ValueError` est levée dans le bloc et l'attrape | 14 |
+| **Expression régulière** | Motif de recherche dans du texte (`[A-Z]{3}` : trois majuscules). `pytest.raises(..., match=...)` la cherche n'importe où dans le message de l'exception | 17 |
+| **Espion (test)** | Doublure qui appelle la vraie fonction et garde une trace de ses appels ou résultats ; sert à observer une tâche qui ne renvoie rien | 19 |
+| **Pagination par offset / par clé** | Par offset : « 100 lignes à partir du rang 200 » ; simple, mais les rangs glissent si les données changent entre deux appels (doublon, oubli). Par clé : « 100 lignes après la dernière clé lue » (`where gare > …`), insensible aux insertions | 15 |
+| **Écriture atomique** | Écrire dans un fichier temporaire puis le **renommer** (`Path.replace`) : le fichier final est toujours complet, ancien ou nouveau, jamais tronqué par une tâche interrompue | 15 |
+| **Snapshot** (photographie) | État des données à une date. `snapshot_date` note le jour de l'extraction, en heure de Paris : une **date**, pas un horodatage, pour que deux runs du même jour donnent la même valeur (Q17) | 16 |
+| **Contrôle qualité** | Règles **bloquantes** vérifiées avant chargement : non vide, non nul, format, unicité de la clé. Toutes évaluées, puis exception si au moins une échoue (Q18). Ne voient pas une ligne **manquante** : il faudrait comparer au volume annoncé par l'API | 17 |
+| **Full refresh** | Rechargement complet qui remplace la table (`if_exists="replace"`). Idempotent (mesuré : mêmes empreintes sur deux runs), mais sans historique, non atomique et sans contrainte (Q19) | 18 |
+| **Idempotence** | Rejouer une tâche ou un DAG avec la même entrée produit le même état final, sans doublons. Mesurée par l'empreinte du contenu des tables (`scripts/inspecter_base.py`) | énoncé, 15, 18 |
+| **Parquet** | Format de fichier en colonnes, compressé et typé, adapté à l'analytique. Mesuré : 7 509 octets pour les 252 lignes nettoyées, contre 28 235 pour le JSON brut | 16 |
+| **SQLite** | Base SQL contenue dans un seul fichier, sans serveur. `with sqlite3.connect()` valide ou annule la transaction mais **ne ferme pas** la connexion : `contextlib.closing` (mesuré) | 18 |
 
 ## Topographie des données
 

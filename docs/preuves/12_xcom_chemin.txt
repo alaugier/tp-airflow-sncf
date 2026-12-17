@@ -1,0 +1,9 @@
+# 16/12/2026 14:18:06 CET | code de sortie : 0 | avertissements FERNET_KEY masqués : 9
+alaugier@GIGABYTE:~/projets/data_eng/tp_airflow_sncf$ docker compose exec -T postgres psql -U airflow -d airflow -c "select x.task_id, x.value::text as valeur, octet_length(x.value::text) as octets from xcom x join dag_run r on r.id = x.dag_run_id where r.run_id = 'manual__2026-12-16T13:16:20.594450+00:00' order by 1;"; wc -c data/services_gare_raw.json
+     task_id      |                   valeur                   | octets 
+------------------+--------------------------------------------+--------
+ check_api        | 252                                        |      3
+ extract_services | "/opt/airflow/data/services_gare_raw.json" |     42
+(2 rows)
+
+28235 data/services_gare_raw.json

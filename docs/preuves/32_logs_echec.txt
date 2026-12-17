@@ -1,0 +1,31 @@
+# 17/12/2026 15:19:19 CET | code de sortie : 0 | avertissements FERNET_KEY masqués : 0
+alaugier@GIGABYTE:~/projets/data_eng/tp_airflow_sncf$ .venv/bin/python scripts/resumer_logs.py 'manual__2026-12-17T14:14:42.643743+00:00' | sed -n '/== check_quality/,$p'
+== check_quality (attempt=1)
+  15:14:47 INFO    OK - dataset_not_empty
+  15:14:47 INFO    OK - station_not_null
+  15:14:47 INFO    OK - service_type_not_null
+  15:14:47 INFO    ECHEC - station_code_format
+  15:14:47 INFO    OK - business_key_unique
+  15:14:47 ERROR   Task failed with exception
+      ValueError: Contrôles en échec : ['station_code_format']
+      levée dans /opt/airflow/dags/sncf_services_gare.py:273 (check_quality)
+
+== check_quality (attempt=2)
+  15:16:49 INFO    OK - dataset_not_empty
+  15:16:49 INFO    OK - station_not_null
+  15:16:49 INFO    OK - service_type_not_null
+  15:16:49 INFO    ECHEC - station_code_format
+  15:16:49 INFO    OK - business_key_unique
+  15:16:49 ERROR   Task failed with exception
+      ValueError: Contrôles en échec : ['station_code_format']
+      levée dans /opt/airflow/dags/sncf_services_gare.py:273 (check_quality)
+
+== check_quality (attempt=3)
+  15:18:50 INFO    OK - dataset_not_empty
+  15:18:50 INFO    OK - station_not_null
+  15:18:50 INFO    OK - service_type_not_null
+  15:18:50 INFO    ECHEC - station_code_format
+  15:18:50 INFO    OK - business_key_unique
+  15:18:50 ERROR   Task failed with exception
+      ValueError: Contrôles en échec : ['station_code_format']
+      levée dans /opt/airflow/dags/sncf_services_gare.py:273 (check_quality)

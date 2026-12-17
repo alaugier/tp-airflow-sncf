@@ -1,0 +1,5 @@
+# 16/12/2026 12:01:40 CET | code de sortie : 0 | avertissements FERNET_KEY masqués : 27
+alaugier@GIGABYTE:~/projets/data_eng/tp_airflow_sncf$ for d in dags data plugins; do echo "$d  poste=$(stat -c %i $d)  conteneur=$(docker compose exec -T airflow-worker stat -c %i /opt/airflow/$d)"; done
+dags  poste=633404  conteneur=633404
+data  poste=633412  conteneur=633412
+plugins  poste=633723  conteneur=633723

@@ -1,0 +1,10 @@
+# 17/12/2026 09:14:57 CET | code de sortie : 0 | avertissements FERNET_KEY masqués : 0
+alaugier@GIGABYTE:~/projets/data_eng/tp_airflow_sncf$ docker compose exec -T airflow-scheduler airflow tasks states-for-dag-run sncf_services_gare manual__2026-12-17T08:12:06.519531+00:00 -o plain | awk 'NR==1 {print $3, $4; next} {print $2, $3}'; grep -ho '"event": *"[^"]*"' 'logs/dag_id=sncf_services_gare/run_id=manual__2026-12-17T08:12:06.519531+00:00/task_id=load_sqlite/attempt=1.log' | grep -E 'Chargé|Returned'
+task_id state
+check_api success
+extract_services success
+transform_services success
+check_quality success
+load_sqlite success
+"event":"Chargé dans /opt/airflow/data/sncf_services_gare.db : 252 faits, 202 gares, 6 types de service"
+"event":"Done. Returned value was: /opt/airflow/data/sncf_services_gare.db"

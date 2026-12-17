@@ -1,0 +1,9 @@
+# 17/12/2026 09:14:59 CET | code de sortie : 0 | avertissements FERNET_KEY masqués : 0
+alaugier@GIGABYTE:~/projets/data_eng/tp_airflow_sncf$ docker compose exec -T airflow-scheduler airflow dags list-runs sncf_services_gare -o plain | tr -s ' ' | cut -d' ' -f2,3 | head -3; ls -l --time-style=+%T data/sncf_services_gare.db; .venv/bin/python scripts/inspecter_base.py | grep empreinte
+run_id state
+manual__2026-12-17T08:13:29.334741+00:00 success
+manual__2026-12-17T08:12:06.519531+00:00 success
+-rw-r--r-- 1 alaugier root 40960 09:13:34 data/sncf_services_gare.db
+fact_services_gare : 252 lignes, empreinte a7b8f23dc5c0091b
+agg_services_par_gare : 202 lignes, empreinte 184037bcc062390a
+agg_services_par_type : 6 lignes, empreinte e5488270dbaf3d37

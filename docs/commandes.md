@@ -16,6 +16,9 @@ est complété à chaque partie.
 - [Docker Compose : démarrer, surveiller, arrêter](#docker-compose--démarrer-surveiller-arrêter)
 - [Airflow en ligne de commande](#airflow-en-ligne-de-commande)
 - [Qualité du code : lint, typage, tests](#qualité-du-code--lint-typage-tests)
+- [pandas : explorer, agréger et joindre un tableau](#pandas--explorer-agréger-et-joindre-un-tableau)
+- [Python : `*args` et `**kwargs`](#python--args-et-kwargs)
+- [SQLite en ligne de commande](#sqlite-en-ligne-de-commande)
 - [Git : versionner en local](#git--versionner-en-local)
 - [GitHub CLI : issues, PR, CI, release](#github-cli--issues-pr-ci-release)
 - [Publier une release](#publier-une-release)
@@ -23,6 +26,7 @@ est complété à chaque partie.
 - [Interroger l'API d'Airflow](#interroger-lapi-dairflow)
 - [Secrets aléatoires](#secrets-aléatoires)
 - [Rapport LaTeX](#rapport-latex)
+- [Rendu Word et preuves d'exécution](#rendu-word-et-preuves-dexécution)
 
 ## Lire les signes de la ligne de commande
 
@@ -101,6 +105,8 @@ et [.env](../.env) dans le dossier courant.
 | `stat -c %i dags` / `docker compose exec airflow-worker stat -c %i /opt/airflow/dags` | Numéro d'inode du dossier sur le poste / dans le conteneur. S'ils diffèrent, le volume est accroché à un ancien dossier (section 9) |
 | `docker compose ps --format '{{.Service}}\t{{.Status}}'` | État de chaque service sur une ligne. `--format` reçoit un modèle Go : `{{.Champ}}` insère un champ, `\t` une tabulation |
 | `docker inspect -f '{{.Name}} {{.HostConfig.RestartPolicy.Name}} {{.State.StartedAt}}' $(docker compose ps -aq)` | Pour chaque conteneur du projet (`ps -aq` : identifiants seuls, `-a` : y compris arrêtés), sa politique de redémarrage et son heure de démarrage (UTC). Explique pourquoi la pile repart seule au démarrage de WSL : politique `always` |
+| `docker image inspect apache/airflow:3.3.2 -f '{{.Config.WorkingDir}}'` | Dossier courant par défaut des processus de l'image (`/opt/airflow`) : explique où se résout un chemin relatif (Q11) |
+| `docker compose logs --since 3m airflow-dag-processor \| grep sncf_services_gare.py` | Statistiques d'analyse du DAG processor sur les 3 dernières minutes (`--since`) : durée de la dernière analyse et heure (UTC) |
 | `uptime -s` | Heure de démarrage de la machine (ici WSL), à comparer avec `StartedAt` |
 | `docker compose restart` | Redémarre les services sans les recréer ; rattache les volumes liés aux dossiers actuels |
 | `docker volume ls` | Liste les volumes nommés (`tp_airflow_sncf_postgres-db-volume`) |
@@ -123,8 +129,17 @@ installé que dans les conteneurs.
 |---|---|
 | `airflow version` | Version d'Airflow (3.3.2) |
 | `airflow dags list` | DAG connus. `-o json` donne une sortie exploitable par un script |
+| `airflow dags report` | Durée d'analyse de chaque fichier de DAG, nombre de DAG et de tâches. Lance une analyse dans un processus neuf : la durée inclut tous les imports du fichier |
 | `airflow dags list-import-errors` | Fichiers de `dags/` qui ne s'importent pas (*No data found* = aucun) : **à lancer après chaque modification d'un DAG** |
+| `airflow dags list-import-errors -l` | Analyse **sur le moment** les fichiers de `dags/`, sans lire la base : l'erreur apparaît en quelques secondes, avec sa trace complète. Code de sortie 1 s'il y a une erreur (mesuré), donc utilisable dans un script ou une CI |
+| `airflow dags list -B dags-folder` | Seulement les DAG de notre dossier : écarte les DAG d'exemple (`-B example_dags`) |
+| `airflow dags show sncf_services_gare \| grep -- '->'` | Analyse le fichier et décrit le graphe au format DOT (Graphviz) ; `grep -- '->'` ne garde que les arêtes, une par dépendance. `--` indique à `grep` que `'->'` est un motif, pas une option |
 | `airflow dags trigger <dag_id>` | Déclenche un DAG Run manuel (`manual__…`) |
+| `airflow tasks clear <dag_id> -t '^check_quality$' -d -y` | Réinitialise une tâche et ses tâches aval (`-d`), sans confirmation (`-y`). Sélectionne les runs par **dates** (`-s`, `-e`), pas par `run_id` : pour relancer un run précis, l'interface (bouton ↻, Maj + C) est plus sûre |
+| `airflow dags reserialize -B dags-folder` | Analyse les fichiers et enregistre les DAG en base **tout de suite**, sans attendre le passage du DAG processor (300 s pour un nouveau fichier) |
+| `airflow dags delete <dag_id> -y` | Supprime un DAG et son historique de la base (ici la copie d'essai : « Removed 14 record(s) »). Ne supprime pas le fichier |
+| `airflow dags state <dag_id> '<run_id>'` | État d'un run : `queued`, `running`, `success`, `failed`. Dans une boucle, permet d'attendre la fin du run |
+| `airflow tasks states-for-dag-run <dag_id> '<run_id>' -o plain` | État, début et fin de chaque tâche d'un run |
 | `airflow tasks test <dag_id> <task_id>` | Exécute une seule tâche sans l'enregistrer en base, pour la mise au point *(à venir)* |
 | `airflow config get-value core executor` | Lit une valeur de configuration effective (`CeleryExecutor`) |
 | `airflow users list` | Comptes de l'interface et leurs rôles (`airflow`, Admin) |
@@ -135,6 +150,17 @@ installé que dans les conteneurs.
 | `airflow config get-value core dag_discovery_safe_mode` | `True` : le DAG processor ignore les fichiers qui ne contiennent pas les mots `airflow` et `dag` |
 | `airflow config get-value core dags_folder` | Dossier où Airflow cherche les DAG (`/opt/airflow/dags`) |
 | `airflow dags list-runs <dag_id>` | DAG Runs du DAG : `run_id`, état, date logique, début, fin |
+
+### Logs des tâches
+
+| Commande | Rôle |
+|---|---|
+| `docker compose logs airflow-apiserver --since <début> --until <fin> \| grep xcoms` | Appels des tâches à l'API d'exécution pour les XCom : `POST` = écriture d'un retour, `GET` = lecture par la tâche aval |
+| `docker compose exec postgres psql -U airflow -d airflow -c "select task_id, key, value from xcom where run_id='<run>'"` | Les XCom d'un run, lus directement dans la base de métadonnées |
+| `docker compose exec postgres psql -U airflow -d airflow -At -c "select version_number, created_at from dag_version where dag_id='<dag>' order by 1 desc"` | Versions du DAG enregistrées. Modifier le corps d'une tâche sans changer le graphe ne crée pas de version (mesuré en section 22) |
+| `dmesg \| grep "Time jumped backwards"` | Reculs de l'horloge de WSL (resynchronisation avec Windows). Explique des horodatages Airflow incohérents, par exemple une tâche qui finit avant d'avoir commencé |
+| `ls logs/dag_id=sncf_services_gare/run_id=<run>/task_id=*/` | Un fichier `attempt=N.log` par tentative de tâche, monté depuis le conteneur. Format JSON, un événement par ligne |
+| `.venv/bin/python scripts/resumer_logs.py [run_id]` | Messages de notre code et erreurs de chaque tâche du run (dernier run par défaut), en heure de Paris. Voir [la page du script](script/resumer_logs.md) |
 
 ## Qualité du code : lint, typage, tests
 
@@ -149,10 +175,181 @@ Les mêmes vérifications que la CI ([ci.yml](../.github/workflows/ci.yml)),
 | `pytest -q` | Lance les tests de [tests/](../tests/), dont l'import des DAG |
 | `python3 -m venv .venv && .venv/bin/pip install ...` | Crée un environnement virtuel isolé, puis y installe les paquets avec pip (fait en section 10 : 59 s, 663 Mo) |
 | `source .venv/bin/activate` / `deactivate` | Active l'environnement : `python`, `ruff`, `mypy`, `pytest` sont alors ceux du `.venv`. Sans activation, on peut écrire `.venv/bin/ruff` |
+| `pytest -q tests/test_sncf_services_gare.py` / `pytest -q tests/fichier.py::test_nom` | Lance un seul fichier de tests, ou un seul test (`::` sépare le fichier du nom du test) |
 | `AIRFLOW_HOME=$PWD/.venv/airflow_home AIRFLOW__CORE__LOAD_EXAMPLES=False pytest -v` | Lance les tests avec une configuration Airflow jetable, placée dans le `.venv`. `VAR=valeur commande` ne définit la variable que pour cette commande |
 | `.venv/bin/jupyter nbconvert --to notebook --execute --inplace <notebook>.ipynb` | Exécute un notebook de haut en bas, sans interface, et enregistre les sorties dans le fichier (`--inplace`) |
 | `ruff check .` / `ruff format notebooks/` | ruff contrôle et formate aussi les cellules de code des `.ipynb` |
 | `pip install "apache-airflow==3.3.2" --constraint <url constraints-3.13.txt>` | Installe Airflow avec les versions de dépendances testées par l'équipe Airflow |
+
+## pandas : explorer, agréger et joindre un tableau
+
+pandas manipule des tableaux en mémoire (`DataFrame`) depuis Python, dans
+le notebook comme dans le DAG. Ce ne sont pas des commandes du shell :
+elles s'écrivent dans une cellule du notebook ou dans le code de la tâche.
+L'[annexe D du rapport](latex/annexe_pandas.tex) dessine chacune de ces
+opérations sur un extrait réel de 7 lignes, avec la requête SQL
+équivalente. Chaque équivalence a été vérifiée sur SQLite.
+
+### Lire la syntaxe
+
+| Syntaxe | Ce qu'elle veut dire |
+|---|---|
+| `df["gare"]` | Une colonne : une `Series` (valeurs + index) |
+| `df[["gare", "trigramme"]]` | Plusieurs colonnes : la liste intérieure est **la liste des noms**, le résultat reste un `DataFrame` |
+| `df[df["trigramme"] == "NMS"]` | Filtre : `df["trigramme"] == "NMS"` donne une Series de booléens, et `df[...]` garde les lignes à `True` |
+| `df.loc[[7, 11]]` | Lignes choisies par leur **étiquette** d'index (et non leur position) |
+| `nom=("colonne", "fonction")` | *Agrégation nommée* dans `agg` : crée la colonne `nom` en appliquant `fonction` à `colonne` dans chaque groupe |
+| `(df.groupby(...)` ↵ `.agg(...))` | Chaînage de méthodes : chaque `.methode()` s'applique au résultat de la précédente. Les parenthèses extérieures permettent d'aller à la ligne |
+
+### Méthodes utilisées
+
+| Méthode | Rôle | Équivalent SQL | Vu en |
+|---|---|---|---|
+| `pd.DataFrame(records)` | Construit un tableau à partir d'une liste de dictionnaires (un dictionnaire = une ligne) | `CREATE TABLE` + `INSERT` | 11 |
+| `df.shape`, `len(df)` | Dimensions `(lignes, colonnes)` ; nombre de lignes | `SELECT COUNT(*)` | 11, annexe D |
+| `df.isna().sum()` | Nombre de valeurs vides par colonne | `COUNT(*) - COUNT(col)` | 11 |
+| `df.rename(columns={"gare": "station"})` | Renomme des colonnes (dictionnaire ancien → nouveau) | `SELECT gare AS station` | 11, 16 |
+| `df["col"].value_counts()` | Nombre de lignes par valeur, du plus fréquent au moins fréquent | `GROUP BY col` + `COUNT(*)` + `ORDER BY` | 11 |
+| `df["col"].unique()` / `.nunique()` | Valeurs distinctes / leur nombre | `SELECT DISTINCT` / `COUNT(DISTINCT col)` | 11 |
+| `df.groupby(cles, as_index=False).agg(...)` | Découpe en groupes (un par valeur de `cles`), applique les agrégations, rassemble une ligne par groupe. `as_index=False` garde les clés en colonnes | `GROUP BY cles` | 11, 12, 18 |
+| `size` / `count` / `nunique` | Dans `agg` : toutes les lignes / les valeurs non vides / les valeurs distinctes | `COUNT(*)` / `COUNT(col)` / `COUNT(DISTINCT col)` | 12, 18 |
+| `df.duplicated(cles).sum()` | Nombre de lignes dont la combinaison `cles` est déjà apparue plus haut (`keep="first"`) | `SUM(c - 1)` sur `GROUP BY cles` | 12, 17 |
+| `df.merge(autre, on=cles)` | Jointure : ajoute à chaque ligne les colonnes de la ligne de `autre` qui a la même clé. `how="inner"` par défaut ; `validate="many_to_one"` lève une erreur si la clé n'est pas unique à droite | `JOIN autre ON ...` | 12 |
+| `df.groupby(cle)["col"].transform("size")` | Calcule une valeur par groupe et la renvoie **sur chaque ligne** du groupe : même nombre de lignes, une colonne en plus. Remplace la jointure fait × agrégat | `COUNT(*) OVER (PARTITION BY cle)` (fonction de fenêtre) | annexe D |
+| `df.merge(df, on="trigramme")` puis filtre `a < b` | Jointure d'une table avec elle-même : forme les paires de services d'une même gare (62 paires) | `JOIN df AS b ON ... AND a.s < b.s` | annexe D |
+| `df.sort_values(["a", "b"])` | Trie les lignes | `ORDER BY a, b` | 11 |
+| `df["col"].str.fullmatch(r"[A-Z]{3}")` | Teste chaque valeur contre une expression régulière, sur toute la chaîne | `GLOB '[A-Z][A-Z][A-Z]'` (SQLite) | 11, 17 |
+| `df.to_sql("table", conn, if_exists="replace", index=False)` | Écrit le tableau dans une base SQL, en remplaçant la table | `DROP TABLE` + `CREATE TABLE` + `INSERT` | 18 |
+| `pd.read_sql("SELECT ...", conn)` | Exécute une requête et renvoie le résultat en `DataFrame` | — | 19, annexe D |
+
+### Pièges mesurés
+
+- `count` compte des **lignes non vides**, pas des valeurs distinctes : sur
+  la table de faits, `df["trigramme"].count()` donne 252, alors qu'il y a
+  202 gares (`nunique`).
+- Un `merge` entre deux grains différents **recopie** les valeurs : la
+  jointure garde 252 lignes, mais la somme de `nb_services` passe de 252 à
+  376. Aucune erreur n'est levée. La colonne recopiée sert à filtrer ou
+  à calculer ligne par ligne, pas à être additionnée.
+- Si la clé n'est unique d'aucun côté, ce sont les **lignes** qui se
+  multiplient (fait × fait sur le trigramme : 376 lignes).
+  `validate="many_to_one"` arrête ce cas par une `MergeError`.
+- `value_counts` ne départage pas les ex æquo : pour un ordre stable,
+  trier ensuite avec `sort_values`.
+
+## Python : `*args` et `**kwargs`
+
+Dans la définition d'une fonction, `*` et `**` **ramassent** les
+arguments en trop ; dans un appel, ils **déballent** une collection en
+arguments. Les noms `args` et `kwargs` sont une convention : seules les
+étoiles comptent.
+
+| Syntaxe | Dans une définition | Dans un appel |
+|---|---|---|
+| `*args` | Ramasse les arguments **positionnels** en trop dans un **tuple** | `f(*liste)` déballe une liste ou un tuple : chaque élément devient un argument positionnel |
+| `**kwargs` | Ramasse les arguments **nommés** (`nom=valeur`) en trop dans un **dictionnaire** | `f(**dico)` déballe un dictionnaire : chaque clé devient un nom d'argument |
+
+Exemple exécuté (17/12/2026) :
+
+```python
+def montrer(*args, **kwargs):
+    print("args   =", args)
+    print("kwargs =", kwargs)
+
+montrer("base.db", 10, mode="ro", timeout=5)
+# args   = ('base.db', 10)
+# kwargs = {'mode': 'ro', 'timeout': 5}
+
+def additionner(a, b, c):
+    return a + b + c
+
+additionner(*[1, 2, 3])                 # 6 : comme additionner(1, 2, 3)
+additionner(**{"a": 1, "b": 2, "c": 3}) # 6 : comme additionner(a=1, b=2, c=3)
+```
+
+Usage dans le TP : **transmettre sans connaître**. Une fonction qui en
+remplace une autre (espion, panne simulée) reçoit tout ce qu'on lui passe
+et le transmet tel quel à la vraie :
+
+```python
+def espion(*args, **kwargs):          # ramasse : (requête, conn) et {"params": (10,)}
+    resultat = original(*args, **kwargs)  # déballe : même appel que la tâche
+    lus.append(resultat)
+    return resultat
+```
+
+Appelée par `pd.read_sql_query(query, conn, params=(TOP_N,))`, elle
+reçoit 2 arguments positionnels et `['params']` en nommé (mesuré).
+
+Ordre imposé dans une définition : `def f(a, b, *args, c=0, **kwargs)`.
+Un paramètre placé **après** `*args` (ici `c`) ne peut être passé que
+par son nom.
+
+## SQLite en ligne de commande
+
+### Installer le client (WSL Ubuntu)
+
+```bash
+sudo apt install sqlite3      # paquet Ubuntu 24.04 : SQLite 3.45.1
+sqlite3 --version
+```
+
+Installé par l'apprenant le 17/12/2026 (paquet `3.45.1-1ubuntu2.12`).
+Les commandes ci-dessous ont d'abord été testées sur la vraie base avec
+ce même paquet extrait sans installation (`apt-get download sqlite3`,
+puis `dpkg -x`), puis avec le client installé (preuve 25).
+
+Sans installer : `python3 -m sqlite3 base.db` (Python 3.12 et plus)
+ouvre un shell qui accepte le SQL, mais aucune commande à point sauf
+`.help`, `.quit` et `.version`.
+
+### Ouvrir la base
+
+| Commande | Rôle |
+|---|---|
+| `sqlite3 data/sncf_services_gare.db` | Ouvre le shell sur la base, en lecture-écriture (`.databases` affiche `r/w`). **Attention** : si le fichier n'existe pas, SQLite le crée vide (une faute de frappe donne une base vide, sans erreur) |
+| `sqlite3 -readonly data/sncf_services_gare.db` | Ouvre en lecture seule : une écriture échoue (`attempt to write a readonly database`, mesuré). Conseillé sur un livrable |
+| `.open --readonly data/sncf_services_gare.db` | Depuis le shell : change de base |
+| `.databases` | Affiche la base ouverte et son mode (`r/o` en lecture seule) |
+| `sqlite3 -readonly -header -column base.db "SELECT …"` | Exécute une requête et rend la main, sans entrer dans le shell |
+| `.quit` (ou Ctrl-D) | Quitte |
+
+### Commandes à point (propres au shell sqlite3)
+
+Elles commencent par un point, **sans** point-virgule final ; les
+requêtes SQL, elles, se terminent par `;`.
+
+| Commande | Rôle |
+|---|---|
+| `.tables` | Liste les tables |
+| `.schema agg_services_par_type` | Affiche le `CREATE TABLE` d'une table (toutes sans argument) |
+| `.headers on` | Affiche le nom des colonnes |
+| `.mode column` | Aligne le résultat en colonnes (autres : `box`, `csv`, `markdown`) |
+| `.help` | Liste toutes les commandes à point |
+
+### Requêtes utiles sur la base du TP
+
+```sql
+-- Les champs d'une table : nom, type, NOT NULL, valeur par défaut, clé primaire
+PRAGMA table_info(fact_services_gare);
+
+-- Les types de service, du plus répandu au plus rare
+SELECT * FROM agg_services_par_type ORDER BY station_count DESC;
+
+-- Les gares les plus diverses
+SELECT station, station_code, service_type_count
+FROM agg_services_par_gare
+WHERE service_type_count >= 3
+ORDER BY service_type_count DESC, station;
+
+-- Les services d'une gare
+SELECT service_type FROM fact_services_gare WHERE station_code = 'PLY';
+```
+
+Résultat réel de `PRAGMA table_info(fact_services_gare)` : 4 colonnes
+`TEXT`, `notnull` à 0 et `pk` à 0 partout (pandas ne crée ni contrainte ni
+clé). La troisième requête renvoie 8 gares : Gare de Lyon et Nîmes (4),
+puis six gares à 3 types.
 
 ## Git : versionner en local
 
@@ -345,6 +542,127 @@ curl -s -H "Authorization: Bearer $T" 'http://localhost:8080/api/v2/dags?limit=1
 | `-w "%{http_code}"` / `-o /dev/null` | Affiche le code HTTP / jette le contenu de la réponse |
 | `?limit=1` | Paramètre de requête : un seul DAG renvoyé (mais `total_entries` donne le total) |
 
+### Lire un XCom
+
+```bash
+T=$(curl -s -X POST localhost:8080/auth/token -H 'Content-Type: application/json' \
+      -d '{"username":"airflow","password":"airflow"}' | python3 -c 'import sys,json;print(json.load(sys.stdin)["access_token"])')
+curl -s -H "Authorization: Bearer $T" \
+  "localhost:8080/api/v2/dags/sncf_services_gare/dagRuns/<run_id>/taskInstances/check_api/xcomEntries/return_value"
+```
+
+| Élément | Sens |
+|---|---|
+| `T=$(...)` | Range dans `T` le jeton obtenu (section 7) |
+| `python3 -c '...'` | Petit programme Python en ligne : lit le JSON reçu et n'affiche que `access_token` |
+| `.../xcomEntries/return_value` | L'XCom créé par le `return` de la tâche |
+| `<run_id>` | Le `+` du fuseau (`+00:00`) s'écrit `%2B` dans une URL, sinon il est lu comme une espace |
+
+### Interroger l'API SNCF avec un filtre
+
+| Commande | Rôle |
+|---|---|
+| `curl -s -G "<url>/records" --data-urlencode "where=trigramme='ZZZ'" --data-urlencode "limit=1"` | `-G` met les paramètres dans l'URL ; `--data-urlencode` encode espaces et guillemets. Un filtre sans résultat renvoie HTTP 200 et `total_count: 0` (Q13) |
+
+### Paginer l'API SNCF
+
+| Commande | Rôle |
+|---|---|
+| `curl -s -G "<url>/records" --data-urlencode 'limit=100' --data-urlencode 'offset=100' --data-urlencode 'order_by=gare, serviceattente'` | Page 2 : 100 lignes à partir du rang 100, dans un ordre stable. `limit` va de 1 à 100 (101 : refusé, `InvalidRESTParameterError`) ; sans `limit`, 10 lignes |
+| `… \| python3 -m json.tool --compact --no-ensure-ascii` | Remet le JSON sur une ligne, accents lisibles (`Achères` et non `Ach\u00e8res`) |
+
+### Lire les XCom dans la base d'Airflow
+
+```bash
+docker compose exec -T postgres psql -U airflow -d airflow -c \
+  "select x.task_id, x.value::text, octet_length(x.value::text) as octets
+   from xcom x join dag_run r on r.id = x.dag_run_id
+   where r.run_id = '<run_id>' order by 1;"
+```
+
+| Élément | Sens |
+|---|---|
+| `docker compose exec -T postgres psql -U airflow -d airflow` | Lance le client PostgreSQL dans le conteneur de la base de métadonnées (utilisateur et base `airflow`) ; `-T` sans terminal interactif |
+| `-c "…"` | Exécute une requête et quitte |
+| `x.value::text` | `::` convertit la valeur (stockée en JSON) en texte |
+| `octet_length(…)` | Taille en octets : 42 pour le chemin du JSON brut (Q14) |
+| `join dag_run r on r.id = x.dag_run_id` | La table `xcom` référence le run par un numéro ; la jointure permet de filtrer par `run_id` lisible |
+
+À réserver à la lecture : on n'écrit jamais à la main dans la base
+d'Airflow.
+
+### Lire le Parquet produit par la transformation
+
+```bash
+docker compose exec -T airflow-worker python -c "import pandas as pd; df = pd.read_parquet('/opt/airflow/data/services_gare_clean.parquet'); df.info(); print(df.head(3).to_string())"
+```
+
+| Élément | Sens |
+|---|---|
+| `docker compose exec -T airflow-worker python -c "…"` | Lance un court programme Python **dans le worker** : même pandas que la tâche (3.0.5), et chemin vu du conteneur |
+| `pd.read_parquet(chemin)` | Relit le fichier Parquet en tableau, types compris |
+| `df.info()` | Résumé : nombre de lignes, colonnes, valeurs non nulles, types |
+| `df.head(3).to_string()` | Les 3 premières lignes, en texte complet (sans coupure `…`) |
+
+### Lire un Parquet depuis VS Code (poste)
+
+Un `.parquet` est un fichier **binaire** : l'éditeur de VS Code ne
+l'affiche pas tel quel. Trois façons, sans rien installer de plus que
+l'option 3 :
+
+| Façon | Comment |
+|---|---|
+| 1. Terminal | `.venv/bin/python -c "import pandas as pd; df = pd.read_parquet('data/services_gare_clean.parquet'); df.info(); print(df.head(10).to_string())"` (le `.venv` a pandas 3.0.5 et pyarrow, comme le worker) |
+| 2. Notebook | Le `.parquet` **ne s'ouvre pas** comme un notebook : on le lit **depuis** un notebook. Ouvrir un `.ipynb` (par exemple `notebooks/01_exploration_api_sncf.ipynb`), noyau `.venv`, puis une cellule `import pandas as pd` et `pd.read_parquet("../data/services_gare_clean.parquet")` en dernière ligne : le tableau s'affiche sous la cellule |
+| 3. Extension **Data Wrangler** (Microsoft) | `code --install-extension ms-toolsai.datawrangler`, puis clic droit sur le fichier → *Open in Data Wrangler* : tableau navigable, filtres, statistiques par colonne. Elle s'appuie sur l'interpréteur Python choisi (prendre `.venv`) |
+
+### Voir les XCom dans l'interface d'Airflow
+
+| Page | Contenu |
+|---|---|
+| `localhost:8080/dags/<dag_id>/tasks/<task_id>` (clic sur le **nom** d'une tâche) | La tâche **tous runs confondus** : Aperçu, Task Instances, Journal d'audit. **Pas d'onglet XCom** |
+| `localhost:8080/dags/<dag_id>/runs/<run_id>/tasks/<task_id>` (clic sur une **case** de la grille) | Une **task instance** : onglets Journaux, Modèles rendus, **Stockage**, Événements d'actifs, Journal d'audit, Code, Détails. Les XCom sont dans **Stockage → XCom** (clé `return_value`, horodatage, valeur ; boutons pour modifier ou supprimer) |
+| Menu **Parcourir → XComs** | Tous les XCom, filtrables par DAG, run, tâche |
+
+### Inspecter la base SQLite et le modèle
+
+| Commande | Rôle |
+|---|---|
+| `.venv/bin/python scripts/inspecter_base.py` | Schéma, nombre de lignes et **empreinte** du contenu de chaque table, totaux des agrégats. Deux runs aux empreintes égales = base identique (idempotence) |
+| `.venv/bin/jupyter nbconvert --to notebook --execute --inplace notebooks/02_requetes_metier_sqlite.ipynb` | Rejoue les requêtes métier SQL du notebook sur la base et enregistre les sorties |
+| `.venv/bin/python scripts/verifier_modele.py` | Verse les données réelles dans le modèle normalisé (`docs/modele/mpd_normalise.sql`), compare les vues aux tables du DAG, teste les contraintes et la cohérence de `proposer` (orphelins, gares sans service) |
+| `.venv/bin/python -c "import sqlite3; c = sqlite3.connect('data/sncf_services_gare.db'); print(c.execute('select * from agg_services_par_type').fetchall())"` | Une requête ponctuelle, sans client `sqlite3` installé |
+
+Requêtes SQLite utiles :
+
+| Requête | Rôle |
+|---|---|
+| `SELECT name, sql FROM sqlite_master WHERE type = 'table'` | Liste les tables et leur `CREATE TABLE` |
+| `PRAGMA table_info('fact_services_gare')` | Colonnes d'une table : nom, type, `NOT NULL`, clé primaire |
+| `PRAGMA index_list('fact_services_gare')` | Index d'une table (vide ici : `to_sql` n'en crée pas) |
+| `PRAGMA foreign_keys = ON` / `PRAGMA foreign_key_check` | Active la vérification des clés étrangères / liste les lignes orphelines |
+| `ATTACH DATABASE 'autre.db' AS tp` | Ouvre une deuxième base dans la même connexion, tables préfixées `tp.` |
+| `python -c "…dag.get_task('load_sqlite').upstream_task_ids"` | Tâches amont d'une tâche, lues dans le DAG chargé par `DagBag` (c'est ce que vérifie `test_dependances_en_chaine`) |
+| `sqlite3.connect(":memory:")` | Base SQLite **en mémoire**, vide, sans fichier ; disparaît à la fermeture. Pratique dans un test |
+| `conn.executemany("INSERT INTO t VALUES (?, ?)", lignes)` | Exécute l'`INSERT` une fois par tuple de `lignes` ; chaque `?` reçoit une valeur |
+| `sqlite3.connect("file:data/sncf_services_gare.db?mode=ro", uri=True)` | Ouvre la base en **lecture seule** depuis Python : toute écriture échoue |
+| `ls -li data/` | `-i` affiche l'**inode** : un numéro qui change après un run prouve que la base a été remplacée par un nouveau fichier (chargement atomique, preuve 24) |
+| `SELECT … ORDER BY critère DESC, station LIMIT 10` | Un dernier critère unique (ici le nom) rend l'ordre des égalités stable |
+
+### Remettre des colonnes en ordre : `awk`
+
+| Commande | Rôle |
+|---|---|
+| `… -o plain \| awk 'NR==1 {print $3, $4; next} {print $2, $3}'` | `awk` traite le texte **ligne par ligne**, découpé en champs (`$1`, `$2`…) sur les espaces. `NR==1` : la première ligne (l'en-tête), dont on affiche les champs 3 et 4 ; `next` passe à la ligne suivante. Les autres lignes ont une colonne vide de moins (la date logique d'un run manuel), d'où les champs 2 et 3 |
+
+### Vérifier qu'un fichier est identique d'un run à l'autre
+
+| Commande | Rôle |
+|---|---|
+| `sha256sum data/services_gare_raw.json` | Calcule l'empreinte SHA-256 du fichier : identique avant et après un nouveau run = contenu identique, à l'octet près |
+| `ls -l --time-style=+%T data/` | Liste avec l'heure de modification (`%T` = `HH:MM:SS`) : prouve que le fichier a bien été **réécrit** |
+| `wc -c fichier` | Nombre d'octets du fichier |
+
 ## Secrets aléatoires
 
 | Commande | Rôle |
@@ -352,6 +670,9 @@ curl -s -H "Authorization: Bearer $T" 'http://localhost:8080/api/v2/dags?limit=1
 | `openssl rand -hex 32` | Tire 32 octets au hasard et les affiche en 64 caractères hexadécimaux : une clé de 256 bits |
 | `echo "AIRFLOW__API_AUTH__JWT_SECRET=$(openssl rand -hex 32)" >> .env` | Ajoute la clé au `.env` sans jamais l'afficher. Option présentée dans le rapport, **non appliquée** dans ce TP local |
 | `python3 -c "import secrets; print(secrets.token_hex(32))"` | Même résultat avec la bibliothèque standard de Python |
+| `python3 -c "import base64,os;print('FERNET_KEY='+base64.urlsafe_b64encode(os.urandom(32)).decode())" >> .env` | Génère une **clé Fernet** (appliqué le 16/12/2026) : `os.urandom(32)` tire 32 octets au hasard, `urlsafe_b64encode` les écrit en base64 « sûr pour les URL » (44 caractères, `-` et `_` au lieu de `+` et `/`), format exigé par Fernet. `>>` ajoute la ligne au `.env` sans l'afficher |
+| `grep -c '^FERNET_KEY=' .env` | Vérifie la présence de la variable **sans afficher sa valeur** (`-c` compte les lignes ; `^` = début de ligne) |
+| `docker compose up -d` | Recrée seulement les conteneurs dont la configuration a changé (ici, une variable d'environnement), puis vérifier `docker compose ps` : plus d'avertissement `FERNET_KEY` |
 
 ## Rapport LaTeX
 
@@ -361,3 +682,31 @@ curl -s -H "Authorization: Bearer $T" 'http://localhost:8080/api/v2/dags?limit=1
 | `grep -E "^! \|Overfull" <dossier>/rapport.log` | Repère les erreurs (`!`) et les débordements de texte |
 | `pdftoppm -r 70 -png rapport.pdf page` | Convertit chaque page en image pour vérifier visuellement les schémas TikZ |
 | `xpdf rapport.pdf &` | Ouvre le PDF (avec XLaunch démarré côté Windows) |
+
+## Rendu Word et preuves d'exécution
+
+| Commande | Rôle |
+|---|---|
+| `.venv/bin/python scripts/generer_rendu.py` | Copie l'énoncé Word et insère sous chaque question sa réponse courte (`docs/rendu/reponses_courtes.md`). Affiche les questions encore sans réponse |
+| `.venv/bin/python scripts/generer_rendu.py --pdf` | Idem, puis fait exporter le PDF par Word sous Windows (environ 12 s) |
+| `scripts/capturer_preuve.sh <nom> '<commande>'` | Lance la commande et enregistre sa sortie réelle dans `docs/preuves/<nom>.txt`, avec la date et le code de sortie. Les guillemets simples passent la commande entière comme **un seul argument** |
+| `.venv/bin/python scripts/rendre_preuves.py` | Dessine chaque preuve en image de terminal dans `docs/preuves/img/` |
+| `wslpath -w <chemin>` / `wslpath -u 'C:\...'` | Traduit un chemin WSL en chemin Windows (`-w`), ou l'inverse (`-u`) |
+| `explorer.exe "$(wslpath -w docs/rendu/TP_Airflow_Services_Attente_SNCF_Reponses.docx)"` | Ouvre un fichier WSL avec son application Windows par défaut (ici Word). `$( … )` exécute `wslpath` d'abord et met son résultat à la place ; les guillemets autour gardent le chemin en **un seul argument** même s'il contient des espaces. Forme générale : `explorer.exe "$(wslpath -w /chemin/linux/dossier/fichier.ext)"` |
+| `explorer.exe .` | Ouvre le dossier courant dans l'explorateur Windows (`.` = dossier courant ; un chemin relatif simple est accepté sans `wslpath`) |
+| `powershell.exe -NoProfile -Command "..."` | Lance PowerShell de Windows depuis WSL. `-NoProfile` ignore le profil de l'utilisateur : démarrage plus rapide et reproductible |
+| `cd /mnt/c && tasklist.exe /FI "IMAGENAME eq WINWORD.EXE"` | Liste les processus Word ouverts sous Windows (`/FI` : filtre). Vérifie qu'aucun Word lancé par le script n'est resté ouvert |
+
+### Faire une capture d'écran (terminal ou interface)
+
+1. Lancer la commande dans le terminal WSL (fenêtre assez large pour
+   éviter les retours à la ligne), ou afficher la page d'Airflow.
+2. `Win + Maj + S` (Outil Capture d'écran de Windows), mode
+   **rectangle** : l'image part dans le presse-papiers.
+3. La **coller dans la conversation** avec Claude (`Ctrl + V`) : Claude
+   l'enregistre dans `docs/captures/` sous le nom attendu par l'annexe E,
+   la réduit si besoin et l'insère dans le rapport. Pas besoin de passer
+   par la Galerie ni de renommer le fichier.
+
+Pour l'enregistrer soi-même, le dossier du projet vu depuis Windows est
+`\\wsl.localhost\Ubuntu\home\alaugier\projets\data_eng\tp_airflow_sncf\docs\captures`.

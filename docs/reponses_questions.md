@@ -1060,3 +1060,1163 @@ compte chaque ligne de départ**.
   `agg_services_par_type` veut dire « 54 gares ont un point de
   rechargement ». Ce n'est vrai que parce qu'un service n'apparaît qu'une
   fois par gare.
+
+## Section 13 — Préparer la structure du DAG
+
+### Ce qui a été fait
+
+[dags/sncf_services_gare.py](../dags/sncf_services_gare.py) reprend la
+structure de l'énoncé : constantes (`API_URL`, `DATA_DIR`, `RAW_FILE`,
+`CLEAN_FILE`, `DB_FILE`), décorateur `@dag` (`schedule=None`,
+`start_date` le 01/01/2026 à Paris, `catchup=False`, 2 relances espacées
+de 2 min), corps vide. Docstrings et typage ajoutés (conventions du
+projet).
+
+**Un écart volontaire avec l'énoncé** : `pandas` et `requests` ne sont pas
+importés en tête de fichier. Ils le seront dans les tâches qui s'en
+servent, comme l'énoncé le fait déjà pour `sqlite3`. Raison mesurée : le
+code de premier niveau est réexécuté à chaque analyse du fichier, environ
+toutes les 30 s.
+
+| Mesure | Sans pandas ni requests en tête | Avec |
+|---|---|---|
+| `airflow dags report` (processus neuf, 3 essais) | 1,1 à 1,5 ms | 0,38 à 2,7 s |
+| Statistiques du DAG processor (3 analyses) | 0,05 s | 0,08 à 0,12 s |
+
+Le DAG processor amortit une partie du coût, mais l'analyse reste environ
+deux fois plus longue, pour des bibliothèques qui ne servent qu'à
+l'exécution des tâches.
+
+### Observations réelles
+
+- **Vérifications** : `ruff`, `mypy` sans erreur ;
+  `airflow dags list-import-errors` → *No data found* ; DAG
+  `sncf_services_gare` visible (1 DAG, 0 tâche, analysé en 1,9 ms). Un
+  nouveau fichier n'est repéré qu'au prochain balayage du dossier : ici
+  environ 3 min (`refresh_interval` de 300 s), contre 74 s en section 10.
+- **Le dossier `data/` dans les conteneurs** : monté sur
+  `/opt/airflow/data` (ligne 84 du compose). Le worker tourne sous
+  l'utilisateur `default` (UID 1000, celui de `AIRFLOW_UID`) et peut y
+  écrire (fichier de test créé puis supprimé). `/data` n'existe pas dans
+  le conteneur.
+- **Dossier courant réel d'une tâche**, mesuré avec un DAG jetable (créé,
+  déclenché, puis supprimé avec ses logs) : `os.getcwd()` vaut
+  `/opt/airflow`, et `Path("./data").resolve()` donne
+  `/opt/airflow/data`, qui existe. Ce dossier courant vient de l'image :
+  `WORKDIR=/opt/airflow` (`docker image inspect`). Le DAG processor et
+  le worker Celery tournent aussi dans `/opt/airflow`.
+- **`start_date` est converti en UTC** : Airflow stocke
+  `2025-12-31T23:00:00+00:00`, le même instant que le 01/01/2026 à 0 h à
+  Paris, et garde le fuseau du DAG à part (`dag.timezone` vaut
+  `Europe/Paris`). Les jours du calendrier restent donc ceux de Paris.
+  Ce comportement a été découvert par le test de non-régression
+  [tests/test_sncf_services_gare.py](../tests/test_sncf_services_gare.py),
+  qui fixe aussi les relances, les chemins absolus et l'absence d'import
+  lourd en tête (5 tests passés).
+
+### Q11 — Pourquoi les chemins commencent-ils par `/opt/airflow/data` et non par `./data` ?
+
+Parce que le code s'exécute **dans les conteneurs**, et qu'un chemin
+relatif dépend du **dossier courant du processus**, pas de l'emplacement
+du fichier du DAG.
+
+- **Le chemin du poste n'existe pas dans le conteneur.** `./data` sur le
+  poste désigne `~/projets/data_eng/tp_airflow_sncf/data`. Le conteneur ne
+  le voit que là où le compose le monte : `/opt/airflow/data`.
+- **`./data` se résout depuis le dossier courant.** Mesuré : ici, une
+  tâche tourne dans `/opt/airflow`, donc `./data` tomberait, **par
+  chance**, sur le bon dossier. Mais cela dépend du `WORKDIR` de l'image,
+  et non du code. Le même fichier lancé depuis un autre dossier écrirait
+  ailleurs. C'est le cas d'un test lancé sur le poste, ou d'une autre
+  image, ou d'un `cd` dans une tâche. Un chemin absolu désigne le même
+  endroit pour tous les processus.
+- **Plusieurs conteneurs doivent se mettre d'accord.** Le fichier brut
+  écrit par `extract_services` doit être relu par `transform_services`,
+  peut-être dans un autre processus. `/opt/airflow/data` est monté de la
+  même façon dans tous les services Airflow, donc le chemin est valable
+  partout.
+- **Le résultat doit être récupérable sur le poste.** Écrire sous
+  `/opt/airflow/data` place la base SQLite dans le volume lié, donc dans
+  `data/` du projet, où se trouve le livrable. Un chemin hors volume
+  (`/tmp`, par exemple) disparaîtrait avec le conteneur.
+
+#### Comment le dossier courant a-t-il été mesuré ?
+
+Un conteneur ne « s'exécute » pas dans un dossier : ce sont ses
+**processus** qui ont chacun un dossier courant. Trois mesures concordent :
+
+| Méthode | Commande | Résultat |
+|---|---|---|
+| Ce que l'image impose | `docker image inspect apache/airflow:3.3.2 -f '{{.Config.WorkingDir}}'` | `/opt/airflow` (instruction `WORKDIR /opt/airflow` du Dockerfile, visible dans `docker image history`) |
+| Ce que font les processus en cours | lecture de `/proc/<pid>/cwd` dans le conteneur | `/opt/airflow` pour le worker Celery, ses 16 sous-processus et le DAG processor ; `/` pour le processus n° 1 (`dumb-init`), lancé avant le changement de dossier |
+| Ce que voit le code d'une tâche | `os.getcwd()` dans une tâche d'un DAG jetable | `/opt/airflow` |
+
+Sous Linux, `/proc` est un système de fichiers virtuel tenu par le noyau :
+chaque processus y a un dossier à son numéro (`/proc/7`), et `cwd` y est
+un lien vers son dossier courant. `readlink /proc/7/cwd` le lit sans rien
+modifier.
+
+#### Pourquoi `/opt/airflow` ?
+
+C'est un choix de l'image officielle, pas du TP. Le Dockerfile fixe
+`AIRFLOW_HOME=/opt/airflow` (dossier de travail d'Airflow : `dags/`,
+`logs/`, `config/`, `plugins/`) et en fait le `WORKDIR`. Il suit la
+convention Linux du *Filesystem Hierarchy Standard* : `/opt` accueille les
+**logiciels ajoutés** au système, chacun dans son sous-dossier, à l'écart
+de ce que gère le système (`/usr`, `/etc`). Dans le conteneur, `/opt` ne
+contient que `airflow` et `microsoft` (pilotes installés par l'image).
+
+Le TP n'impose donc pas `/opt` : il **suit** l'image. Le compose officiel
+monte les dossiers du projet sous `/opt/airflow`, là où Airflow les
+attend. C'est pourquoi le DAG utilise `/opt/airflow/data`.
+
+### Q12 — Pourquoi `catchup=False` simplifie-t-il ce premier TP ?
+
+Parce qu'il évite que le DAG rattrape toutes les exécutions passées depuis
+`start_date`.
+
+- **Aujourd'hui, `schedule=None`** : il n'y a pas d'intervalles
+  planifiés, donc rien à rattraper. `catchup` ne change rien tant que le
+  DAG n'est pas planifié.
+- **À la section 23**, le DAG deviendra quotidien. Avec
+  `start_date` au 01/01/2026 et `catchup=True`, Airflow créerait **349
+  runs** de rattrapage, un par jour du 01/01 au 15/12. Ce nombre a été
+  calculé avec le calendrier (*timetable*) d'Airflow lui-même, sans créer
+  les runs. Avec `catchup=False`, seul le dernier intervalle est exécuté
+  (du 15/12 à 0 h au 16/12 à 0 h, heure de Paris).
+- **Ces 349 runs n'apporteraient rien** : l'API ne donne que l'état
+  actuel du jeu, sans historique. Chaque run téléchargerait les mêmes 252
+  lignes et réécrirait la même base. On aurait 349 appels à l'API pour un
+  seul résultat utile, et des logs difficiles à lire.
+- **Le comportement ne dépend pas de la configuration.** Mesuré : la
+  valeur par défaut d'Airflow 3 est déjà `False`
+  (`scheduler.catchup_by_default`). L'écrire dans le DAG rend l'intention
+  visible et protège d'un changement de configuration.
+
+## Section 14 — Tâche de contrôle de l'API
+
+### Ce qui a été fait
+
+La tâche `check_api` du [DAG](../dags/sncf_services_gare.py) demande une
+seule ligne (`limit=1`), vérifie le code HTTP (`raise_for_status`), puis
+complète le TODO : elle **lève une `ValueError`** si `total_count` vaut 0
+ou si la liste `results` est vide. Elle renvoie `total_count`. Deux
+écarts mineurs avec l'énoncé : `requests` est importé dans la tâche
+(décision de la section 13), et le message passe par un logger plutôt
+que par `print` (comme en section 10).
+
+### Observations réelles
+
+- **Run réel** `manual__2026-12-16T11:30:57` : succès en 1,7 s. Log de la
+  tâche : `L'API annonce 252 enregistrements`, puis
+  `Done. Returned value was: 252` et `Pushing xcom`. L'API REST d'Airflow
+  confirme l'XCom `return_value` de `check_api` : `252`.
+- **Ce que renvoie l'API quand il n'y a rien**, provoqué avec un filtre
+  sur un trigramme inexistant (`where=trigramme='ZZZ'`) :
+  **HTTP 200** et `{'total_count': 0, 'results': []}`.
+  `raise_for_status()` ne lève **aucune** exception. Seul un vrai
+  problème HTTP le fait : un jeu inexistant renvoie 404.
+- **Tests unitaires** ([tests/test_sncf_services_gare.py](../tests/test_sncf_services_gare.py)) :
+  la fonction de la tâche est appelée avec de fausses réponses de l'API
+  (`unittest.mock`), sans réseau. Résultats : 252 et 1 renvoyés tels
+  quels ; `ValueError` pour une réponse vide, incohérente (total de 5
+  sans enregistrement) ou sans clés ; `HTTPError` propagée pour un 404.
+  11 tests passés au total.
+
+### Q13 — Pourquoi cette tâche doit-elle échouer explicitement lorsque l'API répond sans résultat ?
+
+Parce qu'une réponse vide **n'est pas une erreur pour HTTP** : mesuré,
+l'API renvoie 200 et `total_count: 0`, que `raise_for_status()` laisse
+passer. Sans contrôle explicite, la tâche réussirait.
+
+- **Le DAG continuerait avec un jeu vide.** L'extraction écrirait un
+  fichier vide, et le chargement remplacerait (`if_exists="replace"`) les
+  tables de la veille par des tables vides. Le dernier bon état serait
+  **effacé**, et le run serait marqué vert.
+- **Échouer tôt arrête le DAG au bon endroit.** Les tâches suivantes ne
+  s'exécutent pas (`upstream_failed`), la base reste intacte, et l'échec
+  est visible dans l'interface avec un message qui dit la cause.
+- **Le cas est sans doute passager** (publication en cours, incident de
+  la plateforme) : la `ValueError` déclenche les 2 relances prévues par
+  `default_args`, espacées de 2 min, avant l'échec définitif. Ce
+  comportement des relances sera observé en section 24.
+- **C'est un contrôle de la source, pas des données** : il protège tout
+  le pipeline pour un coût d'une ligne demandée. Les contrôles de qualité
+  détaillés viendront en section 17.
+
+### Complément : que fait exactement `limit=1` ?
+
+`limit` fixe le **nombre d'enregistrements renvoyés dans `results`**. Il
+ne change pas `total_count`, qui compte tout ce qui correspond à la
+requête côté serveur. Mesuré le 16/12/2026 (preuve 14 de l'annexe E) :
+
+| Requête | `total_count` | Lignes dans `results` | Taille de la réponse |
+|---|---|---|---|
+| `limit=1` | 252 | 1 | 129 octets |
+| `limit=3` | 252 | 3 | — |
+| sans `limit` | 252 | 10 (valeur par défaut de l'API) | — |
+| `limit=100` | 252 | 100 | 9 481 octets |
+| `limit=101` | — | refusée : `InvalidRESTParameterError`, « -1 <= limit <= 100 is expected » | — |
+
+Réponse complète à `limit=1` :
+
+```json
+{"total_count": 252,
+ "results": [{"serviceattente": "Work & Station", "gare": "Ablon", "trigramme": "ABL"}]}
+```
+
+`check_api` n'a besoin que de deux informations : l'API répond-elle, et
+annonce-t-elle au moins une ligne ? Une ligne suffit pour les deux, et
+`total_count` donne en plus le volume total **sans le télécharger** :
+70 fois moins de données qu'une page de 100. C'est l'équivalent d'un
+`SELECT COUNT(*)` accompagné d'un `LIMIT 1` en SQL. Le plafond de 100
+explique aussi la section 15 : au-delà, il faut **paginer**.
+
+## Section 15 — Tâche d'extraction paginée
+
+### Ce qui a été fait
+
+La tâche `extract_services` du [DAG](../dags/sncf_services_gare.py)
+complète les trois TODO de l'énoncé :
+
+- **tri stable** : `order_by="gare, serviceattente"`. Mesuré : la paire
+  (gare, serviceattente) est **unique** sur les 252 lignes, donc l'ordre
+  est **total** (deux lignes ne sont jamais à égalité). Un tri sur la
+  seule gare laisserait des ex æquo (40 gares ont plusieurs services),
+  dont l'ordre relatif pourrait changer d'un appel à l'autre. Le notebook
+  de la section 11 triait par (trigramme, serviceattente) : le DAG suit la
+  formulation de l'énoncé (« la gare et le service »). Les deux tris sont
+  des ordres totaux, car gare et trigramme se correspondent un pour un
+  (202 gares, 202 trigrammes, mesuré) ;
+- **accumulation** : `all_records.extend(records)` ;
+- **écriture JSON** dans `RAW_FILE`, avec `ensure_ascii=False` (les
+  accents restent lisibles : « Achères Ville » et non `Achères`).
+
+Trois ajouts, justifiés :
+
+- les paramètres sont des **constantes du module** (`PAGE_SIZE = 100`,
+  `PAGE_COUNT = 3`, `ORDER_BY`), documentées et vérifiables par les tests ;
+- l'écriture est **atomique** : le JSON est écrit dans
+  `services_gare_raw.json.tmp`, puis **renommé** (`replace`). Un
+  renommage dans un même dossier est instantané : une tâche coupée en
+  cours d'écriture laisse l'ancien fichier intact, jamais un JSON tronqué
+  que la transformation lirait ;
+- un **avertissement** si les 3 pages sont pleines (`for … else`) : la
+  boucle n'a pas trouvé la dernière page, des lignes peuvent manquer au
+  delà de 300. Aujourd'hui 252 lignes, mais le jeu peut grossir.
+
+`extract_services` est placée après `check_api` (`check_api() >>
+extract_services()`) : on n'extrait que si la source a été validée.
+
+### Observations réelles
+
+- **Run réel** `manual__2026-12-16T13:16:20` : les deux tâches réussissent
+  (`extract_services` en 0,9 s). Log : `Page 1 : 100 lignes`,
+  `Page 2 : 100 lignes`, `Page 3 : 52 lignes` (incomplète : arrêt),
+  `Extraction terminée : 252 lignes`. Fichier
+  `data/services_gare_raw.json` : 28 235 octets, 252 lignes, **252 paires
+  (gare, service) distinctes**, les 3 clés présentes sur chaque ligne,
+  propriétaire `alaugier` (grâce à `AIRFLOW_UID`).
+- **XCom**, lu dans la base d'Airflow (table `xcom`) : `check_api` →
+  `252` (3 octets), `extract_services` →
+  `"/opt/airflow/data/services_gare_raw.json"` (**42 octets**), pour un
+  fichier de 28 235 octets.
+- **Second run** `manual__2026-12-16T13:17:14` : le fichier est réécrit
+  (14:17:18) avec la **même empreinte SHA-256** ; aucun `.tmp` ne reste.
+  Relancer l'extraction remplace, elle n'accumule pas.
+- **Avec ou sans tri, sur 3 pages lues de suite, aucun doublon** :
+  252 clés distinctes dans les trois cas testés (sans `order_by`, par
+  gare puis service, par trigramme puis service). Le problème de Q15 ne
+  se voit donc pas sur un jeu figé : il a été **reproduit dans un test**,
+  avec une fausse API qui insère une ligne entre deux pages.
+- **Tests** : 17 passés, dont 6 pour l'extraction (3 cas de pagination
+  avec 252, 140 et 200 lignes ; plafond atteint ; erreur HTTP en page 2
+  sans fichier écrit ; insertion entre deux pages).
+
+### Q14 — Pourquoi la tâche renvoie-t-elle un chemin plutôt que le contenu complet des enregistrements ?
+
+Parce que ce qu'une tâche renvoie devient un **XCom**, stocké dans la
+**base de métadonnées** d'Airflow (PostgreSQL ici), et relu par la tâche
+suivante.
+
+- **Mesuré** : le chemin occupe 42 octets dans la table `xcom` ; les
+  données en font 28 235 aujourd'hui. Sur un jeu plus gros (des millions
+  de lignes), la base d'Airflow se remplirait de données métier qui n'ont
+  rien à y faire, et chaque lecture d'XCom ralentirait l'ordonnanceur.
+- **Les XCom sont faits pour des métadonnées** : un compte, un chemin, un
+  identifiant. Les données vont dans un **stockage fait pour elles**
+  (fichier, base, stockage objet) ; l'XCom dit seulement *où* elles sont.
+- **Le fichier reste après le run** : on peut l'ouvrir, le vérifier, et
+  relancer la transformation seule sans rappeler l'API.
+- **Limite à connaître** : le chemin n'a de sens que si la tâche suivante
+  voit le **même disque**. Ici c'est vrai : tous les workers montent
+  `data/` sur `/opt/airflow/data`. Avec des workers sur des machines
+  différentes, il faudrait un stockage partagé (S3, MinIO…).
+
+### Q15 — Quel problème apparaîtrait si l'API ajoutait de nouvelles données entre deux pages paginées sans tri stable ?
+
+La pagination par `offset` demande « les 100 lignes à partir du rang
+100 ». Si l'ordre ou le contenu change entre deux appels, les **rangs
+glissent** et les pages ne se raccordent plus :
+
+- **des doublons** : une ligne déjà lue en page 1 est repoussée en
+  page 2 et relue ;
+- **des oublis** : une ligne passe d'une page pas encore lue à une page
+  déjà lue, et n'est jamais lue ;
+- **sans erreur visible** : chaque appel répond 200, le nombre de lignes
+  peut même sembler juste.
+
+Sans tri, c'est pire : l'ordre n'est pas garanti **même sans nouvelle
+donnée**, et le mélange est imprévisible. Avec un tri stable, le
+résultat est reproductible et l'effet d'une insertion devient
+**prévisible et détectable**. Le test
+`test_insertion_entre_deux_pages_duplique_une_ligne` le montre : une
+ligne insérée en tête après la page 1 fait lire 253 lignes, dont
+**une en double**, et la nouvelle ligne n'est **jamais lue**.
+
+Le tri seul ne suffit donc pas. **Correction apportée en section 17** :
+j'avais d'abord écrit que le contrôle d'unicité de la clé le
+détecterait. Le test `test_insertion_entre_pages_passe_les_controles`
+montre que non : la déduplication de la transformation (section 16)
+**supprime le doublon sans bruit**, et la ligne jamais lue ne laisse
+aucune trace. Le jeu final compte 252 clés uniques, **tous les contrôles
+passent**, alors que le serveur en comptait 253. Seule une comparaison
+au **volume annoncé par l'API** (`total_count`) le révélerait : 252
+clés distinctes pour 253 annoncées. Les remèdes complets sont une
+pagination par clé (`where gare > dernière gare lue` plutôt qu'un
+`offset`) ou un export en un seul appel. Ici le risque est faible : le
+jeu change rarement et l'extraction dure moins d'une seconde.
+
+## Section 16 — Tâche de transformation
+
+### Ce qui a été fait
+
+La tâche `transform_services` du [DAG](../dags/sncf_services_gare.py)
+complète les constantes et les trois TODO de l'énoncé :
+
+- **colonnes**, avec les noms vérifiés en section 11 (Q8) :
+  `SERVICE_COL = "serviceattente"`, `STATION_COL = "gare"`,
+  `CODE_COL = "trigramme"`, renommées en `service_type`, `station`,
+  `station_code` ;
+- **`strip`** sur les trois colonnes texte ;
+- **`upper`** sur `station_code` ;
+- **déduplication** sur la clé métier `BUSINESS_KEY =
+  ["station_code", "service_type"]` (Q16), **après** le nettoyage : « abl »
+  et « ABL  » ne deviennent identiques qu'une fois nettoyés.
+
+Elle reçoit le chemin du JSON brut **en argument** : `transform_services(raw_path)`
+où `raw_path = extract_services()`. Airflow en déduit la dépendance et lit
+l'XCom à l'exécution.
+
+Quatre écarts à l'énoncé, justifiés par une mesure ou un risque :
+
+| Écart | Raison |
+|---|---|
+| `pd.read_json(raw_path, dtype=False)` | Mesuré : par défaut, pandas devine les types ; une colonne de codes « 001 », « 002 » devient les entiers 1, 2. Avec `dtype=False`, tout reste texte |
+| `print(df.info())` remplacé par `df.info(buf=…)` puis un log | `df.info()` **écrit** son résumé et **renvoie `None`** : `print(df.info())` ajoute une ligne « None » au log |
+| Écriture du Parquet en `.tmp` puis `replace` | Même raison qu'en section 15 : jamais de fichier tronqué |
+| Nombre de doublons supprimés écrit dans le log | Rend visible une déduplication qui, sinon, ferait disparaître des lignes en silence (Q16) |
+
+### Observations réelles
+
+- **Données brutes, mesurées avant de coder** : 0 valeur nulle ou vide,
+  0 espace en bord de chaîne, 0 double espace, 252 trigrammes de 3
+  lettres tous en majuscules, 0 doublon. Le nettoyage ne change donc
+  **rien aujourd'hui** : il protège d'une dégradation future de la
+  source. Les tests l'exercent sur des données volontairement sales.
+- **Run réel** `manual__2026-12-16T14:31:34` : les trois tâches réussissent.
+  Log : `252 lignes lues, 0 doublons de la clé ['station_code',
+  'service_type'] supprimés`, puis le schéma : 252 lignes, 4 colonnes,
+  toutes de type texte (`str` en pandas 3), aucune valeur nulle.
+- **XCom des trois tâches**, lus dans la base : `252`, le chemin du
+  JSON, le chemin du Parquet.
+- **Fichiers** : JSON brut 28 235 octets, Parquet **7 509 octets** (3,8
+  fois plus petit : colonnes compressées, valeurs répétées codées une
+  fois). `snapshot_date` vaut `2026-12-16` sur les 252 lignes.
+- **Versions identiques** dans le conteneur et dans `.venv` : pandas 3.0.5,
+  pyarrow 25.0.1. Les tests locaux exercent donc le même pandas que le
+  worker.
+- **Tests** : 21 passés, dont 4 pour la transformation (nettoyage,
+  renommage et date ; déduplication après nettoyage ; codes gardés en
+  texte ; colonne manquante → `KeyError`).
+
+### Q16 — Quelle clé de déduplication choisissez-vous ? Expliquez ses limites si une gare propose deux équipements identiques.
+
+**Clé retenue : (`station_code`, `service_type`)**, soit « un type de
+service dans une gare ». C'est le grain de la table de faits (section
+12) : 0 doublon sur les 252 lignes, mesuré.
+
+- **Le code plutôt que le nom de la gare** : le code (trigramme) est un
+  identifiant court et normalisé (3 lettres majuscules). Le nom porte des
+  accents, des tirets, des variantes d'écriture possibles. Les deux se
+  correspondent un pour un aujourd'hui (202/202), mais c'est le code
+  qu'on rend fiable par `strip` et `upper`.
+- **`snapshot_date` n'est pas dans la clé** : elle est la même pour
+  toutes les lignes d'un run. Elle y entrerait si l'on gardait
+  l'historique (Q17).
+
+**Limite : deux équipements identiques dans une gare.** Le jeu ne donne
+ni identifiant d'équipement, ni quantité : deux pianos à Ablon
+produiraient **deux lignes strictement identiques**. La déduplication en
+garderait une seule :
+
+- on **sous-compterait** les équipements (1 piano au lieu de 2) ;
+- surtout, on ne peut pas distinguer un **vrai doublon** (erreur de
+  l'API, ligne envoyée deux fois) de **deux équipements réels** : la
+  donnée ne contient pas l'information.
+
+La clé mesure donc la **présence d'un type de service dans une gare**,
+pas un nombre d'équipements. C'est cohérent avec les agrégats du TP
+(nombre de *types* de services par gare), mais il faut l'écrire. Pour
+compter des équipements, il faudrait remplacer la suppression par un
+comptage (`groupby(clé).size()` dans une colonne `nb_equipements`), ou
+obtenir un identifiant d'équipement du producteur. Le log du nombre de
+lignes supprimées (0 aujourd'hui) signale le cas s'il apparaît.
+
+### Q17 — Pourquoi ajouter `snapshot_date` alors que le jeu de données décrit surtout un état courant ?
+
+Parce que l'API ne dit **pas de quand date l'état** qu'elle décrit :
+mesuré en section 11, les enregistrements n'ont que trois champs
+(service, gare, trigramme), aucune date. `snapshot_date` note **le jour
+où la photographie a été prise**.
+
+- **Traçabilité** : chaque ligne chargée dit de quel jour elle vient.
+  Si un chiffre surprend, on sait quelle extraction l'a produit.
+- **Suivre les évolutions** : en accumulant les photographies (une par
+  jour, clé (`station_code`, `service_type`, `snapshot_date`)), on voit
+  un service **apparaître ou disparaître** d'une gare, ce que l'état
+  courant seul ne permet jamais.
+- **Fraîcheur** : un contrôle peut vérifier que la donnée chargée est
+  bien celle du jour (un run bloqué laisserait une date ancienne).
+- **Idempotence** : c'est une **date**, pas un horodatage. Deux runs le
+  même jour donnent la même valeur : rejouer le pipeline ne crée pas une
+  nouvelle « version » à chaque fois. Elle est prise en heure de Paris,
+  le fuseau du DAG.
+
+**Limite** : c'est la date de l'**extraction**, pas celle de la mise à
+jour de la donnée chez la SNCF. Complément du 17/12/2026 : les
+enregistrements ne sont pas datés, mais les **métadonnées du jeu** le
+sont (`metas.default.modified` du catalogue : `2026-12-14T06:00:43+00:00`).
+Les deux dates répondent à des questions différentes : quand la SNCF a
+publié, quand le pipeline a observé. Et avec le rechargement complet prévu
+en section 18 (`if_exists="replace"`), l'historique n'est pas conservé :
+la colonne prépare cette évolution, elle ne la réalise pas encore.
+
+## Section 17 — Tâche de contrôle qualité
+
+### Ce qui a été fait
+
+La tâche `check_quality` du [DAG](../dags/sncf_services_gare.py) reprend
+les quatre contrôles de l'énoncé et complète le TODO :
+
+| Contrôle | Règle | Code |
+|---|---|---|
+| `dataset_not_empty` | au moins une ligne | `len(df) > 0` |
+| `station_not_null` | aucune gare manquante | `df["station"].notna().all()` |
+| `service_type_not_null` | aucun type de service manquant | `df["service_type"].notna().all()` |
+| `station_code_format` | code de 3 lettres majuscules exactement | `str.fullmatch(r"[A-Z]{3}", na=False).all()` |
+| `business_key_unique` (TODO) | clé (`station_code`, `service_type`) unique | `not df.duplicated(subset=BUSINESS_KEY).any()` |
+
+Tous les contrôles sont **évalués**, puis **journalisés** (`OK` ou
+`ECHEC`), et seulement ensuite la tâche échoue s'il y en a au moins un en
+échec : le message les nomme **tous**. Chaque résultat est converti en
+`bool` Python : pandas renvoie des booléens numpy, qui s'affichent
+`np.True_` dès qu'on affiche le dictionnaire `checks` (vérifié). La tâche renvoie le même chemin : le
+chargement ne reçoit qu'un fichier qui a passé les contrôles.
+
+### Observations réelles
+
+- **Run réel** `manual__2026-12-16T15:34:03` : les quatre tâches
+  réussissent ; log de `check_quality` : 5 lignes `OK - …`, puis le
+  chemin du Parquet renvoyé.
+- **Tests** : 32 passés, dont 11 pour le contrôle qualité. Un cas
+  conforme passe et renvoie le chemin ; 8 cas fautifs (jeu vide, gare
+  nulle, service nul, codes `AB1`, `abl`, `ABLX`, code nul, clé en
+  double) font échouer la tâche **en nommant le bon contrôle** ; une ligne
+  qui viole deux règles fait apparaître **les deux** dans le message.
+- **Ce que les contrôles ne voient pas (correction de Q15)** : le test
+  `test_insertion_entre_pages_passe_les_controles` enchaîne extraction,
+  transformation et contrôle sur le scénario de Q15 (une ligne insérée
+  entre deux pages). Résultat : 252 clés uniques, **tous les contrôles au
+  vert**, alors que le serveur comptait 253 lignes. Le doublon a été
+  effacé par la déduplication ; l'oubli n'a laissé aucune trace. Un
+  contrôle de **volume** (nombre de clés distinctes = `total_count`
+  annoncé par l'API) le détecterait ; il n'est pas dans l'énoncé.
+- **Un trou des règles « non nul »** : `notna()` laisse passer une chaîne
+  **vide**. Une gare `"   "` devient `""` après `strip`, et passe le
+  contrôle. Aucune n'existe aujourd'hui (mesuré en section 16).
+
+### Q18 — Pourquoi faut-il lever une exception plutôt que seulement afficher un message lorsqu'un contrôle essentiel échoue ?
+
+Parce qu'Airflow décide de l'**état d'une tâche** à partir de la façon
+dont elle se termine, pas de ce qu'elle écrit. Une tâche qui affiche
+`ECHEC` puis se termine normalement est **réussie** (`success`).
+
+- **Sans exception, les données fautives seraient chargées.** La tâche
+  suivante, `load_sqlite`, démarre dès que `check_quality` réussit, et
+  remplace les tables (`if_exists="replace"`) : le dernier bon état serait
+  écrasé par des données invalides, et le run serait vert.
+- **Avec l'exception, le pipeline s'arrête au bon endroit.** La tâche
+  passe en `failed` après ses relances, `load_sqlite` et la validation
+  passent en `upstream_failed` et ne s'exécutent pas : la base garde les
+  données de la veille. L'échec est **visible** (case rouge, état du run)
+  et peut déclencher une alerte (callback, e-mail) ; personne ne lit les
+  logs d'un run vert.
+- **Le message dit quoi corriger** : `Contrôles en échec :
+  ['station_code_format']`, avec la liste complète, car tous les
+  contrôles sont évalués avant d'échouer.
+- **Une limite à connaître** : une `ValueError` déclenche les 2 relances
+  du DAG. Or un contrôle qualité en échec échouera de la même façon dans
+  2 minutes : les relances retardent l'échec sans chance de succès.
+  `airflow.sdk.exceptions.AirflowFailException` (vérifiée dans l'image :
+  « Raise when the task should be failed without retrying ») ferait
+  échouer **sans relance**. À observer au test d'échec forcé de la
+  section 22.
+
+## Section 18 — Tâche de chargement SQLite
+
+### Ce qui a été fait
+
+La tâche `load_sqlite` du [DAG](../dags/sncf_services_gare.py) complète
+les deux TODO :
+
+- **`by_type`**, au grain « un type de service » (section 12) :
+  `df.groupby("service_type", as_index=False).agg(service_count=("station_code", "size"), station_count=("station_code", "nunique"))`,
+  sur le modèle de `by_station` : nombre de lignes et nombre de gares
+  distinctes équipées ;
+- **chargement** de `by_type` dans `agg_services_par_type`, avec
+  `if_exists="replace"` comme les deux autres tables.
+
+Un écart à l'énoncé, mesuré avant d'écrire : `with sqlite3.connect(…) as
+conn` **ne ferme pas la connexion**. Le bloc `with` d'une connexion
+sqlite3 gère la **transaction** (validation ou annulation), pas la
+fermeture : après le bloc, `conn.execute("select 1")` répond encore.
+La tâche utilise donc `with closing(sqlite3.connect(DB_FILE)) as conn`.
+
+### Observations réelles
+
+- **Run réel** `manual__2026-12-17T08:12:06` : les cinq tâches
+  réussissent. Log : `Chargé dans /opt/airflow/data/sncf_services_gare.db :
+  252 faits, 202 gares, 6 types de service`.
+- **La base** (`scripts/inspecter_base.py`, 40 960 octets) :
+
+| Table | Lignes | Colonnes (type SQLite écrit par pandas) |
+|---|---|---|
+| `fact_services_gare` | 252 | `service_type`, `station`, `station_code`, `snapshot_date` : TEXT |
+| `agg_services_par_gare` | 202 | `station`, `station_code` : TEXT ; `service_count`, `service_type_count` : INTEGER |
+| `agg_services_par_type` | 6 | `service_type` : TEXT ; `service_count`, `station_count` : INTEGER |
+
+  Les deux agrégats totalisent **252**, comme le fait. Aucune **clé
+  primaire**, aucune contrainte, aucun index : `to_sql` crée des tables
+  « nues » (`PRAGMA index_list` vide).
+- **Par type** : Work & Station 90 gares, Piano en libre service 69,
+  Rechargement portables et tablettes 54, Distributeur d'Histoires
+  Courtes 35, Baby-foot 3, Power & Station 1.
+- **Diversité par gare** : 162 gares ont 1 type de service, 32 en ont 2,
+  6 en ont 3, 2 en ont 4 (les chiffres de la section 12).
+- **Idempotence** : second run `manual__2026-12-17T08:13:29`. La base est
+  réécrite (09:13:34) et les **empreintes** des trois tables (SHA-256 des
+  lignes triées) sont identiques : `a7b8f23dc5c0091b`,
+  `184037bcc062390a`, `e5488270dbaf3d37`.
+- **Validation de chaque table, mesurée** : pendant le bloc, une **autre
+  connexion** voit déjà les lignes écrites par `to_sql`, avant la fin du
+  `with`. Chaque `to_sql` valide sa table **aussitôt** : les trois tables
+  ne sont pas chargées en une seule transaction.
+- **Tests** : 35 passés, dont 3 pour le chargement (grain et totaux,
+  rejeu identique, remplacement de l'état précédent).
+
+### Q19 — Le chargement avec `if_exists="replace"` est-il idempotent ? Quels inconvénients présente-t-il pour un pipeline de production ?
+
+**Oui, il est idempotent** : chaque table est supprimée puis recréée à
+partir des seules données du run. Rejouer le même run donne la **même
+base**, sans doublon : mesuré, deux runs successifs produisent des tables
+aux empreintes identiques. Un service disparu de la source disparaît
+aussi de la base (test `test_load_sqlite_remplace_l_etat_precedent`).
+
+**Ses inconvénients en production** :
+
+- **Pas d'historique** : l'état de la veille est écrasé. `snapshot_date`
+  ne sert à rien si l'on ne garde qu'une photographie (Q17).
+- **Pas atomique** : mesuré, chaque `to_sql` valide sa table aussitôt. Un
+  arrêt entre deux tables laisse une base **incohérente** (un fait neuf,
+  des agrégats de la veille). Pendant le remplacement, un lecteur peut
+  trouver une table supprimée ou vide.
+- **Schéma redéfini par pandas à chaque run** : types déduits des
+  données, **aucune clé primaire, aucune contrainte, aucun index**
+  (mesuré). Ceux qu'on aurait ajoutés à la main seraient perdus au run
+  suivant, et rien n'empêche un doublon d'entrer.
+- **Coût** : tout est rechargé même si une seule ligne a changé. Sans
+  importance pour 252 lignes, pas pour des millions.
+- **Un jeu vide effacerait tout** : d'où l'importance des contrôles en
+  amont (`check_api`, `check_quality`).
+
+En production, on préfère charger dans des **tables à schéma fixe**
+(créées par une migration, avec clé primaire), dans **une transaction**
+(ou des tables temporaires échangées d'un coup), en **ajoutant** chaque
+photographie (clé incluant `snapshot_date`) ou par **upsert** (`INSERT …
+ON CONFLICT DO UPDATE`).
+
+#### Complément (17/12, relecture) : et le rollback en cas d'erreur ?
+
+Question de l'apprenant : le bloc `with closing(…)` ne fait pas de
+*rollback*, est-ce normal ? Mesuré sur une base jetable, en faisant
+échouer le **deuxième** `to_sql` (valeur que SQLite ne sait pas stocker) :
+
+| Variante | `t1` après l'échec | `t2` après l'échec |
+|---|---|---|
+| `with closing(sqlite3.connect(…))` (le DAG) | nouvelle version | **vide** |
+| `with sqlite3.connect(…)` (l'énoncé, rollback à la sortie) | nouvelle version | **vide** |
+| écriture dans un fichier `.tmp`, puis `Path.replace` | ancienne version | ancienne version |
+
+- `closing` ne fait ni *commit* ni *rollback*, il ferme. Mais un
+  rollback n'aurait rien à annuler : **pandas valide lui-même** chaque
+  `to_sql` (sa propre transaction, `commit` à la fin). La version de
+  l'énoncé, qui annule à la sortie sur exception, donne le même état.
+- Pire que « non atomique » : la table qui échoue a déjà été supprimée
+  et recréée (validé), seule l'insertion est annulée. Elle reste **vide**.
+  Un échec au milieu laisse donc un fait neuf et un agrégat vide.
+- `check_quality` rend cet échec peu probable (données contrôlées), et
+  le run suivant répare la base. Mais pendant ce temps, un lecteur voit
+  une base incohérente.
+- Correction possible, déjà utilisée pour le JSON brut (section 15) :
+  écrire les trois tables dans `sncf_services_gare.db.tmp`, puis
+  remplacer le fichier en une opération (`Path.replace`, atomique sur un
+  même système de fichiers). Un échec laisse l'ancienne base intacte.
+  Proposée à l'apprenant, non appliquée.
+
+### Q20 — Pourquoi utiliser `nunique` pour mesurer la diversité des services plutôt que `count` ?
+
+Parce que la **diversité**, c'est le nombre de **types différents**, pas
+le nombre de lignes.
+
+- `count` compte les valeurs **non nulles** : il compte des **lignes**.
+  `nunique` compte les valeurs **distinctes**.
+- **Aujourd'hui, les deux donnent le même résultat** (mesuré : 0 gare où
+  ils diffèrent), car la clé (gare, type) est unique après la
+  déduplication de la section 16 : une gare a au plus une ligne par type.
+- **Ils divergent dès que le grain change.** Mesuré en empilant deux
+  photographies (deux `snapshot_date`) : 504 lignes, Ablon a
+  `count` = 2 mais `nunique` = 1 ; le maximum passe à 8 avec `count`,
+  reste à 4 avec `nunique`. Même chose si l'on gardait deux équipements
+  identiques (Q16) ou si un doublon passait la déduplication.
+- `nunique` mesure donc ce qu'on veut **quel que soit le grain** ;
+  `count` ne le fait que par chance. D'où les deux colonnes de
+  `agg_services_par_gare` : `service_count` (volume, `size`) et
+  `service_type_count` (diversité, `nunique`).
+
+## Section 19 — Tâche de validation métier
+
+### Ce qui a été fait
+
+La tâche `validate_business_result` du [DAG](../dags/sncf_services_gare.py)
+relit `agg_services_par_gare` avec la requête de l'énoncé (top 10 par
+diversité, puis par nombre de services) et journalise le résultat. Le
+TODO est complété : la tâche lève une `ValueError` si le résultat dépasse
+dix lignes. Trois écarts à l'énoncé :
+
+- la limite est une constante `TOP_N = 10`, passée à la requête comme
+  **paramètre** (`LIMIT ?`, `params=(TOP_N,)`) : la requête et le contrôle
+  ne peuvent pas diverger ;
+- `logger.info` au lieu de `print`, comme les autres tâches ;
+- `closing` autour de la connexion, comme `load_sqlite` (section 18).
+
+La tâche est branchée au bout de la chaîne :
+`database_path = load_sqlite(checked_path)` puis
+`validate_business_result(database_path)`. Le chemin de la base passe par
+XCom, comme l'énoncé le prévoit pour la section 20.
+
+### Observations réelles
+
+- **Run réel** `manual__2026-12-17T08:44:06` : les **six** tâches
+  réussissent (preuve 23). Le log de la tâche :
+
+```text
+                         station station_code  service_count  service_type_count
+                    Gare de Lyon          PLY              4                   4
+                           Nîmes          NMS              4                   4
+Aéroport Charles de Gaulle 2 TGV          RYT              3                   3
+           Champagne-Ardenne TGV          CGV              3                   3
+                          Monaco          MCO              3                   3
+       Montpellier Sud de France          MSF              3                   3
+                          Nantes          NTS              3                   3
+              Nîmes Pont-du-Gard          NIM              3                   3
+             Aix-en-Provence TGV          AXV              2                   2
+               Angers Saint-Laud          ASL              2                   2
+```
+
+- **Le contrôle « dix lignes au plus » ne peut pas échouer** tant que la
+  requête garde `LIMIT` : c'est un garde-fou contre une modification
+  future de la requête, pas un contrôle des données. Le test qui le fait
+  échouer doit donc simuler une requête qui aurait perdu son `LIMIT`.
+- **Les égalités sont tranchées au hasard de l'ordre physique.**
+  32 gares ont une diversité de 2, mais seules 2 entrent dans le top 10
+  (Aix-en-Provence TGV et Angers Saint-Laud, rowid 4 et 7 : les premières
+  dans l'ordre alphabétique hérité du `groupby` de `load_sqlite`). Le
+  second critère, `service_count`, ne départage rien : il est égal à
+  `service_type_count` dans les 202 gares, car la clé gare × type est
+  unique. SQL ne garantit aucun ordre entre lignes égales sur les
+  critères du `ORDER BY` ; ajouter `station` en dernier critère rendrait
+  le résultat stable. **Appliqué** à la demande de l'apprenant (ci-dessous).
+- **Tests** : 3 tests ajoutés, 38 au total. Sur 12 gares fabriquées, le
+  résultat a 10 lignes, triées par diversité décroissante ; 3 gares
+  donnent 3 lignes, sans échec ; un résultat simulé de 11 lignes fait
+  échouer la tâche.
+
+### Requêtes métier en SQL (à la demande de l'apprenant)
+
+Le notebook [02_requetes_metier_sqlite.ipynb](../notebooks/02_requetes_metier_sqlite.ipynb)
+([explication](script/02_requetes_metier_sqlite.md)) interroge la base
+en lecture seule. Ce qu'il établit :
+
+- Work & Station équipe 44,6 % des gares, le piano 34,2 % ;
+  Baby-foot (3 gares) et Power & Station (1) sont marginaux.
+- 80,2 % des gares n'ont qu'un type de service ; 2 en ont 4.
+- Le piano va avec le distributeur d'histoires courtes (19 gares) et la
+  recharge de portables (16) ; 80 des 90 gares Work & Station n'ont que
+  ce service.
+- Une recherche « %Paris% » ne trouve qu'une grande gare parisienne et
+  un faux positif (Cormeilles-en-Parisis) : les autres s'appellent
+  « Gare de Lyon », « Gare du Nord »…
+- Les agrégats recalculés en SQL depuis le fait sont identiques aux
+  tables stockées (`EXCEPT` vide dans les deux sens).
+
+### Corrections appliquées après relecture (17/12)
+
+**1. Chargement atomique.** `load_sqlite` écrit les trois tables dans
+`sncf_services_gare.db.tmp`, puis `tmp_file.replace(DB_FILE)` substitue
+ce fichier à la base. En cas d'exception, le `.tmp` est supprimé et
+l'erreur est relancée : l'ancienne base reste en place.
+
+- Nouveau test : le troisième `to_sql` échoue (panne simulée) ; les trois
+  tables relues sont identiques à celles d'avant, et aucun `.tmp` ne reste.
+- Run réel `manual__2026-12-17T10:48:10` (preuve 24) : les six tâches
+  réussissent ; la base a changé d'**inode** (46818 → 88628), signe qu'un
+  nouveau fichier a pris la place de l'ancien ; les empreintes du contenu
+  sont inchangées.
+- `Path.replace` est atomique sur un même système de fichiers : la base
+  temporaire est donc créée dans le même dossier que la base livrée.
+
+**2. Top 10 stable.** `ORDER BY service_type_count DESC, service_count
+DESC, station`. Le nom de gare est unique (bijection avec le code) : il
+n'y a plus d'égalité possible, le résultat est déterminé.
+
+- Nouveau test : 11 gares à égalité, insérées dans l'ordre alphabétique
+  **inverse** ; le top 10 garde les 10 premières par ordre alphabétique.
+- Les deux nouveaux tests **échouent sur l'ancien code** (vérifié en le
+  restaurant le temps d'un passage) : sans critère sur le nom, SQLite
+  renvoie `Gare AAK` en premier, dans l'ordre physique.
+- Le résultat réel ne change pas (Aix-en-Provence TGV et Angers
+  Saint-Laud) : la base écrite par `load_sqlite` range déjà les gares par
+  nom, via le `groupby`. Il est désormais garanti, plus seulement constaté.
+
+### Questions de relecture
+
+**Pour l'atomicité, faut-il mettre à jour en même temps les tables et
+les vues d'agrégats ?** Dans le DAG, les agrégats ne sont pas des vues
+mais des **tables** : ce sont des copies calculées, qu'il faut écrire en
+même temps que le fait. C'est ce que garantit la substitution du fichier :
+un lecteur voit soit l'ancienne base entière, soit la nouvelle entière,
+jamais un mélange. Dans le modèle normalisé (`docs/modele/mpd_normalise.sql`),
+les agrégats sont des **vues** : une vue ne stocke rien, elle est
+recalculée à chaque lecture à partir des tables. Elle n'a donc pas à être
+mise à jour ; elle est cohérente avec les tables par construction.
+L'atomicité ne concerne alors que les tables de base (`gare`,
+`type_service`, `proposer`). Sans pandas, on les chargerait dans **une**
+transaction (`BEGIN`, `executemany`, `COMMIT`), qu'un échec annule en
+entier. C'est l'autre avantage des vues : moins de données à garder
+synchronisées.
+
+**Lien entre `espion()` et `validate_business_result()`.** Il n'y a pas
+d'appel direct : le lien passe par le **module pandas**, partagé.
+
+1. La fixture `valider` remplace l'attribut `read_sql_query` du module
+   pandas par `espion` (`monkeypatch.setattr(pd, "read_sql_query", espion)`).
+2. Le test appelle la tâche. Elle exécute `import pandas as pd` : Python
+   ne recharge pas le module, il renvoie **le même objet** (celui de
+   `sys.modules`), déjà modifié.
+3. La tâche écrit `pd.read_sql_query(query, conn, params=...)` : Python
+   cherche l'attribut à ce moment-là et trouve `espion`.
+4. `espion` appelle la vraie fonction (gardée dans `original`), range le
+   résultat dans `lus` et le renvoie : la tâche continue normalement.
+5. Le test lit `lus` pour vérifier ce que la tâche a obtenu.
+
+Détail dans [docs/script/test_sncf_services_gare.md](script/test_sncf_services_gare.md#11-tester-la-validation-métier-section-19).
+
+**Comment garantir la cohérence de l'association PROPOSER ?** Quatre
+cas, tous mesurés avec `scripts/verifier_modele.py` (preuve 22) :
+
+| Cas | Garanti par | Mesure |
+|---|---|---|
+| Un couple désigne une gare ou un type inexistant (orphelin) | clé étrangère, refus à l'insertion | refusé : `FOREIGN KEY constraint failed` |
+| On supprime une gare encore proposée | clé étrangère (`NO ACTION` par défaut) | refusé : `FOREIGN KEY constraint failed` |
+| Une gare (ou un type) n'apparaît dans aucun couple : cardinalité minimale 1 du MCD violée | **aucune contrainte SQLite** ; construction (les gares viennent des faits) et requête de contrôle `LEFT JOIN … WHERE p.code_gare IS NULL` | accepté, puis détecté : `['ZZZ']` ; sur les données réelles : `[]` |
+| Une connexion n'active pas `PRAGMA foreign_keys` | rien : la vérification est **désactivée par défaut**, connexion par connexion ; `PRAGMA foreign_key_check` retrouve les orphelins après coup | accepté, puis détecté : `('proposer', 253, 'gare', 1)` |
+
+Reste le cas des couples **non observés**. Qu'un couple (gare, type)
+soit absent de `proposer` est normal : la gare ne propose pas ce service
+(sur 202 × 6 = 1 212 couples possibles, 252 existent). Le modèle suppose
+que la source est complète : ce qui n'y figure pas n'existe pas. Il ne
+peut donc pas distinguer « service absent » de « ligne perdue à
+l'extraction ». Seul un contrôle de **volume** le peut, en comparant le
+nombre de lignes chargées au `total_count` annoncé par l'API (Q15).
+
+### Remarque de l'apprenant : table de jointure et dictionnaire de correspondance
+
+Dans le projet du bloc 1, les tables avaient des **identifiants
+techniques** (`id_agence`, `id_locale` : numéros attribués par la base).
+Pour remplir la table de jointure, il fallait traduire chaque clé
+naturelle (nom d'agence, référence de bien) en identifiant technique,
+d'où les dictionnaires de correspondance (`dict_id_agence_maison`…).
+
+Ici, pas de traduction : le modèle normalisé utilise les **clés
+naturelles** comme clés primaires (trigramme, libellé du service). Une
+ligne de la table brute contient déjà les deux clés du couple : elle
+*est* une ligne de `proposer`. C'est ce que fait `verifier_modele.py` :
+`INSERT INTO proposer SELECT station_code, service_type, snapshot_date
+FROM tp.fact_services_gare`. La clé naturelle convient parce qu'elle
+est stable et unique (bijection gare ↔ trigramme mesurée). Si l'on
+passait à des identifiants techniques, le dictionnaire reviendrait, ou
+une jointure SQL (`JOIN gare ON gare.code_gare = f.station_code`) qui
+joue le même rôle.
+
+## Section 20 — Définir les dépendances
+
+### Ce qui a été fait
+
+La fin du corps du DAG reprend le squelette de l'énoncé (noms
+`total_count` et `database_path`) et complète le TODO par
+`total_count >> raw_path`. Un test paramétré fige les tâches amont de
+chacune des six tâches.
+
+### Observations réelles
+
+Dépendances lues dans le DAG chargé (`task.upstream_task_ids`) :
+
+| Tâche | Tâches amont, avec `>>` | Sans la ligne `>>` |
+|---|---|---|
+| `check_api` | — | — |
+| `extract_services` | `check_api` | **aucune** |
+| `transform_services` | `extract_services` | `extract_services` |
+| `check_quality` | `transform_services` | `transform_services` |
+| `load_sqlite` | `check_quality` | `check_quality` |
+| `validate_business_result` | `load_sqlite` | `load_sqlite` |
+
+La colonne « sans » a été mesurée sur une copie du DAG, dans un dossier
+temporaire. Airflow, en analysant le fichier dans le conteneur
+(`airflow dags show`), trouve les cinq arêtes attendues (preuve 26).
+
+### Q21 — Quelles dépendances Airflow déduit-il automatiquement grâce aux arguments et valeurs de retour ? Laquelle devez-vous ajouter explicitement ?
+
+**Déduites** : les quatre où le retour d'une tâche est passé en argument
+à la suivante.
+
+- `extract_services → transform_services` (via `raw_path`) ;
+- `transform_services → check_quality` (via `clean_path`) ;
+- `check_quality → load_sqlite` (via `checked_path`) ;
+- `load_sqlite → validate_business_result` (via `database_path`).
+
+Dans le corps du DAG, appeler une tâche ne l'exécute pas : l'appel
+renvoie une **référence** (`XComArg`) vers son futur retour. Quand cette
+référence est passée à une autre tâche, Airflow en déduit deux choses :
+la tâche consommatrice attend la productrice, et elle recevra la vraie
+valeur, lue dans l'XCom au moment de l'exécution.
+
+Le schéma ci-dessous suit ce chemin. La figure 22 du rapport le
+reprend. Les appels ont été relevés dans les journaux de l'api-server,
+pour le run du 17/12 à 14:34 (ajout à la relecture de la section 21).
+
+```text
+1. ANALYSE (DAG processor, avant tout run : aucune tâche ne s'exécute)
+   raw_path = extract_services()             → XComArg « retour de extract_services »
+   clean_path = transform_services(raw_path) → arête extract_services → transform_services
+
+2. EXÉCUTION D'UN RUN
+ worker               api-server              PostgreSQL       scheduler       worker
+ extract_services     (API d'exécution)       table xcom                       transform_services
+   │ return chemin       │                       │                 │                 │
+   ├─ POST /execution/xcoms/…/extract_services/return_value        │                 │
+   │                     ├─ écrit la ligne ─────►│                 │                 │
+   ├─ tâche success ────────────────────────────────────────────────►                 │
+   │                     │                       │                 ├─ amont OK : ───►│
+   │                     │                       │                 │  met en file    │
+   │                     ◄── GET /execution/xcoms/…/extract_services/return_value ───┤
+   │                     ├─ lit la ligne ───────►│                 │                 │
+   │                     ├── "/opt/airflow/data/services_gare_raw.json" ────────────►│
+   │                     │                       │                 │   transform_services(raw_path="…")
+```
+
+- Le worker **n'écrit pas** lui-même dans PostgreSQL. Il passe par
+  l'**API d'exécution** de l'api-server : `AIRFLOW__CORE__EXECUTION_API_SERVER_URL`
+  vaut `http://airflow-apiserver:8080/execution/`. Tous les appels
+  viennent de 172.20.0.4, l'adresse du conteneur `airflow-worker`.
+- Relevé pour le run de 14:34 : 5 `POST`, un par tâche qui renvoie une
+  valeur, et 4 `GET`, un par tâche aval. On ne trouve **aucun `GET`**
+  sur l'XCom de `check_api`, puisque `total_count` n'est lu par personne.
+  On ne trouve pas non plus de `POST` pour `validate_business_result`,
+  qui renvoie `None`.
+- La table `xcom` contient les 5 lignes, sous la clé `return_value` :
+  `252` et quatre chemins de fichier.
+
+**À ajouter** : `check_api → extract_services`. `extract_services` ne
+prend pas `total_count` en argument, donc rien ne relie les deux tâches.
+Mesuré : sans `total_count >> raw_path`, `extract_services` n'a aucune
+tâche amont. Les deux tâches démarrent en parallèle, et l'extraction
+s'exécute même si l'API est en échec. `>>` ajoute la dépendance **sans
+transmettre de donnée**.
+
+Conséquence : l'XCom `total_count` (252) est écrit, mais aucune tâche
+ne le lit. Il pourrait servir au contrôle de volume identifié en Q15
+(comparer le nombre de clés chargées au total annoncé), en le passant à
+`check_quality`. La dépendance serait alors déduite, et `>>` deviendrait
+inutile. Non fait : l'énoncé fixe la signature de `check_quality`.
+
+## Section 21 — Vérifier puis déclencher le DAG
+
+### Ce qui a été fait
+
+- `airflow dags list` et `airflow dags list-import-errors` (preuve 27).
+  Par défaut, la liste contient aussi les DAG d'exemple d'Airflow :
+  `-B dags-folder` ne garde que nos deux DAG.
+- Run manuel `manual__2026-12-17T13:04:38.815784+00:00`, déclenché à
+  14:04:38, suivi par `airflow dags state` jusqu'à `success` (preuve 28).
+  Le run par l'interface et la capture de la Graph View viennent
+  compléter cette preuve.
+- Logs des six tâches relus avec un nouveau script,
+  `scripts/resumer_logs.py` (preuve 29).
+- Essai d'un fichier de DAG cassé pour Q22 (preuve 30), supprimé
+  ensuite.
+
+### Observations réelles
+
+| Tâche | Début → fin (Paris) | Message métier du log |
+|---|---|---|
+| `check_api` | 14:04:40 → 14:04:41 | L'API annonce 252 enregistrements |
+| `extract_services` | 14:04:42 → 14:04:43 | Pages de 100, 100 et 52 lignes ; 252 lignes écrites |
+| `transform_services` | 14:04:44 → 14:04:45 | 252 lignes lues, 0 doublon ; schéma du Parquet |
+| `check_quality` | 14:04:46 → 14:04:47 | Les 5 contrôles `OK` |
+| `load_sqlite` | 14:04:47 → 14:04:48 | 252 faits, 202 gares, 6 types |
+| `validate_business_result` | 14:04:48 → 14:04:49 | Top 10, Gare de Lyon et Nîmes en tête |
+
+- Le run complet dure **10,5 s**, du déclenchement à la fin de la
+  dernière tâche. Chaque tâche ne commence qu'après la fin
+  de sa tâche amont : c'est la chaîne de la section 20.
+- Les trois fichiers de `data/` ont été réécrits à 14:04, et chacun a un
+  **nouvel inode** (par exemple 88628 → 472498 pour la base). On voit
+  ainsi l'écriture atomique : un fichier temporaire est écrit, puis
+  renommé pour remplacer l'ancien.
+- Les trois tables de la base ont les **mêmes empreintes** qu'au run de
+  11:48 (`a7b8f23dc5c0091b`, `184037bcc062390a`, `e5488270dbaf3d37`) :
+  relancer le DAG le même jour donne la même base.
+- Dans les logs, 14 événements sur 109 viennent de notre code. Les
+  autres sont produits par Airflow (états, bundles, `print` internes).
+  Notre logger y apparaît sous le nom
+  `unusual_prefix_<empreinte>_sncf_services_gare`, celui sous lequel
+  Airflow importe le fichier du DAG.
+
+### Run déclenché depuis l'interface
+
+Run `manual__2026-12-17T13:34:25.814964+00:00`, déclenché par
+l'utilisateur `airflow` avec le bouton **Déclencher**. Il réussit en
+6,6 s selon l'interface. Les six tâches sont en succès, la base garde
+les trois mêmes empreintes, et les fichiers de `data/` ont de nouveaux
+inodes. Le log de `validate_business_result` ouvert dans l'interface
+montre le top 10. Captures : `s21_graph_view.png` (**livrable** :
+Graph View, six tâches en succès), `s21_run_interface.png` (Grid View et
+liste des tâches) et `s21_log_validate.png` (log dans l'interface).
+
+**Anomalie observée : des horodatages qui reculent.** Dans la liste des
+tâches, `check_quality` n'a pas de durée. En ligne de commande, la tâche
+commence à 13:34:32.16 et finit à 13:34:30.58 (UTC), donc **avant**
+d'avoir commencé. Elle aurait aussi fini avant `transform_services`, dont
+elle dépend. Son log le confirme : la première ligne est horodatée
+13:34:32.17 et la dernière 13:34:30.59. L'horloge a donc reculé
+d'environ 1,6 s **à l'intérieur d'un seul processus**.
+
+Ce n'est pas une faute de dépendance. C'est l'horloge de la machine
+virtuelle WSL qui est recalée en arrière quand elle se resynchronise
+avec Windows. Les conteneurs Docker partagent cette horloge.
+`dmesg | grep "Time jumped backwards"` compte 12 reculs depuis le
+démarrage du 17/12. L'ordre réel est garanti autrement : `check_quality`
+lit le Parquet écrit par `transform_services` (dépendance par XCom), et
+`load_sqlite` n'est planifiée qu'après le succès de `check_quality`.
+
+Conséquence : sur ce poste, durées et horodatages ne sont fiables qu'à
+quelques secondes près, et une durée peut sortir négative. En
+production, un serveur synchronisé en continu par NTP corrige l'horloge
+en douceur (*slew*) au lieu de la faire sauter.
+
+### Q22 — Quel avantage apporte `airflow dags list-import-errors` par rapport à l'attente dans l'interface ?
+
+L'interface affiche les erreurs d'import **qu'une fois enregistrées dans
+la base de métadonnées**, c'est-à-dire après le passage du DAG
+processor. Celui-ci ne cherche les nouveaux fichiers que toutes les
+300 s (`refresh_interval`), et ne réanalyse un fichier connu qu'au bout
+de 30 s au moins (`min_file_process_interval`). La commande en ligne,
+elle, **analyse les fichiers à la demande** avec l'option `-l` (*local*).
+
+Mesuré avec un fichier qui importe un module inexistant (preuve 30) :
+
+| Moyen | Erreur visible après |
+|---|---|
+| `list-import-errors -l` (analyse sur le moment) | **7 s**, le temps de la commande, avec la trace complète (`ModuleNotFoundError`, ligne 3) |
+| `list-import-errors` sans `-l` (base), donc aussi l'interface | **119 s** : « No data found » jusque-là |
+| Après suppression du fichier, l'erreur reste en base | **299 s**, environ le `refresh_interval` : l'interface montre une erreur **périmée** pendant ce temps |
+
+Autres avantages :
+
+- **Le diagnostic complet** : la trace d'appels entière (fichier, ligne,
+  exception) dans le terminal où l'on vient de modifier le code, sans
+  changer de fenêtre ni rafraîchir une page.
+- **Utilisable dans un script** : avec une erreur, `-l` renvoie le
+  **code de sortie 1** (mesuré). Une CI, ou un contrôle avant
+  déploiement, peut donc bloquer un DAG cassé avant qu'il n'atteigne
+  l'ordonnanceur. `-o json` donne une sortie lisible par un programme.
+- **Une réponse explicite** : « No data found » dit « aucune erreur ».
+  Dans l'interface, un DAG absent peut aussi vouloir dire « pas encore
+  analysé ».
+
+Une limite constatée : par défaut (`dag_discovery_safe_mode`), Airflow
+ignore un fichier qui ne contient pas les mots `airflow` et `dag`. Mon
+premier fichier cassé, sans le mot « airflow », n'a été signalé **ni
+par la commande ni par l'interface**. L'absence d'erreur ne prouve donc
+pas qu'un fichier a été lu : `airflow dags list` doit aussi montrer le
+DAG attendu.
+
+## Section 22 — Provoquer et diagnostiquer un échec
+
+### Ce qui a été fait
+
+1. **Règle faussée temporairement** : `station_code_format` exige 4
+   lettres (`[A-Z]{4}`) au lieu de 3. Cette version n'a jamais été
+   commitée. Avant de déclencher, j'ai attendu que le code fautif soit
+   enregistré en base (table `dag_code`).
+2. **Run déclenché** : `manual__2026-12-17T14:14:42.643743+00:00`, à
+   15:14:42.
+3. **Diagnostic** : Graph View (captures `s22_echec_graph_view.png` et
+   `s22_echec_log.png`), états des tâches (preuve 31), exception
+   retrouvée par `scripts/resumer_logs.py` (preuve 32).
+4. **Règle rétablie** : `git checkout`, le fichier est identique à la
+   version commitée. Le code corrigé a été rechargé à 15:19:25.
+5. **Relance de `check_quality` et de ses tâches aval** depuis
+   l'interface (bouton ↻ « Réinitialiser », raccourci Maj + C), avec
+   seulement les 3 tâches cochées (captures `s22_clear_*.png`). Résultat
+   vérifié en ligne de commande (preuve 33) et dans la Graph View
+   (`s22_relance_graph_view.png`).
+
+### Observations réelles
+
+**L'échec.**
+
+| Tâche | État | Tentatives |
+|---|---|---|
+| `check_api`, `extract_services`, `transform_services` | `success` | 1 |
+| `check_quality` | `failed` | **3**, à 15:14:47, 15:16:49 et 15:18:50 |
+| `load_sqlite`, `validate_business_result` | `upstream_failed` (« Échec en amont ») | **0** : aucun fichier de log |
+
+- Les trois tentatives s'expliquent par `retries: 2` et
+  `retry_delay: 2 min` (section 13). Le run n'échoue qu'au bout de 4 min
+  09 s. Les trois tentatives donnent **le même résultat**, car les
+  données n'ont pas changé :
+  `ValueError: Contrôles en échec : ['station_code_format']`, levée
+  ligne 273 (`raise` de `check_quality`). Les contrôles réussis restent
+  journalisés (`OK - …`), ainsi que celui en échec (`ECHEC -
+  station_code_format`).
+- **La base est intacte** : même inode (472142), dernière modification
+  à 14:34:31, c'est-à-dire au run précédent.
+- **Pas de nouvelle version du DAG** : modifier le corps d'une tâche
+  sans toucher au graphe laisse le DAG en v7. Seul le code source
+  enregistré pour cette version est remplacé.
+
+**La relance depuis `check_quality`.**
+
+- La fenêtre « Réinitialiser » propose « En amont », « En aval »,
+  « Passé », « Futur » et « Réinitialiser uniquement les tâches
+  échouées ». « En amont » + « En aval » ajoute les 6 tâches, « En
+  amont » seul en ajoute 4. Une case par tâche permet ensuite d'affiner
+  la sélection : on a gardé les 3 tâches voulues.
+- **Même run**, et les trois tâches amont n'ont pas été relancées :
+  mêmes horaires (14:14 UTC), un seul log chacune. Le JSON brut (15:14:44)
+  et le Parquet (15:14:46) n'ont pas été réécrits, donc **l'API n'a pas
+  été rappelée**.
+- `check_quality` passe à l'**essai 4** (`attempt=4.log`), en succès. Les
+  deux tâches aval s'exécutent pour la première fois (`attempt=1.log`).
+- Premier appel de la relance, d'après les journaux de l'api-server :
+  `GET /execution/xcoms/…/transform_services/return_value`. L'XCom écrit
+  18 minutes plus tôt par le run en échec est **réutilisé**.
+- La base est réécrite (nouvel inode 472670, 15:33:15) avec les **mêmes
+  empreintes** qu'avant.
+- La relance (3 tâches) dure **3,4 s**, de 14:33:12.8 à 14:33:16.2 UTC.
+
+### Q23 — Pourquoi la tâche de chargement ne doit-elle pas s'exécuter lorsque la qualité échoue ?
+
+Parce que `check_quality` est la **barrière** qui protège la base. Si
+`load_sqlite` s'exécutait quand même :
+
+- **la dernière bonne base serait détruite** : le chargement *remplace*
+  les tables (`if_exists="replace"`, Q19). Des données non conformes
+  (codes de gare invalides, doublons de clé, jeu vide) effaceraient les
+  données valides de la veille, sans possibilité de retour ;
+- **les utilisateurs liraient des données fausses** sans le savoir. La
+  base est le livrable : un tableau de bord ou une analyse s'appuierait
+  sur des agrégats faux (par exemple un doublon compté deux fois dans
+  `service_count`) ;
+- **le run pourrait finir vert** : `validate_business_result` ne vérifie
+  qu'un classement, pas la conformité. L'erreur passerait alors
+  inaperçue.
+
+Mesuré : `load_sqlite` est restée en `upstream_failed`, sans aucun log,
+et la base a gardé son inode et sa date (14:34:31). C'est le
+comportement par défaut d'Airflow (`trigger_rule="all_success"`) : une
+tâche ne démarre que si **toutes** ses tâches amont ont réussi.
+L'exception levée par `check_quality` (Q18) suffit donc à protéger la
+base. L'échec reste visible : tâche rouge, exception dans le log, et
+l'alerte pourra être branchée ensuite.
+
+### Q24 — Quelle différence observez-vous entre relancer tout le DAG et relancer à partir de la tâche en échec ?
+
+| | Tout le DAG (nouveau run, par exemple 14:04) | À partir de `check_quality` (Clear + aval) |
+|---|---|---|
+| Run | **nouveau** `run_id` | **le même** run, qui repasse de `failed` à `success` |
+| Tâches exécutées | 6 | 3 (`check_quality`, `load_sqlite`, `validate_business_result`) |
+| Appel à l'API | oui (3 pages) | **non** |
+| Fichiers JSON et Parquet | réécrits | **ceux du run en échec**, relus |
+| Entrées des tâches | XCom produits dans ce run | XCom **existants** de `transform_services` (`GET` mesuré) |
+| Tentatives | `attempt=1` partout | `check_quality` passe à l'essai **4**, l'historique des échecs reste consultable |
+| Données | photographie **actuelle** de l'API | photographie **du moment de l'échec** |
+| Durée mesurée | 10,5 s | 3,4 s |
+| Code exécuté | code actuel | code actuel aussi (règle corrigée, DAG toujours en v7) |
+
+Relancer à partir de la tâche en échec est **plus rapide et plus
+sobre** : on ne refait pas ce qui a réussi, on ne sollicite pas l'API,
+et l'historique du run garde la trace de l'incident et de sa correction.
+C'est le bon choix quand la cause est dans le code ou la règle, et que
+les données d'entrée sont bonnes.
+
+Relancer tout le DAG est préférable quand **les données elles-mêmes**
+sont en cause (API incomplète ou en panne au moment du run), ou quand on
+veut la photographie du jour.
+
+**Limite constatée** : la relance relit les fichiers par leur chemin,
+et ces chemins sont **fixes** (`services_gare_raw.json`,
+`services_gare_clean.parquet`). Si un autre run était passé entre
+l'échec et la relance, il aurait réécrit le Parquet. `check_quality`
+aurait alors contrôlé les données de l'autre run sous l'identité du
+premier. L'XCom transmet un **chemin**, pas le contenu. Des noms de
+fichier propres à chaque run (par exemple avec la date du run) lèveraient
+cette ambiguïté.
+
+### Alternative documentée : `AirflowFailException` (non appliquée)
+
+Décision du 17/12 : le DAG garde la `ValueError` de l'énoncé, et
+l'alternative est documentée avec son code et son test.
+
+Mesuré sur une copie temporaire du DAG, supprimée ensuite (preuve 34) :
+avec `AirflowFailException`, `check_quality` échoue en **une seule
+tentative**, et le run échoue en **6 s** au lieu de 4 min 09 s. Les
+tâches aval sont en `upstream_failed` comme avant, avec le même message.
+Les relances (`retries: 2`) restent disponibles pour les erreurs
+passagères des autres tâches. Les 2 tests de l'alternative passent. En
+revanche, 9 tests actuels attendent une `ValueError`, dont
+`AirflowFailException` n'hérite pas : il faudrait les adapter. Le
+détail est dans [docs/script/sncf_services_gare.md](script/sncf_services_gare.md),
+section 22.

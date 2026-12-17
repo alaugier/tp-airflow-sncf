@@ -1,0 +1,4 @@
+# 17/12/2026 12:26:35 CET | code de sortie : 0 | avertissements FERNET_KEY masqués : 0
+alaugier@GIGABYTE:~/projets/data_eng/tp_airflow_sncf$ AIRFLOW_HOME=$PWD/.venv/airflow_home AIRFLOW__CORE__LOAD_EXAMPLES=False .venv/bin/pytest -q -p no:cacheprovider 2>&1 | grep -v 'info  \|warn'
+..............................................                           [100%]
+46 passed in 3.09s

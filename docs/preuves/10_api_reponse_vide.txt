@@ -1,0 +1,3 @@
+# 16/12/2026 12:32:36 CET | code de sortie : 0 | avertissements FERNET_KEY masqués : 0
+alaugier@GIGABYTE:~/projets/data_eng/tp_airflow_sncf$ curl -s -w ' | HTTP %{http_code}\n' -G 'https://ressources.data.sncf.com/api/explore/v2.1/catalog/datasets/service-d-attente-en-gare-api/records' --data-urlencode "where=trigramme='ZZZ'" --data-urlencode 'limit=1'
+{"total_count": 0, "results": []} | HTTP 200

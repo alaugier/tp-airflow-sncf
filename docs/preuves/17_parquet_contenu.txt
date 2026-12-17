@@ -1,0 +1,22 @@
+# 16/12/2026 15:32:44 CET | code de sortie : 0 | avertissements FERNET_KEY masqués : 0
+alaugier@GIGABYTE:~/projets/data_eng/tp_airflow_sncf$ docker compose exec -T airflow-worker python -c "import pandas as pd; df = pd.read_parquet('/opt/airflow/data/services_gare_clean.parquet'); print(df.shape); df.info(); print(df.head(3).to_string()); print('doublons de la clé :', df.duplicated(['station_code', 'service_type']).sum())"; ls -l data/
+(252, 4)
+<class 'pandas.DataFrame'>
+RangeIndex: 252 entries, 0 to 251
+Data columns (total 4 columns):
+ #   Column         Non-Null Count  Dtype
+---  ------         --------------  -----
+ 0   service_type   252 non-null    str  
+ 1   station        252 non-null    str  
+ 2   station_code   252 non-null    str  
+ 3   snapshot_date  252 non-null    str  
+dtypes: str(4)
+memory usage: 20.6 KB
+                       service_type                           station station_code snapshot_date
+0                    Work & Station                             Ablon          ABL    2026-12-16
+1                    Work & Station                     Achères Ville          ACW    2026-12-16
+2  Distributeur d'Histoires Courtes  Aéroport Charles de Gaulle 2 TGV          RYT    2026-12-16
+doublons de la clé : 0
+total 36
+-rw-rw-r-- 1 alaugier root  7509 Dec 16 15:31 services_gare_clean.parquet
+-rw-rw-r-- 1 alaugier root 28235 Dec 16 15:31 services_gare_raw.json

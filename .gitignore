@@ -1,5 +1,8 @@
 # Supports de formation : non versionnés (droits du formateur)
 docs/brief/
+# Rendu (énoncé complété des réponses) : même raison, généré en local
+docs/rendu/*.docx
+docs/rendu/*.pdf
 
 # Prompt de démarrage Claude Code : notes de travail personnelles
 docs/prompt_demarrage_claude_code.md
