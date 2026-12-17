@@ -71,11 +71,13 @@ CODE_PAR_SECTION: dict[int, tuple[Path, str]] = {
     17: (DAG_SNCF, "check_quality"),
     18: (DAG_SNCF, "load_sqlite"),
     19: (DAG_SNCF, "validate_business_result"),
+    20: (DAG_SNCF, "dependances"),
 }
 """Section de l'énoncé → fichier et morceau de code qui complète son script à trous.
 
 ``fichier`` : tout le fichier ; ``structure`` : en-tête du module et
-décorateur ``@dag`` ; sinon, le nom de la tâche. À compléter au fil des sections.
+décorateur ``@dag`` ; ``dependances`` : fin du corps du DAG, après la
+dernière tâche ; sinon, le nom de la tâche. À compléter au fil des sections.
 """
 
 
@@ -167,7 +169,7 @@ def code_complete(chemin: Path, morceau: str) -> list[str]:
 
     Args:
         chemin: Fichier de DAG.
-        morceau: ``fichier``, ``structure`` ou le nom d'une tâche du DAG.
+        morceau: ``fichier``, ``structure``, ``dependances`` ou le nom d'une tâche du DAG.
 
     Returns:
         Les lignes de code, sans lignes vides en double ni en bord.
@@ -182,6 +184,10 @@ def code_complete(chemin: Path, morceau: str) -> list[str]:
     elif morceau == "structure":
         debut, fin = 1, fonction_dag.lineno
         suite = ["    ...", "", "", f"{fonction_dag.name}()"]
+    elif morceau == "dependances":
+        taches = [n for n in fonction_dag.body if isinstance(n, ast.FunctionDef)]
+        debut = (taches[-1].end_lineno or taches[-1].lineno) + 1
+        fin = fonction_dag.end_lineno or fonction_dag.lineno
     else:
         tache = next(
             n for n in fonction_dag.body if isinstance(n, ast.FunctionDef) and n.name == morceau

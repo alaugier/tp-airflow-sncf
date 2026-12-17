@@ -1859,3 +1859,77 @@ que la source est complète : ce qui n'y figure pas n'existe pas. Il ne
 peut donc pas distinguer « service absent » de « ligne perdue à
 l'extraction ». Seul un contrôle de **volume** le peut, en comparant le
 nombre de lignes chargées au `total_count` annoncé par l'API (Q15).
+
+### Remarque de l'apprenant : table de jointure et dictionnaire de correspondance
+
+Dans le projet du bloc 1, les tables avaient des **identifiants
+techniques** (`id_agence`, `id_locale` : numéros attribués par la base).
+Pour remplir la table de jointure, il fallait traduire chaque clé
+naturelle (nom d'agence, référence de bien) en identifiant technique,
+d'où les dictionnaires de correspondance (`dict_id_agence_maison`…).
+
+Ici, pas de traduction : le modèle normalisé utilise les **clés
+naturelles** comme clés primaires (trigramme, libellé du service). Une
+ligne de la table brute contient déjà les deux clés du couple : elle
+*est* une ligne de `proposer`. C'est ce que fait `verifier_modele.py` :
+`INSERT INTO proposer SELECT station_code, service_type, snapshot_date
+FROM tp.fact_services_gare`. La clé naturelle convient parce qu'elle
+est stable et unique (bijection gare ↔ trigramme mesurée). Si l'on
+passait à des identifiants techniques, le dictionnaire reviendrait, ou
+une jointure SQL (`JOIN gare ON gare.code_gare = f.station_code`) qui
+joue le même rôle.
+
+## Section 20 — Définir les dépendances
+
+### Ce qui a été fait
+
+La fin du corps du DAG reprend le squelette de l'énoncé (noms
+`total_count` et `database_path`) et complète le TODO par
+`total_count >> raw_path`. Un test paramétré fige les tâches amont de
+chacune des six tâches.
+
+### Observations réelles
+
+Dépendances lues dans le DAG chargé (`task.upstream_task_ids`) :
+
+| Tâche | Tâches amont, avec `>>` | Sans la ligne `>>` |
+|---|---|---|
+| `check_api` | — | — |
+| `extract_services` | `check_api` | **aucune** |
+| `transform_services` | `extract_services` | `extract_services` |
+| `check_quality` | `transform_services` | `transform_services` |
+| `load_sqlite` | `check_quality` | `check_quality` |
+| `validate_business_result` | `load_sqlite` | `load_sqlite` |
+
+La colonne « sans » a été mesurée sur une copie du DAG, dans un dossier
+temporaire. Airflow, en analysant le fichier dans le conteneur
+(`airflow dags show`), trouve les cinq arêtes attendues (preuve 26).
+
+### Q21 — Quelles dépendances Airflow déduit-il automatiquement grâce aux arguments et valeurs de retour ? Laquelle devez-vous ajouter explicitement ?
+
+**Déduites** : les quatre où le retour d'une tâche est passé en argument
+à la suivante.
+
+- `extract_services → transform_services` (via `raw_path`) ;
+- `transform_services → check_quality` (via `clean_path`) ;
+- `check_quality → load_sqlite` (via `checked_path`) ;
+- `load_sqlite → validate_business_result` (via `database_path`).
+
+Dans le corps du DAG, appeler une tâche ne l'exécute pas : l'appel
+renvoie une **référence** (`XComArg`) vers son futur retour. Quand cette
+référence est passée à une autre tâche, Airflow en déduit deux choses :
+la tâche consommatrice attend la productrice, et elle recevra la vraie
+valeur, lue dans l'XCom au moment de l'exécution.
+
+**À ajouter** : `check_api → extract_services`. `extract_services` ne
+prend pas `total_count` en argument, donc rien ne relie les deux tâches.
+Mesuré : sans `total_count >> raw_path`, `extract_services` n'a aucune
+tâche amont. Les deux tâches démarrent en parallèle, et l'extraction
+s'exécute même si l'API est en échec. `>>` ajoute la dépendance **sans
+transmettre de donnée**.
+
+Conséquence : l'XCom `total_count` (252) est écrit, mais aucune tâche
+ne le lit. Il pourrait servir au contrôle de volume identifié en Q15
+(comparer le nombre de clés chargées au total annoncé), en le passant à
+`check_quality`. La dépendance serait alors déduite, et `>>` deviendrait
+inutile. Non fait : l'énoncé fixe la signature de `check_quality`.

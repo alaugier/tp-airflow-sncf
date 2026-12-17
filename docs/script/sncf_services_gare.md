@@ -696,3 +696,35 @@ validate_business_result(database_path)  # type: ignore[arg-type]
 `load_sqlite` renvoie le chemin de la base ; le passer en argument crée
 la dépendance `load_sqlite >> validate_business_result` et transmet le
 chemin par XCom (Q21, section 20).
+
+## Section 20 — Les dépendances
+
+```python
+total_count = check_api()
+raw_path = extract_services()
+clean_path = transform_services(raw_path)
+checked_path = check_quality(clean_path)
+database_path = load_sqlite(checked_path)
+validate_business_result(database_path)
+
+total_count >> raw_path
+```
+
+Ces lignes ne lancent rien : elles **décrivent** le graphe, une fois, au
+moment où Airflow analyse le fichier.
+
+| Ligne | Ce qu'Airflow en déduit |
+|---|---|
+| `total_count = check_api()` | Déclare la tâche `check_api` ; `total_count` est un `XComArg`, la référence vers son futur retour (252) |
+| `raw_path = extract_services()` | Déclare `extract_services`. Aucun argument : **aucune** tâche amont déduite |
+| `transform_services(raw_path)` | `raw_path` vient de `extract_services` : dépendance `extract_services >> transform_services`, et le chemin sera lu dans l'XCom à l'exécution |
+| `check_quality(clean_path)`, `load_sqlite(checked_path)`, `validate_business_result(database_path)` | Même mécanisme, une dépendance par argument |
+| `total_count >> raw_path` | Dépendance **explicite** `check_api >> extract_services`. `>>` accepte les `XComArg` : il remonte à la tâche qui les produit. Aucune donnée n'est transmise |
+
+Sans la dernière ligne, `check_api` et `extract_services` démarreraient
+**en même temps** (mesuré sur une copie du DAG) : l'extraction
+tournerait même si le contrôle de l'API échoue.
+
+`# type: ignore[arg-type]` : pour mypy, `raw_path` est le retour déclaré
+de `extract_services`, un `str`… mais à l'analyse c'est un `XComArg`.
+Le commentaire fait taire cette seule erreur, sur cette seule ligne.

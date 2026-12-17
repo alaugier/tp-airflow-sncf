@@ -131,6 +131,7 @@ installé que dans les conteneurs.
 | `airflow dags list` | DAG connus. `-o json` donne une sortie exploitable par un script |
 | `airflow dags report` | Durée d'analyse de chaque fichier de DAG, nombre de DAG et de tâches. Lance une analyse dans un processus neuf : la durée inclut tous les imports du fichier |
 | `airflow dags list-import-errors` | Fichiers de `dags/` qui ne s'importent pas (*No data found* = aucun) : **à lancer après chaque modification d'un DAG** |
+| `airflow dags show sncf_services_gare \| grep -- '->'` | Analyse le fichier et décrit le graphe au format DOT (Graphviz) ; `grep -- '->'` ne garde que les arêtes, une par dépendance. `--` indique à `grep` que `'->'` est un motif, pas une option |
 | `airflow dags trigger <dag_id>` | Déclenche un DAG Run manuel (`manual__…`) |
 | `airflow tasks test <dag_id> <task_id>` | Exécute une seule tâche sans l'enregistrer en base, pour la mise au point *(à venir)* |
 | `airflow config get-value core executor` | Lit une valeur de configuration effective (`CeleryExecutor`) |
@@ -275,10 +276,10 @@ sudo apt install sqlite3      # paquet Ubuntu 24.04 : SQLite 3.45.1
 sqlite3 --version
 ```
 
-Il n'est pas installé sur le poste du TP (mot de passe `sudo` requis).
-Les commandes ci-dessous ont été exécutées le 17/12/2026 sur la vraie
-base avec ce même paquet, extrait sans installation
-(`apt-get download sqlite3`, puis `dpkg -x`).
+Installé par l'apprenant le 17/12/2026 (paquet `3.45.1-1ubuntu2.12`).
+Les commandes ci-dessous ont d'abord été testées sur la vraie base avec
+ce même paquet extrait sans installation (`apt-get download sqlite3`,
+puis `dpkg -x`), puis avec le client installé (preuve 25).
 
 Sans installer : `python3 -m sqlite3 base.db` (Python 3.12 et plus)
 ouvre un shell qui accepte le SQL, mais aucune commande à point sauf
@@ -288,7 +289,7 @@ ouvre un shell qui accepte le SQL, mais aucune commande à point sauf
 
 | Commande | Rôle |
 |---|---|
-| `sqlite3 data/sncf_services_gare.db` | Ouvre le shell sur la base. **Attention** : si le fichier n'existe pas, SQLite le crée vide (une faute de frappe donne une base vide, sans erreur) |
+| `sqlite3 data/sncf_services_gare.db` | Ouvre le shell sur la base, en lecture-écriture (`.databases` affiche `r/w`). **Attention** : si le fichier n'existe pas, SQLite le crée vide (une faute de frappe donne une base vide, sans erreur) |
 | `sqlite3 -readonly data/sncf_services_gare.db` | Ouvre en lecture seule : une écriture échoue (`attempt to write a readonly database`, mesuré). Conseillé sur un livrable |
 | `.open --readonly data/sncf_services_gare.db` | Depuis le shell : change de base |
 | `.databases` | Affiche la base ouverte et son mode (`r/o` en lecture seule) |
@@ -623,6 +624,7 @@ Requêtes SQLite utiles :
 | `PRAGMA index_list('fact_services_gare')` | Index d'une table (vide ici : `to_sql` n'en crée pas) |
 | `PRAGMA foreign_keys = ON` / `PRAGMA foreign_key_check` | Active la vérification des clés étrangères / liste les lignes orphelines |
 | `ATTACH DATABASE 'autre.db' AS tp` | Ouvre une deuxième base dans la même connexion, tables préfixées `tp.` |
+| `python -c "…dag.get_task('load_sqlite').upstream_task_ids"` | Tâches amont d'une tâche, lues dans le DAG chargé par `DagBag` (c'est ce que vérifie `test_dependances_en_chaine`) |
 | `sqlite3.connect("file:data/sncf_services_gare.db?mode=ro", uri=True)` | Ouvre la base en **lecture seule** depuis Python : toute écriture échoue |
 | `ls -li data/` | `-i` affiche l'**inode** : un numéro qui change après un run prouve que la base a été remplacée par un nouveau fichier (chargement atomique, preuve 24) |
 | `SELECT … ORDER BY critère DESC, station LIMIT 10` | Un dernier critère unique (ici le nom) rend l'ordre des égalités stable |

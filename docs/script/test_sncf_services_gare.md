@@ -618,3 +618,23 @@ Démonstration exécutée (17/12) : `espion` reçoit `2 positionnels,
 | `…_accepte_moins_de_dix_gares` | 3 gares | 3 lignes, pas d'échec : 10 est un maximum |
 | `…_echoue_au_dela_de_dix_lignes` | `read_sql_query` remplacée par une fonction qui renvoie 11 lignes | `ValueError` « 11 lignes » |
 | `…_departage_les_egalites_par_le_nom` | 11 gares de même diversité, insérées dans l'ordre alphabétique **inverse** (`reversed`) | les 10 premières par ordre alphabétique. Sans `station` dans le `ORDER BY`, SQLite renverrait l'ordre physique : le test échoue sur l'ancien code (vérifié) |
+
+## 12. Tester les dépendances (section 20)
+
+```python
+@pytest.mark.parametrize(
+    ("tache", "amont"),
+    [("check_api", set()), ("extract_services", {"check_api"}), ...],
+)
+def test_dependances_en_chaine(dag, tache, amont):
+    assert dag.get_task(tache).upstream_task_ids == amont
+```
+
+- Six cas, un par tâche : pytest appelle la fonction une fois par tuple,
+  avec `tache` et `amont` pris dans le tuple.
+- `upstream_task_ids` est l'ensemble (`set`) des identifiants des tâches
+  amont. Comparer à un ensemble ignore l'ordre ; `set()` est l'ensemble
+  vide (`{}` serait un dictionnaire vide).
+- Supprimer `total_count >> raw_path` fait échouer le cas
+  `extract_services` : la seule dépendance déclarée à la main est
+  protégée contre un oubli.

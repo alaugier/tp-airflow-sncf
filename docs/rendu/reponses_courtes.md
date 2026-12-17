@@ -137,3 +137,7 @@ Oui : chaque table est recréée à partir des seules données du run, et deux r
 ## Q20
 
 La diversité est le nombre de types différents : `nunique` compte les valeurs distinctes, `count` compte les lignes non nulles. Aujourd'hui, les deux coïncident parce que la clé (gare, type) est unique. Mais ils divergent dès que le grain change. Mesuré avec deux photographies empilées : à Ablon, `count` vaut 2 et `nunique` vaut 1. `nunique` mesure la diversité quel que soit le grain.
+
+## Q21
+
+Airflow déduit les dépendances où le retour d'une tâche est passé en argument à la suivante : extract → transform → quality → load → validate (les chemins transmis par XCom). Il faut ajouter explicitement check_api → extract_services, car extract_services ne reçoit pas total_count : `total_count >> raw_path`. Mesuré : sans cette ligne, les deux tâches démarrent en parallèle et l'extraction tourne même si l'API est en panne.

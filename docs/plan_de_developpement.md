@@ -150,6 +150,7 @@ rapport court `docs/latex/rapport.tex` compilé en PDF.
 | 17/12/2026 | 19 | Notebook `02_requetes_metier_sqlite.ipynb`, à la demande de l'apprenant ; chargement atomique par fichier `.tmp` proposé, non appliqué | Mesuré : pandas valide chaque `to_sql`, un rollback n'annule rien et un échec au milieu laisse un agrégat vide ; la correction change le code de l'énoncé, décision de l'apprenant |
 | 17/12/2026 | 19 | Corrections validées par l'apprenant : chargement atomique (base `.tmp` puis `Path.replace`) et `station` en dernier critère du top 10 | Les deux tests ajoutés échouent sur l'ancien code (vérifié) ; run réel : nouvel inode, mêmes empreintes |
 | 17/12/2026 | 19 | Cohérence de `proposer` contrôlée au-delà des clés étrangères (cardinalité minimale, connexion sans `PRAGMA foreign_keys`) ; client `sqlite3` documenté, non installé (mot de passe `sudo`), testé depuis le paquet extrait | Question de l'apprenant ; deux limites de SQLite démontrées plutôt que supposées |
+| 17/12/2026 | 20 | Fin du DAG alignée sur le squelette de l'énoncé (`total_count`, `database_path`), dépendance `total_count >> raw_path` ; test paramétré des tâches amont ; rendu : morceau `dependances` | Mesuré sur une copie : sans `>>`, `extract_services` n'a aucune tâche amont. `total_count` reste inutilisé : le passer à `check_quality` (contrôle de volume, Q15) changerait la signature fixée par l'énoncé |
 
 ## Découpage
 
@@ -220,6 +221,7 @@ gantt
     Section 18, modèle de données         :done, p4e, 2026-12-17 09:10, 15m
     Section 19, notebook SQL              :done, p4f, 2026-12-17 09:23, 26m
     Section 19, corrections et questions  :done, p4g, 2026-12-17 11:44, 10m
+    Section 20, dépendances (Q21)         :done, p4h, 2026-12-17 12:22, 6m
 ```
 
 | Étape | Prévu | Réalisé | Rapport |

@@ -383,12 +383,20 @@ def sncf_services_gare() -> None:
     # référence (XComArg) vers l'XCom que extract_services écrira. Airflow la
     # remplace par la vraie chaîne à l'exécution ; mypy ne voit que le type
     # déclaré de la fonction, d'où l'exception ciblée.
+    #
+    # Passer le retour d'une tâche en argument d'une autre crée la dépendance
+    # (Q21) : extract → transform → quality → load → validate.
+    total_count = check_api()
     raw_path = extract_services()
-    check_api() >> raw_path
     clean_path = transform_services(raw_path)  # type: ignore[arg-type]
     checked_path = check_quality(clean_path)  # type: ignore[arg-type]
     database_path = load_sqlite(checked_path)  # type: ignore[arg-type]
     validate_business_result(database_path)  # type: ignore[arg-type]
+
+    # extract_services ne reçoit pas total_count : aucune dépendance n'est
+    # déduite, et sans cette ligne check_api tournerait en parallèle de
+    # l'extraction, sans pouvoir l'empêcher (mesuré). On l'impose donc.
+    total_count >> raw_path
 
 
 sncf_services_gare()

@@ -62,7 +62,7 @@ pas un dossier vide. Sans lui, un clone du dépôt n'aurait pas `dags/` ni
 | Modéliser les données (MCD, MLD, MPD) | [docs/modelisation_donnees.md](modelisation_donnees.md) ; MPD normalisé [docs/modele/mpd_normalise.sql](modele/mpd_normalise.sql), éprouvé par [scripts/verifier_modele.py](../scripts/verifier_modele.py) ([explication](script/verifier_modele.md)) |
 | Valider un résultat métier | Tâche `validate_business_result` de [dags/sncf_services_gare.py](../dags/sncf_services_gare.py) ; [réponses, section 19](reponses_questions.md#section-19--tâche-de-validation-métier) ; requêtes SQL du [notebook 02](../notebooks/02_requetes_metier_sqlite.ipynb) |
 | Tester un pipeline sans ses dépendances | [tests/test_sncf_services_gare.py](../tests/test_sncf_services_gare.py) ([explication](script/test_sncf_services_gare.md)) ; rapport, section « Les tests du DAG » (carte, séquence, `with`) |
-| Dépendances et petites informations via XCom | *à venir (partie 4)* |
+| Dépendances et petites informations via XCom | Fin du corps du DAG dans [dags/sncf_services_gare.py](../dags/sncf_services_gare.py) : dépendances déduites des arguments, une seule déclarée par `>>` ; seuls des chemins et un entier passent par XCom ; [réponses, section 20](reponses_questions.md#section-20--définir-les-dépendances) (Q21) ; `test_dependances_en_chaine` |
 | Planification, retries, journaux utiles | *à venir (parties 4 et 5)* |
 | Tâches relançables sans doublons | Extraction réécrite, déduplication, `if_exists="replace"` : [réponses, section 18](reponses_questions.md#section-18--tâche-de-chargement-sqlite) (Q19, empreintes égales sur deux runs) |
 

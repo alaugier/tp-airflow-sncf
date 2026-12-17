@@ -45,6 +45,27 @@ def test_relances_par_defaut(dag: Any) -> None:
     assert dag.default_args["retry_delay"] == timedelta(minutes=2)
 
 
+@pytest.mark.parametrize(
+    ("tache", "amont"),
+    [
+        ("check_api", set()),
+        ("extract_services", {"check_api"}),
+        ("transform_services", {"extract_services"}),
+        ("check_quality", {"transform_services"}),
+        ("load_sqlite", {"check_quality"}),
+        ("validate_business_result", {"load_sqlite"}),
+    ],
+)
+def test_dependances_en_chaine(dag: Any, tache: str, amont: set[str]) -> None:
+    """Vérifie la chaîne des six tâches (section 20, Q21).
+
+    ``check_api`` → ``extract_services`` est la seule dépendance déclarée
+    par ``>>`` : sans elle, ``extract_services`` n'aurait aucune tâche amont
+    et ``check_api`` tournerait en parallèle (mesuré).
+    """
+    assert dag.get_task(tache).upstream_task_ids == amont
+
+
 def test_chemins_absolus_dans_le_volume() -> None:
     """Vérifie que les fichiers sont sous /opt/airflow/data, en absolu (Q11)."""
     import importlib.util

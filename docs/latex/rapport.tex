@@ -358,7 +358,7 @@ du conteneur.}
 \subsection{Premier DAG TaskFlow}
 Le DAG \texttt{00\_prise\_en\_main} déclare deux tâches avec le
 décorateur \texttt{@task} et les ordonne par
-\texttt{dire\_bonjour() >> afficher\_contexte()}. Sans planification
+\texttt{dire\_bonjour() >{}> afficher\_contexte()}. Sans planification
 (\texttt{schedule=None}), sa réactivation n'a créé aucun run : il ne
 tourne que sur déclenchement. Il est apparu dans Airflow 74~s après
 l'enregistrement du fichier, et son run manuel a réussi en 9~s.
@@ -858,13 +858,51 @@ $\rightarrow$ 88628) et garde les mêmes empreintes (preuve 24). Dans le
 modèle normalisé, la question ne se pose que pour les tables de base :
 les agrégats y sont des vues, recalculées à chaque lecture.
 
+
+\subsection{Dépendances}\label{sec:deps}
+La fin du corps du DAG ne lance rien : elle décrit le graphe. Passer le
+retour d'une tâche (un \texttt{XComArg}) en argument à une autre crée la
+dépendance et transporte la valeur par XCom ; Airflow en déduit quatre
+des cinq arêtes (figure~\ref{fig:deps}). \texttt{extract\_services} ne
+reçoit pas \texttt{total\_count} : la dépendance à \texttt{check\_api}
+doit être déclarée (\texttt{total\_count >{}> raw\_path}). Mesuré sur une
+copie du DAG : sans cette ligne, l'extraction n'a aucune tâche amont et
+démarre en même temps que le contrôle de l'API (Q21). Un test fige les
+tâches amont des six tâches ; \texttt{airflow dags show} retrouve les
+cinq arêtes dans le conteneur (preuve 26).
+
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}[
+    tk/.style={draw, thick, rounded corners=2pt, fill=yellow!15, font=\scriptsize, align=center, minimum height=0.8cm, text width=1.75cm},
+    ded/.style={-{Stealth[length=2mm]}, thick},
+    expl/.style={-{Stealth[length=2mm]}, thick, red!70!black, dashed}]
+  \node[tk] (a) at (0,0) {\texttt{check\_api}};
+  \node[tk] (b) at (4.2,0) {\texttt{extract\_}\\\texttt{services}};
+  \node[tk] (c) at (8.4,0) {\texttt{transform\_}\\\texttt{services}};
+  \node[tk] (d) at (8.4,-2) {\texttt{check\_}\\\texttt{quality}};
+  \node[tk] (e) at (4.2,-2) {\texttt{load\_}\\\texttt{sqlite}};
+  \node[tk] (f) at (0,-2) {\texttt{validate\_}\\\texttt{business\_}\\\texttt{result}};
+  \draw[expl] (a) -- node[above, font=\scriptsize] {\texttt{>{}>}} (b);
+  \draw[ded] (b) -- node[above, font=\scriptsize] {\texttt{raw\_path}} (c);
+  \draw[ded] (c) -- node[right, font=\scriptsize] {\texttt{clean\_path}} (d);
+  \draw[ded] (d) -- node[above, font=\scriptsize] {\texttt{checked\_path}} (e);
+  \draw[ded] (e) -- node[above, font=\scriptsize] {\texttt{database\_path}} (f);
+  \node[font=\tiny, align=center, below=1mm of a] {XCom \texttt{total\_count} (252),\\lu par aucune tâche};
+\end{tikzpicture}
+\caption{Les dépendances du DAG. En noir, déduites des arguments : le
+chemin passe par XCom. En rouge pointillé, la seule déclarée à la main :
+un ordre, sans donnée transmise.}
+\label{fig:deps}
+\end{figure}
+
 \section{Les tests du DAG}\label{sec:tests}
 Un test unitaire appelle la fonction d'une tâche \textbf{hors
 d'Airflow} : \texttt{dag.get\_task("…").python\_callable} est la
 fonction écrite sous \texttt{@task}. Tout ce que la tâche touche hors
 d'elle-même est remplacé par une doublure : l'API par un faux
 \texttt{requests.get}, le dossier \texttt{/opt/airflow/data} par un
-dossier temporaire, l'XCom par un argument passé à la main. 40 tests
+dossier temporaire, l'XCom par un argument passé à la main. 46 tests
 passent, en 3~s, sans réseau ni conteneur.
 
 \subsection{Vue d'ensemble}
@@ -897,8 +935,8 @@ fichier brut) ; les \textbf{tests} assemblent les deux et vérifient.
   \node[fx] (tra) at (0,-4.4) {\texttt{transformer}\\+ \texttt{tmp\_path}};
   \node[fx] (cha) at (0,-5.5) {\texttt{charger}\\+ \texttt{tmp\_path}};
   % Colonne 2 : tests
-  \node[titre] at (5.0,4.6) {Tests (40 cas)};
-  \node[ts] (tstruct) at (5.0,3.9) {\textbf{structure} (4) : planification, relances, chemins, imports};
+  \node[titre] at (5.0,4.6) {Tests (46 cas)};
+  \node[ts] (tstruct) at (5.0,3.9) {\textbf{structure} (10 cas) : planification, relances, dépendances, chemins, imports};
   \node[ts] (tcheck) at (5.0,2.6) {\textbf{check\_api} (6 cas) : total renvoyé, réponse vide, HTTP 404};
   \node[ts] (text) at (5.0,1.0) {\textbf{extract\_services} (6 cas) : 252 / 140 / 200 lignes, plafond, HTTP 503, insertion entre pages};
   \node[ts] (ttra) at (5.0,-0.8) {\textbf{transform\_services} (4) : nettoyage et date, doublons, codes \og 001 \fg{}, colonne manquante};

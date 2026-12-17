@@ -124,6 +124,15 @@ atomique, égalités départagées par le nom) : les six tâches réussissent,
 la base a un nouvel inode (88628, contre 46818 avant le run) et aucun
 \texttt{.tmp} ne reste ; les empreintes du contenu sont inchangées.}
 
+\preuve{25_sqlite_cli}{Le client \texttt{sqlite3}, installé par
+l'apprenant, ouvre la base en lecture seule : tables, champs de
+l'agrégat par gare (sans contrainte) et top 5 des gares.}
+
+\subsection{Dépendances (section 20, Q21)}
+\preuve{26_dependances}{Le DAG s'importe sans erreur dans le conteneur ;
+\texttt{airflow dags show} trouve les cinq arêtes de la chaîne, dont
+\texttt{check\_api -{}> extract\_services}, déclarée par \texttt{>{}>}.}
+
 \subsection{Qualité et versions}
-\preuve{07_tests_pytest}{Les tests de non-régression passent (40 au 17/12).}
+\preuve{07_tests_pytest}{Les tests de non-régression passent (46 au 17/12).}
 \preuve{08_releases}{Les releases publiées sur GitHub, une par partie.}
