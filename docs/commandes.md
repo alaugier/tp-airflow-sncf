@@ -494,6 +494,7 @@ l'option 3 :
 | Commande | Rôle |
 |---|---|
 | `.venv/bin/python scripts/inspecter_base.py` | Schéma, nombre de lignes et **empreinte** du contenu de chaque table, totaux des agrégats. Deux runs aux empreintes égales = base identique (idempotence) |
+| `.venv/bin/jupyter nbconvert --to notebook --execute --inplace notebooks/02_requetes_metier_sqlite.ipynb` | Rejoue les requêtes métier SQL du notebook sur la base et enregistre les sorties |
 | `.venv/bin/python scripts/verifier_modele.py` | Verse les données réelles dans le modèle normalisé (`docs/modele/mpd_normalise.sql`), compare les vues aux tables du DAG, teste les contraintes |
 | `.venv/bin/python -c "import sqlite3; c = sqlite3.connect('data/sncf_services_gare.db'); print(c.execute('select * from agg_services_par_type').fetchall())"` | Une requête ponctuelle, sans client `sqlite3` installé |
 
@@ -506,6 +507,8 @@ Requêtes SQLite utiles :
 | `PRAGMA index_list('fact_services_gare')` | Index d'une table (vide ici : `to_sql` n'en crée pas) |
 | `PRAGMA foreign_keys = ON` / `PRAGMA foreign_key_check` | Active la vérification des clés étrangères / liste les lignes orphelines |
 | `ATTACH DATABASE 'autre.db' AS tp` | Ouvre une deuxième base dans la même connexion, tables préfixées `tp.` |
+| `sqlite3.connect("file:data/sncf_services_gare.db?mode=ro", uri=True)` | Ouvre la base en **lecture seule** depuis Python : toute écriture échoue |
+| `SELECT … ORDER BY critère DESC, station LIMIT 10` | Un dernier critère unique (ici le nom) rend l'ordre des égalités stable |
 
 ### Remettre des colonnes en ordre : `awk`
 

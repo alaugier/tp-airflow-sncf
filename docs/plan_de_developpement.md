@@ -146,6 +146,8 @@ rapport court `docs/latex/rapport.tex` compilé en PDF.
 | 16/12/2026 | 17 | `check_quality` garde la `ValueError` de l'énoncé ; `AirflowFailException` (échec sans relance) notée comme option, à observer en section 22 ; contrôle de volume proposé, non ajouté | Correction de Q15 établie par un test : la déduplication efface le doublon, l'oubli n'est vu par aucun contrôle de l'énoncé |
 | 17/12/2026 | 18 | `contextlib.closing` autour de la connexion SQLite ; `by_type` compte aussi les gares (`station_count`) | Mesuré : `with sqlite3.connect()` laisse la connexion ouverte. Q20 : `nunique` et non `count`, deux photographies empilées donnent 2 lignes mais 1 type pour Ablon |
 | 17/12/2026 | 18 | Modèle de données (MCD, MLD, MPD) établi sur les dépendances fonctionnelles mesurées ; MPD normalisé fourni comme cible (`docs/modele/mpd_normalise.sql`), le DAG garde le modèle de l'énoncé | La table de faits viole la 2FN (`station` dépend de `station_code` seul), choix assumé de lecture analytique ; le MPD normalisé est éprouvé sur les données réelles (`scripts/verifier_modele.py`) sans changer le livrable attendu |
+| 17/12/2026 | 19 | `validate_business_result` : limite en constante `TOP_N` passée en paramètre SQL, `logger` au lieu de `print` ; requête de l'énoncé gardée malgré les égalités non départagées | Requête et contrôle ne peuvent plus diverger. 32 gares à égalité à la 10e place, 2 retenues par l'ordre physique : ajout de `station` en dernier critère proposé à l'apprenant |
+| 17/12/2026 | 19 | Notebook `02_requetes_metier_sqlite.ipynb`, à la demande de l'apprenant ; chargement atomique par fichier `.tmp` proposé, non appliqué | Mesuré : pandas valide chaque `to_sql`, un rollback n'annule rien et un échec au milieu laisse un agrégat vide ; la correction change le code de l'énoncé, décision de l'apprenant |
 
 ## Découpage
 
@@ -214,6 +216,7 @@ gantt
     Section 16, clé Fernet, schémas tests :done, p4c, 2026-12-16 15:26, 25m
     Section 17, code complété du rendu    :done, p4d, 2026-12-16 16:27, 15m
     Section 18, modèle de données         :done, p4e, 2026-12-17 09:10, 15m
+    Section 19, notebook SQL              :done, p4f, 2026-12-17 09:23, 26m
 ```
 
 | Étape | Prévu | Réalisé | Rapport |

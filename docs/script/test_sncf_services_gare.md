@@ -542,3 +542,42 @@ plus 350, et `ZZZ` (rang 17 575) reste libre pour la ligne insérée.
 
 `par_gare.loc["ABL", "service_count"]` : après `set_index("station_code")`,
 `.loc[ligne, colonne]` lit une case par son étiquette.
+
+## 11. Tester la validation métier (section 19)
+
+La tâche ne renvoie rien et n'écrit rien : comment vérifier ce qu'elle a
+lu ? La *fixture* `valider` **espionne** `pandas.read_sql_query` : elle la
+remplace par une fonction `espion` qui appelle la vraie, garde le
+résultat dans la liste `lus`, puis le renvoie. La tâche fonctionne comme
+d'habitude, et le test relit `lus` ensuite.
+
+```python
+original = pd.read_sql_query
+
+def espion(*args, **kwargs):
+    resultat = original(*args, **kwargs)   # la vraie fonction
+    lus.append(resultat)                    # on garde une trace
+    return resultat
+
+monkeypatch.setattr(pd, "read_sql_query", espion)
+```
+
+- `*args, **kwargs` : reçoit tous les arguments, quels qu'ils soient, et
+  les transmet tels quels à la vraie fonction.
+- `monkeypatch.setattr(pd, "read_sql_query", espion)` : remplace
+  l'attribut du module pandas le temps du test. La tâche fait
+  `import pandas as pd` à l'intérieur, elle récupère donc le module
+  modifié. Le remplacement est annulé à la fin du test.
+- `(resultat,) = lus` : vérifie au passage qu'il y a eu **exactement**
+  une requête.
+
+`_base_de_gares(charger, dossier, nombre)` construit une vraie base avec
+`load_sqlite` : la gare de rang `i` propose `1 + i // 3` types de service
+(4 au plus). Sur 12 gares, les diversités sont 1, 1, 1, 2, 2, 2, 3, 3, 3,
+4, 4, 4.
+
+| Test | Données | Attendu |
+|---|---|---|
+| `…_garde_les_dix_gares_les_plus_diverses` | 12 gares | 10 lignes, diversités décroissantes, les trois premières à 4 |
+| `…_accepte_moins_de_dix_gares` | 3 gares | 3 lignes, pas d'échec : 10 est un maximum |
+| `…_echoue_au_dela_de_dix_lignes` | `read_sql_query` remplacée par une fonction qui renvoie 11 lignes | `ValueError` « 11 lignes » |

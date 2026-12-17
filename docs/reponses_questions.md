@@ -1656,6 +1656,34 @@ En production, on préfère charger dans des **tables à schéma fixe**
 photographie (clé incluant `snapshot_date`) ou par **upsert** (`INSERT …
 ON CONFLICT DO UPDATE`).
 
+#### Complément (17/12, relecture) : et le rollback en cas d'erreur ?
+
+Question de l'apprenant : le bloc `with closing(…)` ne fait pas de
+*rollback*, est-ce normal ? Mesuré sur une base jetable, en faisant
+échouer le **deuxième** `to_sql` (valeur que SQLite ne sait pas stocker) :
+
+| Variante | `t1` après l'échec | `t2` après l'échec |
+|---|---|---|
+| `with closing(sqlite3.connect(…))` (le DAG) | nouvelle version | **vide** |
+| `with sqlite3.connect(…)` (l'énoncé, rollback à la sortie) | nouvelle version | **vide** |
+| écriture dans un fichier `.tmp`, puis `Path.replace` | ancienne version | ancienne version |
+
+- `closing` ne fait ni *commit* ni *rollback*, il ferme. Mais un
+  rollback n'aurait rien à annuler : **pandas valide lui-même** chaque
+  `to_sql` (sa propre transaction, `commit` à la fin). La version de
+  l'énoncé, qui annule à la sortie sur exception, donne le même état.
+- Pire que « non atomique » : la table qui échoue a déjà été supprimée
+  et recréée (validé), seule l'insertion est annulée. Elle reste **vide**.
+  Un échec au milieu laisse donc un fait neuf et un agrégat vide.
+- `check_quality` rend cet échec peu probable (données contrôlées), et
+  le run suivant répare la base. Mais pendant ce temps, un lecteur voit
+  une base incohérente.
+- Correction possible, déjà utilisée pour le JSON brut (section 15) :
+  écrire les trois tables dans `sncf_services_gare.db.tmp`, puis
+  remplacer le fichier en une opération (`Path.replace`, atomique sur un
+  même système de fichiers). Un échec laisse l'ancienne base intacte.
+  Proposée à l'apprenant, non appliquée.
+
 ### Q20 — Pourquoi utiliser `nunique` pour mesurer la diversité des services plutôt que `count` ?
 
 Parce que la **diversité**, c'est le nombre de **types différents**, pas
@@ -1675,3 +1703,79 @@ le nombre de lignes.
   `count` ne le fait que par chance. D'où les deux colonnes de
   `agg_services_par_gare` : `service_count` (volume, `size`) et
   `service_type_count` (diversité, `nunique`).
+
+## Section 19 — Tâche de validation métier
+
+### Ce qui a été fait
+
+La tâche `validate_business_result` du [DAG](../dags/sncf_services_gare.py)
+relit `agg_services_par_gare` avec la requête de l'énoncé (top 10 par
+diversité, puis par nombre de services) et journalise le résultat. Le
+TODO est complété : la tâche lève une `ValueError` si le résultat dépasse
+dix lignes. Trois écarts à l'énoncé :
+
+- la limite est une constante `TOP_N = 10`, passée à la requête comme
+  **paramètre** (`LIMIT ?`, `params=(TOP_N,)`) : la requête et le contrôle
+  ne peuvent pas diverger ;
+- `logger.info` au lieu de `print`, comme les autres tâches ;
+- `closing` autour de la connexion, comme `load_sqlite` (section 18).
+
+La tâche est branchée au bout de la chaîne :
+`database_path = load_sqlite(checked_path)` puis
+`validate_business_result(database_path)`. Le chemin de la base passe par
+XCom, comme l'énoncé le prévoit pour la section 20.
+
+### Observations réelles
+
+- **Run réel** `manual__2026-12-17T08:44:06` : les **six** tâches
+  réussissent (preuve 23). Le log de la tâche :
+
+```text
+                         station station_code  service_count  service_type_count
+                    Gare de Lyon          PLY              4                   4
+                           Nîmes          NMS              4                   4
+Aéroport Charles de Gaulle 2 TGV          RYT              3                   3
+           Champagne-Ardenne TGV          CGV              3                   3
+                          Monaco          MCO              3                   3
+       Montpellier Sud de France          MSF              3                   3
+                          Nantes          NTS              3                   3
+              Nîmes Pont-du-Gard          NIM              3                   3
+             Aix-en-Provence TGV          AXV              2                   2
+               Angers Saint-Laud          ASL              2                   2
+```
+
+- **Le contrôle « dix lignes au plus » ne peut pas échouer** tant que la
+  requête garde `LIMIT` : c'est un garde-fou contre une modification
+  future de la requête, pas un contrôle des données. Le test qui le fait
+  échouer doit donc simuler une requête qui aurait perdu son `LIMIT`.
+- **Les égalités sont tranchées au hasard de l'ordre physique.**
+  32 gares ont une diversité de 2, mais seules 2 entrent dans le top 10
+  (Aix-en-Provence TGV et Angers Saint-Laud, rowid 4 et 7 : les premières
+  dans l'ordre alphabétique hérité du `groupby` de `load_sqlite`). Le
+  second critère, `service_count`, ne départage rien : il est égal à
+  `service_type_count` dans les 202 gares, car la clé gare × type est
+  unique. SQL ne garantit aucun ordre entre lignes égales sur les
+  critères du `ORDER BY` ; ajouter `station` en dernier critère rendrait
+  le résultat stable. Proposé, non appliqué (requête de l'énoncé).
+- **Tests** : 3 tests ajoutés, 38 au total. Sur 12 gares fabriquées, le
+  résultat a 10 lignes, triées par diversité décroissante ; 3 gares
+  donnent 3 lignes, sans échec ; un résultat simulé de 11 lignes fait
+  échouer la tâche.
+
+### Requêtes métier en SQL (à la demande de l'apprenant)
+
+Le notebook [02_requetes_metier_sqlite.ipynb](../notebooks/02_requetes_metier_sqlite.ipynb)
+([explication](script/02_requetes_metier_sqlite.md)) interroge la base
+en lecture seule. Ce qu'il établit :
+
+- Work & Station équipe 44,6 % des gares, le piano 34,2 % ;
+  Baby-foot (3 gares) et Power & Station (1) sont marginaux.
+- 80,2 % des gares n'ont qu'un type de service ; 2 en ont 4.
+- Le piano va avec le distributeur d'histoires courtes (19 gares) et la
+  recharge de portables (16) ; 80 des 90 gares Work & Station n'ont que
+  ce service.
+- Une recherche « %Paris% » ne trouve qu'une grande gare parisienne et
+  un faux positif (Cormeilles-en-Parisis) : les autres s'appellent
+  « Gare de Lyon », « Gare du Nord »…
+- Les agrégats recalculés en SQL depuis le fait sont identiques aux
+  tables stockées (`EXCEPT` vide dans les deux sens).

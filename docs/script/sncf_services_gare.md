@@ -621,3 +621,51 @@ transaction à la sortie (ou l'**annule** en cas d'exception), mais ne
 ferme pas la connexion. `contextlib.closing(objet)` est un gestionnaire
 qui appelle `objet.close()` à la sortie : `with closing(sqlite3.connect(…)) as
 conn:` garantit la fermeture, même en cas d'erreur.
+
+## Section 19 — Tâche `validate_business_result`
+
+```python
+@task
+def validate_business_result(database_path: str) -> None:
+    import sqlite3
+    from contextlib import closing
+
+    import pandas as pd
+
+    query = """
+    SELECT station, station_code, service_count, service_type_count
+    FROM agg_services_par_gare
+    ORDER BY service_type_count DESC, service_count DESC
+    LIMIT ?
+    """
+    with closing(sqlite3.connect(database_path)) as conn:
+        result = pd.read_sql_query(query, conn, params=(TOP_N,))
+
+    logger.info("Top 10 des gares par diversité de services\n%s", result.to_string(index=False))
+
+    if len(result) > TOP_N:
+        raise ValueError(f"{len(result)} lignes au lieu de {TOP_N} au plus")
+```
+
+| Élément | Sens |
+|---|---|
+| `-> None` | La tâche ne renvoie rien : aucun XCom `return_value` n'est écrit (le log de fin affiche `Returned value was: None`) |
+| `ORDER BY a DESC, b DESC` | Trie sur `a` décroissant ; `b` ne sert qu'à départager les lignes égales sur `a`. Entre lignes égales sur **tous** les critères, l'ordre n'est pas garanti |
+| `LIMIT ?` + `params=(TOP_N,)` | Le `?` est remplacé par la valeur de `TOP_N` par SQLite. La limite de la requête et celle du contrôle viennent de la même constante |
+| `pd.read_sql_query(requête, conn)` | Exécute la requête et renvoie le résultat en DataFrame, colonnes nommées comme dans le `SELECT` |
+| `result.to_string(index=False)` | Le tableau en texte aligné, sans la colonne de numéros de ligne ; `\n` le place sous le titre dans le log |
+
+Le contrôle `len(result) > TOP_N` ne peut échouer que si la requête perd
+son `LIMIT` : c'est un garde-fou contre une modification, pas un contrôle
+des données.
+
+### Fin du corps du DAG
+
+```python
+database_path = load_sqlite(checked_path)  # type: ignore[arg-type]
+validate_business_result(database_path)  # type: ignore[arg-type]
+```
+
+`load_sqlite` renvoie le chemin de la base ; le passer en argument crée
+la dépendance `load_sqlite >> validate_business_result` et transmet le
+chemin par XCom (Q21, section 20).

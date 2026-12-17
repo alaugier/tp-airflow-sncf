@@ -822,13 +822,41 @@ empêcherait un doublon si l'on passait à \texttt{"append"}. Enfin,
 \texttt{with sqlite3.connect()} valide la transaction mais ne ferme pas
 la connexion : la tâche l'enveloppe dans \texttt{contextlib.closing}.
 
+
+\subsection{Valider : \texttt{validate\_business\_result}}\label{sec:validate}
+La dernière tâche relit \texttt{agg\_services\_par\_gare}, journalise le
+top 10 des gares par diversité de services et échoue si le résultat
+dépasse dix lignes. La limite est une constante (\texttt{TOP\_N}) passée
+à la requête comme paramètre (\texttt{LIMIT ?}) : requête et contrôle ne
+peuvent pas diverger. Le contrôle ne peut donc échouer que si la requête
+perd son \texttt{LIMIT} ; c'est un garde-fou, pas un contrôle des données.
+Run réel : les six tâches réussissent (preuve 23), avec Gare de Lyon et
+Nîmes en tête (4 types de service).
+
+Le résultat cache une fragilité, mise au jour par le notebook de requêtes
+SQL (\path{notebooks/02_requetes_metier_sqlite.ipynb}) : 32 gares ont la
+diversité du 10\textsuperscript{e}, mais 2 seulement sont retenues. Le
+second critère de tri ne départage rien (il est égal au premier dans les
+202 gares, puisque la clé gare $\times$ type est unique), et SQL ne
+garantit aucun ordre entre lignes égales : c'est l'ordre physique des
+lignes qui choisit. Un dernier critère unique (le nom de la gare)
+rendrait le classement stable.
+
+Enfin, le chargement de la section précédente n'est pas protégé par un
+\emph{rollback} : pandas valide chaque \texttt{to\_sql} lui-même. Mesuré
+en faisant échouer le deuxième \texttt{to\_sql} : le fait est déjà
+remplacé, et la table en échec reste \textbf{vide} (supprimée et recréée,
+seule l'insertion est annulée). Écrire les trois tables dans un fichier
+temporaire puis le substituer d'un coup (\texttt{Path.replace}) laisse
+l'ancienne base intacte en cas d'échec ; la correction est proposée.
+
 \section{Les tests du DAG}\label{sec:tests}
 Un test unitaire appelle la fonction d'une tâche \textbf{hors
 d'Airflow} : \texttt{dag.get\_task("…").python\_callable} est la
 fonction écrite sous \texttt{@task}. Tout ce que la tâche touche hors
 d'elle-même est remplacé par une doublure : l'API par un faux
 \texttt{requests.get}, le dossier \texttt{/opt/airflow/data} par un
-dossier temporaire, l'XCom par un argument passé à la main. 35 tests
+dossier temporaire, l'XCom par un argument passé à la main. 38 tests
 passent, en 3~s, sans réseau ni conteneur.
 
 \subsection{Vue d'ensemble}
@@ -861,14 +889,15 @@ fichier brut) ; les \textbf{tests} assemblent les deux et vérifient.
   \node[fx] (tra) at (0,-4.4) {\texttt{transformer}\\+ \texttt{tmp\_path}};
   \node[fx] (cha) at (0,-5.5) {\texttt{charger}\\+ \texttt{tmp\_path}};
   % Colonne 2 : tests
-  \node[titre] at (5.0,4.6) {Tests (35 cas)};
+  \node[titre] at (5.0,4.6) {Tests (38 cas)};
   \node[ts] (tstruct) at (5.0,3.9) {\textbf{structure} (4) : planification, relances, chemins, imports};
   \node[ts] (tcheck) at (5.0,2.6) {\textbf{check\_api} (6 cas) : total renvoyé, réponse vide, HTTP 404};
   \node[ts] (text) at (5.0,1.0) {\textbf{extract\_services} (6 cas) : 252 / 140 / 200 lignes, plafond, HTTP 503, insertion entre pages};
   \node[ts] (ttra) at (5.0,-0.8) {\textbf{transform\_services} (4) : nettoyage et date, doublons, codes \og 001 \fg{}, colonne manquante};
   \node[ts] (tq) at (5.0,-2.6) {\textbf{check\_quality} (11 cas) : conforme, 8 cas fautifs, échecs multiples, scénario Q15 complet};
   \node[ts] (tload) at (5.0,-4.1) {\textbf{load\_sqlite} (3) : grains des trois tables, rejeu sans doublon, remplacement};
-  \node[ts] (timp) at (5.0,-5.4) {\textbf{test\_dag\_import} (1) : aucun DAG en erreur};
+  \node[ts] (tval) at (5.0,-5.5) {\textbf{validate\_business\_result} (3) : top 10, moins de 10 gares, garde-fou à 11 lignes};
+  \node[ts] (timp) at (5.0,-6.8) {\textbf{test\_dag\_import} (1) : aucun DAG en erreur};
   % Colonne 3 : le DAG
   \node[titre, align=center] at (10.0,5.05) {\texttt{dags/sncf\_services\_gare.py}\\[-1pt]\scriptsize\mdseries appelées par \texttt{python\_callable()}};
   \node[db] (const) at (10.0,3.9) {constantes\\\texttt{RAW\_FILE}, \texttt{PAGE\_SIZE}\dots};
@@ -877,7 +906,8 @@ fichier brut) ; les \textbf{tests} assemblent les deux et vérifient.
   \node[tk] (ktra) at (10.0,-0.8) {\texttt{transform\_services}};
   \node[tk] (kq) at (10.0,-2.6) {\texttt{check\_quality}};
   \node[tk] (kload) at (10.0,-4.1) {\texttt{load\_sqlite}};
-  \node[db] (rq) at (10.0,-5.4) {\texttt{requests.get}\\remplacé par \texttt{patch}};
+  \node[tk] (kval) at (10.0,-5.5) {\texttt{validate\_business\_}\\\texttt{result}};
+  \node[db] (rq) at (10.0,-6.8) {\texttt{requests.get}\\remplacé par \texttt{patch}};
   % liens fabriques/fixtures -> tests
   \draw[lien] (rep.east) -- (tcheck.west);
   \draw[lien] (rep.east) -- (text.west);
@@ -904,6 +934,8 @@ fichier brut) ; les \textbf{tests} assemblent les deux et vérifient.
   \draw[flow] (ttra.east) -- (ktra.west);
   \draw[flow] (tq.east) -- (kq.west);
   \draw[flow] (tload.east) -- (kload.west);
+  \draw[flow] (tval.east) -- (kval.west);
+  \draw[lien] (cha.east) -- (tval.west);
   \draw[dashed, gray!70!black] (kcheck.east) -- ++(0.45,0) |- (rq.east);
   \draw[dashed, gray!70!black] (kext.east) -- ++(0.45,0);
   \node[font=\tiny, gray!50!black, rotate=90] at (11.75,-1.6) {appellent};

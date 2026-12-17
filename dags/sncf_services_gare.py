@@ -53,6 +53,9 @@ ORDER_BY = "gare, serviceattente"
 BUSINESS_KEY = ["station_code", "service_type"]
 """Clé métier de la table de faits : un type de service dans une gare (Q16)."""
 
+TOP_N = 10
+"""Nombre maximal de gares dans le résultat de la validation métier."""
+
 logger = logging.getLogger(__name__)
 
 
@@ -319,6 +322,47 @@ def sncf_services_gare() -> None:
         )
         return str(DB_FILE)
 
+    @task
+    def validate_business_result(database_path: str) -> None:
+        """Affiche le top 10 des gares par diversité de services.
+
+        Lit l'agrégat par gare écrit par ``load_sqlite`` et journalise les dix
+        gares qui proposent le plus de types de service différents, puis le
+        plus de services. Échoue si le résultat dépasse dix lignes.
+
+        Args:
+            database_path: Chemin de la base SQLite, reçu par XCom.
+
+        Raises:
+            ValueError: Si la requête renvoie plus de dix lignes.
+        """
+        import sqlite3
+        from contextlib import closing
+
+        import pandas as pd
+
+        query = """
+        SELECT
+            station,
+            station_code,
+            service_count,
+            service_type_count
+        FROM agg_services_par_gare
+        ORDER BY service_type_count DESC, service_count DESC
+        LIMIT ?
+        """
+
+        with closing(sqlite3.connect(database_path)) as conn:
+            result = pd.read_sql_query(query, conn, params=(TOP_N,))
+
+        logger.info(
+            "Top 10 des gares par diversité de services\n%s",
+            result.to_string(index=False),
+        )
+
+        if len(result) > TOP_N:
+            raise ValueError(f"{len(result)} lignes au lieu de {TOP_N} au plus")
+
     # Dans le corps du DAG, raw_path n'est pas encore le chemin : c'est une
     # référence (XComArg) vers l'XCom que extract_services écrira. Airflow la
     # remplace par la vraie chaîne à l'exécution ; mypy ne voit que le type
@@ -327,7 +371,8 @@ def sncf_services_gare() -> None:
     check_api() >> raw_path
     clean_path = transform_services(raw_path)  # type: ignore[arg-type]
     checked_path = check_quality(clean_path)  # type: ignore[arg-type]
-    load_sqlite(checked_path)  # type: ignore[arg-type]
+    database_path = load_sqlite(checked_path)  # type: ignore[arg-type]
+    validate_business_result(database_path)  # type: ignore[arg-type]
 
 
 sncf_services_gare()

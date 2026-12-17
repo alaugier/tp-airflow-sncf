@@ -1,0 +1,21 @@
+# 17/12/2026 09:44:39 CET | code de sortie : 0 | avertissements FERNET_KEY masqués : 0
+alaugier@GIGABYTE:~/projets/data_eng/tp_airflow_sncf$ docker compose exec -T airflow-scheduler airflow tasks states-for-dag-run sncf_services_gare manual__2026-12-17T08:44:06.757752+00:00 -o plain | awk 'NR==1 {print $3, $4; next} {print $2, $3}'; .venv/bin/python -c "import json, sys; [print(json.loads(l)['event']) for l in open(sys.argv[1]) if 'Top 10' in l]" 'logs/dag_id=sncf_services_gare/run_id=manual__2026-12-17T08:44:06.757752+00:00/task_id=validate_business_result/attempt=1.log'
+task_id state
+transform_services success
+check_api success
+check_quality success
+load_sqlite success
+validate_business_result success
+extract_services success
+Top 10 des gares par diversité de services
+                         station station_code  service_count  service_type_count
+                    Gare de Lyon          PLY              4                   4
+                           Nîmes          NMS              4                   4
+Aéroport Charles de Gaulle 2 TGV          RYT              3                   3
+           Champagne-Ardenne TGV          CGV              3                   3
+                          Monaco          MCO              3                   3
+       Montpellier Sud de France          MSF              3                   3
+                          Nantes          NTS              3                   3
+              Nîmes Pont-du-Gard          NIM              3                   3
+             Aix-en-Provence TGV          AXV              2                   2
+               Angers Saint-Laud          ASL              2                   2

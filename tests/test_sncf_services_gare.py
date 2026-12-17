@@ -561,3 +561,97 @@ def test_load_sqlite_remplace_l_etat_precedent(charger: Any, tmp_path: Path) -> 
     tables = _lire_tables(charger(_ecrire_propre(tmp_path, [_ligne()])))
     assert tables["fact_services_gare"]["station_code"].tolist() == ["ABL"]
     assert tables["agg_services_par_gare"]["station_code"].tolist() == ["ABL"]
+
+
+# --- Section 19 : validate_business_result -----------------------------------
+
+SERVICES = ["Piano", "Baby-foot", "Work & Station", "Rechargement"]
+
+
+def _base_de_gares(charger: Any, dossier: Path, nombre: int) -> str:
+    """Charge une base où la gare de rang ``i`` propose ``1 + i // 3`` types (4 au plus).
+
+    Args:
+        charger: Fonction de ``load_sqlite`` (fixture ``charger``).
+        dossier: Dossier temporaire du test.
+        nombre: Nombre de gares.
+
+    Returns:
+        Le chemin de la base, tel que l'XCom de ``load_sqlite`` le transmettrait.
+    """
+    lignes = [
+        _ligne(service=service, gare=f"Gare {_trigramme(rang)}", code=_trigramme(rang))
+        for rang in range(nombre)
+        for service in SERVICES[: min(4, 1 + rang // 3)]
+    ]
+    return str(charger(_ecrire_propre(dossier, lignes)))
+
+
+@pytest.fixture
+def valider(dag: Any, monkeypatch: pytest.MonkeyPatch) -> tuple[Any, list[Any]]:
+    """Renvoie la fonction de ``validate_business_result`` et les résultats qu'elle a lus.
+
+    La tâche ne renvoie rien : on espionne ``pandas.read_sql_query`` pour
+    récupérer le tableau qu'elle obtient, sans changer son comportement.
+
+    Returns:
+        La fonction de la tâche et la liste (remplie à l'appel) des résultats lus.
+    """
+    import pandas as pd
+
+    lus: list[Any] = []
+    original = pd.read_sql_query
+
+    def espion(*args: Any, **kwargs: Any) -> Any:
+        resultat = original(*args, **kwargs)
+        lus.append(resultat)
+        return resultat
+
+    monkeypatch.setattr(pd, "read_sql_query", espion)
+    return dag.get_task("validate_business_result").python_callable, lus
+
+
+def test_validate_business_result_garde_les_dix_gares_les_plus_diverses(
+    charger: Any, valider: tuple[Any, list[Any]], tmp_path: Path
+) -> None:
+    """Vérifie le top 10 sur 12 gares : les plus diverses d'abord, 10 lignes."""
+    fonction, lus = valider
+    fonction(_base_de_gares(charger, tmp_path, 12))
+    (resultat,) = lus
+    assert len(resultat) == 10
+    diversite = resultat["service_type_count"].tolist()
+    assert diversite[:3] == [4, 4, 4]
+    assert diversite == sorted(diversite, reverse=True)
+
+
+def test_validate_business_result_accepte_moins_de_dix_gares(
+    charger: Any, valider: tuple[Any, list[Any]], tmp_path: Path
+) -> None:
+    """Vérifie que trois gares donnent trois lignes, sans échec : 10 est un maximum."""
+    fonction, lus = valider
+    fonction(_base_de_gares(charger, tmp_path, 3))
+    assert len(lus[0]) == 3
+
+
+def test_validate_business_result_echoue_au_dela_de_dix_lignes(
+    dag: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Vérifie le garde-fou : un résultat de 11 lignes fait échouer la tâche.
+
+    La requête ne peut pas en renvoyer plus (``LIMIT``) : on simule une
+    requête modifiée qui l'aurait perdu.
+    """
+    import pandas as pd
+
+    onze = pd.DataFrame(
+        {
+            "station": ["X"] * 11,
+            "station_code": ["XXX"] * 11,
+            "service_count": 1,
+            "service_type_count": 1,
+        }
+    )
+    monkeypatch.setattr(pd, "read_sql_query", lambda *args, **kwargs: onze)
+    fonction = dag.get_task("validate_business_result").python_callable
+    with pytest.raises(ValueError, match="11 lignes"):
+        fonction(":memory:")
