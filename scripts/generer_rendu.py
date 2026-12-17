@@ -5,6 +5,10 @@ insère chaque réponse sous la question correspondante d'une copie de
 ``docs/brief/enonce.docx`` (paragraphes au style « Question TP »), puis
 enregistre ``docs/rendu/TP_Airflow_Services_Attente_SNCF_Reponses.docx``.
 
+Un titre ``## Avant Qn`` introduit un complément (paragraphes et tableau
+markdown) placé juste **avant** la question n : c'est ainsi que le tableau
+des réponses aux questions métier de la section 25 précède Q28.
+
 L'énoncé et le rendu reproduisent le support du formateur : ils ne sont
 pas versionnés (``.gitignore``). Seuls les réponses courtes et ce script
 le sont.
@@ -39,8 +43,10 @@ from datetime import date
 from pathlib import Path
 
 from docx import Document
+from docx.document import Document as DocumentWord
 from docx.oxml import OxmlElement
 from docx.shared import Cm, Pt, RGBColor
+from docx.table import Table
 from docx.text.paragraph import Paragraph
 
 RACINE = Path(__file__).resolve().parents[1]
@@ -115,6 +121,151 @@ def lire_reponses(chemin: Path) -> dict[int, list[str]]:
             paragraphe.append(ligne.strip())
     clore_paragraphe()
     return reponses
+
+
+Complement = list[str | list[list[str]]]
+"""Contenu d'un bloc ``## Avant Qn`` : des paragraphes (``str``) et des
+tableaux (liste de lignes, chaque ligne étant la liste de ses cellules)."""
+
+LARGEUR_UTILE = Cm(17.78)
+"""Largeur de la page entre les marges, mesurée dans l'énoncé (6 400 800 EMU)."""
+
+LARGEUR_PREMIERE_COLONNE = Cm(4.5)
+"""Colonne « Question » d'un tableau de complément ; les autres se
+partagent le reste de la largeur utile."""
+
+
+def lire_complements(chemin: Path) -> dict[int, Complement]:
+    """Lit les blocs ``## Avant Qn`` du fichier markdown.
+
+    Dans un bloc, une ligne qui commence par ``|`` appartient à un tableau ;
+    la ligne de séparation ``|---|`` est ignorée, et la première ligne du
+    tableau est son en-tête. Les autres lignes forment des paragraphes,
+    séparés par une ligne vide.
+
+    Args:
+        chemin: Fichier markdown des réponses courtes.
+
+    Returns:
+        Pour chaque numéro de question, le complément à placer avant elle.
+    """
+    complements: dict[int, Complement] = {}
+    bloc: Complement | None = None
+    paragraphe: list[str] = []
+
+    def clore_paragraphe() -> None:
+        """Range le paragraphe en cours dans le bloc en cours."""
+        if bloc is not None and paragraphe:
+            bloc.append(" ".join(paragraphe))
+        paragraphe.clear()
+
+    for ligne in chemin.read_text(encoding="utf-8").splitlines():
+        texte = ligne.strip()
+        if ligne.startswith("#"):
+            clore_paragraphe()
+            titre = re.match(r"^## Avant Q(\d+)\s*$", ligne)
+            bloc = complements.setdefault(int(titre.group(1)), []) if titre else None
+        elif bloc is None:
+            continue
+        elif texte.startswith("|"):
+            clore_paragraphe()
+            if re.fullmatch(r"\|[\s|:-]+\|", texte):
+                continue  # ligne de séparation de l'en-tête
+            cellules = [c.strip() for c in texte.strip("|").split("|")]
+            if not bloc or not isinstance(bloc[-1], list):
+                bloc.append([])
+            dernier = bloc[-1]
+            assert isinstance(dernier, list)
+            dernier.append(cellules)
+        elif not texte:
+            clore_paragraphe()
+        else:
+            paragraphe.append(texte)
+    clore_paragraphe()
+    return complements
+
+
+def ecrire_texte(paragraphe: Paragraph, texte: str, taille: Pt | None = None) -> None:
+    """Écrit un texte markdown simple : ``code`` en Consolas, ``**gras**`` en gras.
+
+    Args:
+        paragraphe: Paragraphe à compléter.
+        texte: Texte avec accents graves et doubles astérisques.
+        taille: Taille de police, ou ``None`` pour garder celle du style.
+    """
+    for morceau in re.split(r"(`[^`]*`|\*\*[^*]*\*\*)", texte):
+        if not morceau:
+            continue
+        code = morceau.startswith("`")
+        gras = morceau.startswith("**")
+        run = paragraphe.add_run(morceau.strip("`*") if code or gras else morceau)
+        run.font.color.rgb = COULEUR_REPONSE
+        if gras:
+            run.bold = True
+        if code:
+            run.font.name = "Consolas"
+        if taille is not None:
+            run.font.size = taille
+
+
+def inserer_tableau(document: DocumentWord, avant: Paragraph, lignes: list[list[str]]) -> Table:
+    """Crée un tableau à partir de lignes markdown et le place avant un paragraphe.
+
+    Args:
+        document: Document dans lequel créer le tableau.
+        avant: Paragraphe devant lequel le tableau est placé.
+        lignes: Lignes du tableau ; la première est l'en-tête, mise en gras.
+
+    Returns:
+        Le tableau inséré.
+    """
+    colonnes = max(len(ligne) for ligne in lignes)
+    tableau = document.add_table(rows=len(lignes), cols=colonnes)
+    tableau.style = document.styles["Table Grid"]
+    autres = (LARGEUR_UTILE - LARGEUR_PREMIERE_COLONNE) // max(colonnes - 1, 1)
+    for r, ligne in enumerate(lignes):
+        # Propriétés de ligne Word : une ligne ne se coupe pas entre deux pages
+        # (cantSplit), et l'en-tête se répète en haut de chaque page (tblHeader).
+        proprietes = tableau.rows[r]._tr.get_or_add_trPr()
+        proprietes.append(OxmlElement("w:cantSplit"))
+        if r == 0:
+            proprietes.append(OxmlElement("w:tblHeader"))
+        for c in range(colonnes):
+            cellule = tableau.cell(r, c)
+            cellule.width = LARGEUR_PREMIERE_COLONNE if c == 0 else autres
+            contenu = cellule.paragraphs[0]
+            contenu.paragraph_format.space_after = Pt(2)
+            texte = ligne[c] if c < len(ligne) else ""
+            ecrire_texte(contenu, f"**{texte}**" if r == 0 else texte, Pt(9))
+    avant._p.addprevious(tableau._tbl)  # add_table le crée en fin de document
+    return tableau
+
+
+def inserer_complement(document: DocumentWord, question: Paragraph, complement: Complement) -> None:
+    """Place un complément (paragraphes et tableaux) juste avant une question.
+
+    Chaque élément est inséré devant la question, donc après le précédent :
+    l'ordre du markdown est conservé.
+
+    Args:
+        document: Document à compléter.
+        question: Paragraphe « Question TP » devant lequel insérer.
+        complement: Contenu lu par :func:`lire_complements`.
+    """
+    for i, element in enumerate(complement):
+        if isinstance(element, list):
+            inserer_tableau(document, question, element)
+            question._p.addprevious(OxmlElement("w:p"))  # espace avant la question
+            continue
+        noeud = OxmlElement("w:p")
+        question._p.addprevious(noeud)
+        paragraphe = Paragraph(noeud, question._parent)
+        paragraphe.paragraph_format.space_after = Pt(6)
+        if i == 0:
+            prefixe = paragraphe.add_run("Réponses aux questions métier. ")
+            prefixe.bold = True
+            prefixe.font.color.rgb = COULEUR_REPONSE
+        ecrire_texte(paragraphe, element)
 
 
 def inserer_apres(paragraphe: Paragraph) -> Paragraph:
@@ -306,12 +457,17 @@ def ecrire_reponse(paragraphe: Paragraph, texte: str, premier: bool) -> None:
             run.font.name = "Consolas"
 
 
-def generer_docx(reponses: dict[int, list[str]], enonce: Path) -> tuple[int, list[int]]:
+def generer_docx(
+    reponses: dict[int, list[str]],
+    enonce: Path,
+    complements: dict[int, Complement] | None = None,
+) -> tuple[int, list[int]]:
     """Insère les réponses dans une copie de l'énoncé et l'enregistre.
 
     Args:
         reponses: Paragraphes de réponse par numéro de question.
         enonce: Document Word de l'énoncé, recopié et complété.
+        complements: Blocs à placer avant certaines questions (``## Avant Qn``).
 
     Returns:
         Le nombre de questions trouvées dans l'énoncé, et la liste des
@@ -336,6 +492,8 @@ def generer_docx(reponses: dict[int, list[str]], enonce: Path) -> tuple[int, lis
     ]
     sans_reponse = []
     for numero, question in questions:
+        if complements and numero in complements:
+            inserer_complement(document, question, complements[numero])
         paragraphes = reponses.get(numero)
         if not paragraphes:
             sans_reponse.append(numero)
@@ -438,7 +596,7 @@ def main() -> None:
     options = analyseur.parse_args()
 
     reponses = lire_reponses(REPONSES)
-    nb_questions, sans_reponse = generer_docx(reponses, options.enonce)
+    nb_questions, sans_reponse = generer_docx(reponses, options.enonce, lire_complements(REPONSES))
     print(
         f"{SORTIE_DOCX.relative_to(RACINE)} : {nb_questions} questions, "
         f"{nb_questions - len(sans_reponse)} réponses"

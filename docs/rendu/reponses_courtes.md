@@ -10,6 +10,10 @@ Format : un titre `## Qn` par question, suivi du texte de la réponse.
 Les lignes d'un paragraphe sont jointes ; une ligne vide commence un
 nouveau paragraphe.
 
+Un titre `## Avant Qn` introduit un complément (paragraphes et tableau
+markdown) inséré juste **avant** la question n : ici, le tableau des
+questions métier de la section 25, avant Q28.
+
 ## Q1
 
 Airflow est un système de plusieurs services (interface, scheduler, DAG
@@ -165,6 +169,18 @@ L'heure de déclenchement est le moment où le run démarre ; l'intervalle de do
 ## Q27
 
 Panne réseau temporaire : oui. La coupure peut disparaître d'elle-même, et la tentative suivante, 2 min plus tard, a des chances de réussir sans intervention (délai à allonger si besoin, ou `retry_exponential_backoff=2.0` pour le doubler à chaque tentative). Colonne mal nommée : non. L'erreur est déterministe : même exception à chaque tentative, alerte retardée de 4 min pour rien. Mesuré avec une URL invalide : 3 échecs identiques (`NameResolutionError`) à 16:54, 16:56 et 16:58, puis `failed` et 5 tâches en `upstream_failed`. Contre une erreur de code, il faut un test unitaire, ou `AirflowFailException` pour échouer sans retry.
+
+## Avant Q28
+
+Mesuré en SQL par `scripts/questions_metier.py` sur la base du DAG (photographie du 17/12/2026 : 252 services, 202 gares, 6 types).
+
+| Question | Réponse |
+|---|---|
+| Les dix gares qui proposent le plus de services | Pas de top 10 strict : Gare de Lyon et Nîmes (4 services), puis 6 gares à 3 (Aéroport CDG 2 TGV, Champagne-Ardenne TGV, Monaco, Montpellier Sud de France, Nantes, Nîmes Pont-du-Gard). Les places 9 et 10 sont partagées par **32 gares** à 2 services. 162 gares (80 %) n'en ont qu'un. |
+| Types de services les plus fréquents | Work & Station (90 gares, 44,6 %), piano en libre service (69, 34,2 %), rechargement portables et tablettes (54, 26,7 %), distributeur d'histoires courtes (35, 17,3 %), baby-foot (3, 1,5 %), Power & Station (1, 0,5 %). |
+| Gares à la plus grande diversité | Les mêmes : une gare n'a jamais deux fois le même type, donc nombre de services = nombre de types. Les 8 premières ont toutes un piano et une recharge. |
+| Gares avec une solution de recharge | **55** : 54 « Rechargement portables et tablettes » et 1 « Power & Station » (vélos qui rechargent le téléphone), aucune n'a les deux. Work & Station n'est pas compté, faute de description (140 gares avec lui). |
+| Services concentrés dans peu de gares | Power & Station (Rouen Rive Droite) et baby-foot (Besançon Franche-Comté TGV, Calais-Fréthun, Monaco), présents seulement dans des gares qui ont d'autres services. Les 40 gares multiservices (20 %) portent 36 % des services. |
 
 ## Q28
 
