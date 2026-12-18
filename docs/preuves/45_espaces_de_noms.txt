@@ -1,0 +1,15 @@
+# 18/12/2026 13:14:17 CET | code de sortie : 0 | avertissements FERNET_KEY masqués : 0
+alaugier@GIGABYTE:~/projets/data_eng/tp_airflow_sncf$ W=tp_airflow_sncf-airflow-worker-1; printf "%-7s %-22s %s\n" ns poste worker; for n in pid net mnt uts ipc cgroup user; do printf "%-7s %-22s %s\n" $n $(readlink /proc/self/ns/$n) $(docker exec $W readlink /proc/1/ns/$n); done; echo "processus visibles : poste=$(ls /proc | grep -c "^[0-9]")  worker=$(docker exec $W sh -c "ls /proc | grep -c ^[0-9]")"; docker exec $W sh -c "echo nom=\$(hostname) ip=\$(hostname -i); id; getent hosts postgres redis"
+ns      poste                  worker
+pid     pid:[4026532215]       pid:[4026532248]
+net     net:[4026531833]       net:[4026532250]
+mnt     mnt:[4026532213]       mnt:[4026532230]
+uts     uts:[4026532214]       uts:[4026532244]
+ipc     ipc:[4026532201]       ipc:[4026532246]
+cgroup  cgroup:[4026532212]    cgroup:[4026532249]
+user    user:[4026531837]      user:[4026531837]
+processus visibles : poste=149  worker=23
+nom=27389d4c48f6 ip=172.20.0.2
+uid=1000(default) gid=0(root) groups=0(root)
+172.20.0.8      postgres
+172.20.0.7      redis

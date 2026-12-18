@@ -161,6 +161,7 @@ rapport court `docs/latex/rapport.tex` compilé en PDF.
 | 17/12/2026 | 25 (relecture) | Tableau des cinq questions métier inséré avant Q28 dans le rendu Word (bloc `## Avant Qn` lu par `generer_rendu.py`, lignes insécables, en-tête répété) ; Work & Station exclu de la recharge, validé : il désigne la possibilité de travailler en gare | Vérifié dans Word par l'utilisateur (capture `s25_tableau_rendu_word.png`) |
 | 17/12/2026 | 26 | Réponses Q30 à Q35 rédigées à partir de mesures : taille d'un DataFrame en XCom (15 951 caractères contre 3 à 47), `max_active_runs` à 16 par défaut, chemins partagés entre runs, `on_failure_callback` présent en 3.3.2 ; historisation (Q34) essayée sur une copie de la base (`docs/modele/historique_services_demo.sql`, preuve 42) | Aucune modification du DAG : les corrections de Q33 et Q35 (`max_active_runs=1`, dossier par run, historique) restent des propositions, l'énoncé ne les demande pas |
 | 18/12/2026 | clôture | Renvois (Q1) à (Q35) harmonisés dans le rapport ; PDF du rapport versionné à la v1.0.0 ; support Slidev reporté | Demande de l'apprenant (cohérence des numéros de questions) ; décision de l'apprenant pour le PDF ; le format du rendu du TP n'est pas fixé |
+| 18/12/2026 | clôture | Annexe F « Docker et les processus sous Linux » écrite pour la v1.0.0, sur des mesures du 18/12 (preuves 44 à 47) | Décision de l'apprenant (idée du 16/12). Mesures faites sans `sudo`, par `docker exec` quand le poste ne peut pas lire `/proc` du conteneur. Elle a corrigé une erreur du bilan de la partie 5 et de memoire-projets : `restart: always` relance aussi un conteneur arrêté à la main (documentation Docker) |
 | 18/12/2026 | 23 | Base du 18/12 committée avec la preuve 43 | Machine éteinte à 07:00 : le run `scheduled__2026-12-18T06:00:00+00:00` a été rattrapé au démarrage (08:33), en succès ; aucun service ajouté ni retiré par rapport au 17/12, seule `snapshot_date` change |
 
 ## Découpage
@@ -250,6 +251,7 @@ gantt
     Relecture du rapport (Q1-Q35, marges) :done, c2, 2026-12-18 09:15, 50m
     Capitalisation memoire-projets        :done, c3, 2026-12-18 10:06, 14m
     Bilan final                           :done, c4, 2026-12-18 10:20, 15m
+    Annexe F Docker et processus          :done, c5, 2026-12-18 13:12, 40m
 ```
 
 | Étape | Prévu | Réalisé | Rapport |

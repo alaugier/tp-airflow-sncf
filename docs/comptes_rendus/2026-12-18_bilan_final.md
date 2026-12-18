@@ -20,8 +20,8 @@ Au-delà de l'énoncé :
 | Ajout | Preuve |
 |---|---|
 | 53 tests (pytest), ruff, mypy en CI | CI verte avant chaque fusion des 13 PR fusionnées |
-| 43 preuves d'exécution rendues en images (annexe E) | `docs/preuves/`, chacune horodatée avec son code de sortie |
-| Rapport LaTeX de 55 pages, 5 annexes (JWT, HMAC, pandas, preuves) | Compilé sans erreur ; renvois Q1 à Q35 ; relu le 18/12 |
+| 47 preuves d'exécution rendues en images (annexes E et F) | `docs/preuves/`, chacune horodatée avec son code de sortie |
+| Rapport LaTeX de 61 pages, 6 annexes (glossaire, JWT, HMAC, pandas, preuves, Docker et processus) | Compilé sans erreur ; renvois Q1 à Q35 ; relu le 18/12 |
 | Modèle de données MERISE, 3NF vérifiée sur les données | `scripts/verifier_modele.py` |
 | Scripts d'outillage : rendu, preuves, logs, plannings, questions métier | `scripts/`, documentés dans `docs/script/` |
 | Glossaire, mémento des commandes, guide du code | `docs/` |
@@ -44,8 +44,6 @@ source). Les plus coûteux :
 Points encore ouverts :
 
 - **Fusion de la PR memoire-projets#64** : décision de l'apprenant.
-- **Annexe « Docker et les processus sous Linux »** (idée du 16/12) : non
-  écrite ; à arbitrer par l'apprenant.
 - **Support Slidev** : reporté, non urgent. Le format du rendu
   (Simplonline ou présentation en janvier 2027) n'est pas fixé.
 - **Débordements de marge résiduels** : 7, tous inférieurs à 4 pt,
@@ -61,8 +59,8 @@ Points encore ouverts :
 | Partie 3 (2 sections) | 30 min | 129 min |
 | Partie 4 (10 sections) | 120 min | 338 min |
 | Partie 5 (4 sections) | 60 min | 115 min |
-| Clôture | 45 min | environ 110 min (bilan partie 5, relecture du rapport, capitalisation, bilan final, release) |
-| **Total** | **405 min (une journée)** | **environ 1070 min, × 2,6, sur quatre jours** |
+| Clôture | 45 min | environ 150 min (bilan partie 5, relecture du rapport, capitalisation, bilan final, annexe Docker, release) |
+| **Total** | **405 min (une journée)** | **environ 1110 min, × 2,7, sur quatre jours** |
 
 - Le prévisionnel initial tenait tout le TP dans la journée du 15/12. Il
   était irréaliste : il ne comptait ni les livrables ajoutés à la demande

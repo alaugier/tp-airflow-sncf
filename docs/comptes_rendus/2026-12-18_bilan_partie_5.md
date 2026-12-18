@@ -80,9 +80,10 @@ Points encore ouverts :
   exécute quand même le dernier créneau manqué, à l'activation ou au
   redémarrage. Utile à savoir pour tout DAG quotidien sur un poste qui
   s'éteint.
-- **`restart: always` et `docker compose stop`** : un arrêt manuel
-  empêche le redémarrage automatique au lancement de Docker ; ne pas
-  arrêter la pile la veille d'un run planifié.
+- **`restart: always` et `docker compose stop`** : même arrêtée à la
+  main, la pile repart au prochain démarrage de Docker (donc de WSL) ;
+  seul `unless-stopped` la laisserait arrêtée (documentation Docker,
+  corrigé le 18/12 lors de l'annexe Docker).
 - **SQLite selon la version** : `GROUP_CONCAT(... ORDER BY ...)` à partir
   de 3.44, pas de `ROLLUP`, pas d'alias sur `VALUES`. Vérifier la version
   de chaque environnement (hôte et conteneurs).

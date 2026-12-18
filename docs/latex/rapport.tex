@@ -580,7 +580,8 @@ Un chemin relatif se résout depuis le dossier courant du processus, et non
 depuis le fichier du DAG. Mesuré avec un DAG jetable, une tâche tourne dans
 \texttt{/opt/airflow}, le \texttt{WORKDIR} de l'image : \texttt{./data}
 y tomberait donc par chance sur le bon dossier. Le même code lancé
-ailleurs (test sur le poste, autre image) écrirait ailleurs (Q11).
+ailleurs (test sur le poste, autre image) écrirait ailleurs (Q11). L'annexe~\ref{ann:docker}
+montre comment le mesurer, et pourquoi l'image a choisi \texttt{/opt}.
 
 \begin{figure}[htbp]
 \centering
@@ -1748,6 +1749,13 @@ UID & \emph{User IDentifier} : \texttt{AIRFLOW\_UID} aligne l'utilisateur
   des conteneurs sur celui du poste. \\
 Volume & Dossier du poste monté dans un conteneur (\emph{bind mount}) ou
   stockage géré par Docker (volume nommé). \\
+Espace de noms & \emph{Namespace} : vue propre à un groupe de processus sur
+  une ressource du noyau (processus, réseau, fichiers montés\dots). C'est
+  ce qui isole un conteneur (annexe~\ref{ann:docker}). \\
+cgroup & \emph{Control group} : groupe de processus dont le noyau compte et
+  peut limiter la consommation (mémoire, processeur). \\
+OverlayFS & Système de fichiers qui empile les couches en lecture seule de
+  l'image et la couche inscriptible du conteneur. \\
 Idempotence & Rejouer un traitement avec la même entrée donne le même
   état final, sans doublons. \\
 YAML & Format de configuration fondé sur l'indentation. \\
@@ -1969,4 +1977,5 @@ pour ne pas révéler par sa durée combien de caractères sont justes.
 
 \input{annexe_pandas}
 \input{annexe_preuves}
+\input{annexe_docker}
 \end{document}

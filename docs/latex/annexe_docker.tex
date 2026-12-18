@@ -1,0 +1,419 @@
+% Annexe : Docker et les processus sous Linux.
+% Incluse par rapport.tex (\input{annexe_docker}), après l'annexe des preuves
+% (dont elle réutilise la commande \preuve).
+% Idée de l'apprenant après Q11 (16/12/2026), écrite à la clôture (18/12/2026).
+% Toutes les valeurs viennent des preuves 44 à 47, capturées le 18/12 à 13:14
+% sur la pile en marche, et des preuves 02, 05, 06 et 43.
+
+\tikzset{
+  pr/.style={draw, rounded corners=2pt, font=\scriptsize\ttfamily, align=left,
+    minimum width=6.2cm, minimum height=0.62cm, anchor=center, text width=5.9cm},
+  col/.style={font=\scriptsize\bfseries, align=center},
+  num/.style={font=\scriptsize\ttfamily, align=center, text width=1.9cm},
+  bulle/.style={draw, rounded corners=6pt, align=center, font=\scriptsize,
+    minimum width=4.4cm, minimum height=2.3cm, text width=4.1cm},
+  couche/.style={draw, align=center, font=\scriptsize, minimum height=0.7cm},
+  etape2/.style={draw, rounded corners=2pt, align=center, font=\scriptsize,
+    text width=4.6cm, minimum height=0.8cm},
+}
+
+\section{Docker et les processus sous Linux}
+\label{ann:docker}
+
+Cette annexe ouvre le capot des conteneurs. Elle part de la question
+Q11 : comment sait-on qu'une tâche s'exécute dans
+\texttt{/opt/airflow}, et pourquoi là ? Elle montre ce qu'est un
+conteneur pour le noyau Linux : un processus ordinaire du poste,
+auquel le noyau donne une vue restreinte du système. Toutes les valeurs
+sont mesurées sur la pile en marche, le 18/12 à 13:14, dans le
+conteneur \texttt{airflow-worker} (preuves 44 à 47).
+
+Ici, « le poste » désigne la distribution Ubuntu 24.04 de WSL~2, qui
+fait tourner un vrai noyau Linux (6.18, compilé par Microsoft) dans
+une machine virtuelle légère de Windows. Docker Engine 29.5.3 y est
+installé directement, sans Docker Desktop.
+
+\subsection{Un conteneur est un processus du poste}
+
+La commande \texttt{docker compose up} ne démarre pas de machine
+virtuelle. Le client \texttt{docker} demande au démon
+\texttt{dockerd} de créer le conteneur. \texttt{dockerd} confie ce
+travail à \texttt{containerd}, qui lance l'outil \texttt{runc} : celui-ci
+prépare l'isolement (espaces de noms, cgroup, système de fichiers),
+lance le premier processus du conteneur, puis se termine. Le parent qui
+reste est un petit processus, \texttt{containerd-shim-runc-v2}. La
+figure~\ref{fig:arbre} montre ce qui en résulte pour le worker.
+
+\begin{figure}[ht]
+\centering
+\begin{tikzpicture}
+  \node[col] at (-4.4,0.9) {PID vu\\du poste};
+  \node[col] at (0,0.9) {processus (commande)};
+  \node[col] at (4.4,0.9) {PID vu\\du worker};
+  \node[col] at (6.6,0.9) {utilisateur};
+
+  \node[pr, fill=gray!15] (a) at (0,0) {/sbin/init (systemd)};
+  \node[pr, fill=gray!15] (b) at (0,-1.1) {containerd-shim-runc-v2 -id 27389d4c\dots};
+  \node[pr, fill=blue!10] (c) at (0,-2.2) {dumb-init -{}- /entrypoint celery worker};
+  \node[pr, fill=blue!10] (d) at (0,-3.3) {celery worker : MainProcess};
+  \node[pr, fill=blue!10, minimum height=0.9cm] (e) at (0,-4.5)
+    {16 ForkPoolWorker, airflow serve-logs,\\airflow celery worker};
+
+  \foreach \y/\p/\q/\u in {0/1/---/root, -1.1/856/---/root, -2.2/1032/\textbf{1}/1000,
+      -3.3/1172/7/1000, -4.5/2108--2184/44--86/1000}{
+    \node[num] at (-4.4,\y) {\p};
+    \node[num] at (4.4,\y) {\q};
+    \node[num] at (6.6,\y) {\u};
+  }
+  \draw[dep] (a) -- (b);
+  \draw[dep] (b) -- (c);
+  \draw[dep] (c) -- (d);
+  \draw[dep] (d) -- (e);
+
+  \begin{scope}[on background layer]
+    \node[draw, dashed, rounded corners, fill=blue!3, fit={(c)(e)(4.4,-2.2)(7.3,-4.5)},
+      inner sep=6pt] (cadre) {};
+  \end{scope}
+  \node[font=\scriptsize, below=1mm of cadre] {conteneur \texttt{airflow-worker},
+    dont les processus ne voient que ce cadre};
+\end{tikzpicture}
+\caption{Le worker vu du poste et de l'intérieur. Le même processus
+porte le PID 1032 sur le poste et le PID 1 dans le conteneur : la ligne
+\texttt{NSpid: 1032 1} de \texttt{/proc/1032/status} donne les deux.
+L'utilisateur 1000 est \texttt{alaugier} sur le poste (preuve 44).}
+\label{fig:arbre}
+\end{figure}
+
+Trois constats se lisent sur cette figure :
+\begin{itemize}
+\item \textbf{Le conteneur n'a pas de noyau à lui.} Ses processus
+figurent dans la liste des processus du poste
+(\texttt{ps}, \texttt{pstree}), avec leur numéro et leur propriétaire.
+L'isolement est une \emph{vue} que le noyau donne à ces processus, pas
+une machine à part. C'est ce qui rend un conteneur rapide à démarrer et
+économe en mémoire (tableau~\ref{tab:memoire}).
+\item \textbf{Le premier processus est \texttt{dumb-init}}, déclaré comme
+\texttt{ENTRYPOINT} de l'image. Le PID~1 d'un système a deux devoirs
+que n'assure pas un programme ordinaire : transmettre les signaux
+d'arrêt à ses enfants, et récupérer les processus orphelins terminés
+(les « zombies »). \texttt{dumb-init} ne fait que cela. Il lance
+\texttt{/entrypoint}, qui devient le worker Celery. Il se place ensuite
+dans le dossier \texttt{/} (son binaire contient l'appel
+\texttt{chdir}) : c'est pourquoi son dossier courant est \texttt{/},
+alors que celui de tous les autres est \texttt{/opt/airflow} (preuve 06).
+\item \textbf{Le worker n'est pas un seul processus.} Sous
+\texttt{dumb-init}, on compte 20 processus : le processus principal de
+Celery, ses 16 processus de travail, le serveur de logs
+\texttt{serve-logs} et le processus \texttt{airflow}. Le nombre 16
+n'est pas celui des c\oe urs du poste (il en a 20) : c'est le réglage
+par défaut d'Airflow, \texttt{worker\_concurrency}, lu dans la
+configuration du worker. Une tâche du DAG est prise par l'un de ces
+processus, qui devient son superviseur (\texttt{airflow supervisor})
+et la lance dans un processus enfant.
+\end{itemize}
+
+\preuve{44_processus_conteneur}{Du poste, la chaîne
+\texttt{systemd} $\rightarrow$ \texttt{containerd-shim} $\rightarrow$
+\texttt{dumb-init} ; le double numéro \texttt{NSpid} ; le début de
+l'arbre des processus du worker (20 processus).}
+
+\subsection{Les espaces de noms : ce que le processus voit}
+
+Un \textbf{espace de noms} (\emph{namespace}) est un mécanisme du noyau :
+il donne à un groupe de processus sa propre copie d'une ressource du
+système. Chaque processus en a sept, un par type de ressource. Le noyau
+les montre sous forme de liens dans \texttt{/proc/<PID>/ns/}, avec un
+numéro : deux processus qui affichent le même numéro partagent la
+ressource. Le tableau~\ref{tab:ns} compare ces numéros entre le poste et
+le processus n\textsuperscript{o}~1 du worker.
+
+\begin{table}[ht]
+\centering
+\small
+\begin{tabular}{>{\ttfamily}l p{6.4cm} l}
+\toprule
+\textrm{Espace} & Ce qu'il isole & Poste et worker \\
+\midrule
+pid    & la numérotation des processus (le worker a son PID~1) & différents \\
+net    & cartes réseau, adresses IP, ports & différents \\
+mnt    & l'arborescence des fichiers montés & différents \\
+uts    & le nom de la machine (\texttt{hostname}) & différents \\
+ipc    & la mémoire partagée entre processus & différents \\
+cgroup & la vue sur les groupes de contrôle & différents \\
+user   & les numéros d'utilisateurs et de groupes & \textbf{identiques} \\
+\bottomrule
+\end{tabular}
+\caption{Les sept espaces de noms, lus dans \texttt{/proc/<PID>/ns/}
+du poste et du worker (preuve 45).}
+\label{tab:ns}
+\end{table}
+
+Leurs effets se mesurent directement :
+\begin{itemize}
+\item \textbf{pid} : le poste compte 149 processus, le worker n'en voit
+que 23, les siens. Ce sont les 20 processus de la figure~\ref{fig:arbre},
+plus les trois de la commande qui les compte.
+\item \textbf{uts} : le nom de machine du worker est
+\texttt{27389d4c48f6}, le début de l'identifiant du conteneur.
+\item \textbf{net} : le worker a sa propre adresse, \texttt{172.20.0.2}
+(voir plus bas, « Le réseau »).
+\item \textbf{user} : c'est le seul espace commun. Docker n'active pas,
+par défaut, la traduction des numéros d'utilisateurs. L'utilisateur
+1000 du conteneur, nommé \texttt{default} (l'\texttt{/entrypoint} de
+l'image ajoute ce nom à \texttt{/etc/passwd} pour un numéro qu'il ne
+connaît pas), est donc le même que l'utilisateur 1000 du poste,
+\texttt{alaugier}. C'est l'effet recherché par la variable
+\texttt{AIRFLOW\_UID=1000} du fichier \texttt{.env} : les fichiers que
+les tâches écrivent dans \texttt{data/} appartiennent à l'apprenant sur
+le poste (preuve 46). Le groupe est 0 (\texttt{root}), comme le fixe la
+ligne \texttt{user: "\$\{AIRFLOW\_UID:-50000\}:0"} du compose officiel.
+\end{itemize}
+
+Cet espace partagé a une conséquence : être \texttt{root} dans un
+conteneur sans traduction des numéros, c'est être presque
+\texttt{root} sur le poste pour tout fichier monté. Les services Airflow
+tournent avec l'utilisateur 1000, pas en \texttt{root}.
+
+\begin{figure}[ht]
+\centering
+\begin{tikzpicture}
+  \node[bulle, fill=gray!10] (h) at (0,0) {\textbf{poste (Ubuntu WSL)}\\[1mm]
+    \texttt{pid:[4026532215]}\\\texttt{net:[4026531833]}\\\texttt{mnt:[4026532213]}\\
+    149 processus visibles};
+  \node[bulle, fill=blue!10] (w) at (5,0) {\textbf{conteneur worker}\\[1mm]
+    \texttt{pid:[4026532248]}\\\texttt{net:[4026532250]}\\\texttt{mnt:[4026532230]}\\
+    23 processus visibles};
+  \node[bulle, fill=blue!10] (s) at (10,0) {\textbf{conteneur scheduler}\\[1mm]
+    \texttt{pid:[4026532231]}\\\texttt{net:[4026532233]}\\\texttt{mnt:[4026532227]}\\
+    ses propres processus};
+  \node[draw, fill=green!12, minimum width=14.4cm, minimum height=0.6cm,
+    font=\scriptsize] (u) at (5,-1.75)
+    {espace \texttt{user:[4026531837]}, commun à tous : l'UID 1000 désigne partout \texttt{alaugier}};
+  \node[draw, fill=orange!15, minimum width=14.4cm, minimum height=0.7cm,
+    font=\small] (k) at (5,-2.6) {un seul noyau Linux (WSL~2, 6.18), qui tient tous ces espaces};
+\end{tikzpicture}
+\caption{Chaque conteneur a ses propres espaces \texttt{pid}, \texttt{net}
+et \texttt{mnt} (de même \texttt{uts}, \texttt{ipc} et \texttt{cgroup}) ;
+tous partagent l'espace \texttt{user} et le noyau du poste. Numéros lus le
+18/12 ; ils changent à chaque création des conteneurs.}
+\label{fig:ns}
+\end{figure}
+
+\preuve{45_espaces_de_noms}{Numéros des sept espaces de noms du poste
+et du worker, nombre de processus visibles de chaque côté, identité du
+worker (nom, adresse IP, utilisateur) et résolution des noms des
+autres services.}
+
+\subsection{Les cgroups : ce que le processus peut consommer}
+
+Les espaces de noms limitent ce qu'un processus \emph{voit}. Les
+\textbf{groupes de contrôle} (\emph{cgroups}) limitent et comptent ce
+qu'il \emph{consomme} : mémoire, temps processeur, nombre de processus.
+Le poste utilise la version 2 des cgroups, gérée par systemd : chaque
+conteneur est une unité \texttt{docker-<identifiant>.scope} sous
+\texttt{/system.slice}. Ses compteurs se lisent dans
+\texttt{/sys/fs/cgroup} :
+\begin{itemize}
+\item \texttt{memory.current} vaut 565~Mo pour le worker. C'est ce
+compteur que lit \texttt{docker stats}, après en avoir retiré le cache
+de fichiers inactif (530~Mio affichés au même moment) ;
+\item \texttt{pids.current} vaut 26 : les 20 processus et quelques
+fils d'exécution (\emph{threads}) ;
+\item \texttt{memory.max} vaut \texttt{max}, c'est-à-dire \textbf{aucune
+limite}. Le compose officiel n'en fixe pas. Un worker emballé pourrait
+donc occuper les 7,6~Go de WSL au détriment des autres services. Une
+limite par service (\texttt{mem\_limit} dans le compose) serait à
+poser en production ; elle n'a pas été jugée utile pour ce TP.
+\end{itemize}
+
+\subsection{Les fichiers : couches et montages}
+
+Le système de fichiers d'un conteneur est un empilement, assemblé par le
+pilote \textbf{OverlayFS} du noyau (figure~\ref{fig:couches}) :
+\begin{itemize}
+\item en bas, les \textbf{20 couches de l'image}
+\texttt{apache/airflow:3.3.2}, en lecture seule. Les cinq conteneurs
+Airflow les partagent : elles ne sont stockées qu'une fois. La taille
+« virtuelle » de \texttt{docker ps -s} (2,56 à 2,62~Go) additionne
+ces couches et la couche inscriptible du conteneur ;
+\item au-dessus, une \textbf{couche inscriptible} propre à chaque
+conteneur : de 41~Mo (triggerer) à 99~Mo (DAG processor). Tout
+fichier écrit hors volume y va, et disparaît avec le conteneur ;
+\item par-dessus, les \textbf{montages liés} (\emph{bind mounts}) :
+\texttt{./dags}, \texttt{./data}, \texttt{./logs},
+\texttt{./config} et \texttt{./plugins} du poste apparaissent dans
+\texttt{/opt/airflow}. Ce ne sont pas des copies : le conteneur lit le
+même disque (\texttt{/dev/sdd}, le disque ext4 de WSL), et les mêmes
+numéros d'inode des deux côtés (preuve 02). C'est ce qui rend les
+fichiers persistants et visibles sur le poste (Q2).
+\end{itemize}
+
+\begin{figure}[ht]
+\centering
+\begin{tikzpicture}
+  \foreach \x/\nom/\taille in {0/worker/82~Mo, 3.3/scheduler/78~Mo,
+      6.6/apiserver/54~Mo, 9.9/dag-processor/99~Mo}{
+    \node[couche, fill=yellow!25, minimum width=3cm] at (\x,1.6)
+      {couche inscriptible\\\texttt{\nom} : \taille};
+    \node[font=\scriptsize\bfseries] at (\x,2.4) {\texttt{/} du conteneur};
+  }
+  \node[font=\small] at (12.15,1.6) {\dots};
+  \node[couche, fill=gray!15, minimum width=13.0cm, minimum height=1.0cm] at (4.95,0.4)
+    {image \texttt{apache/airflow:3.3.2} : 20 couches en lecture seule,\\stockées une seule fois et partagées par les cinq conteneurs Airflow};
+  \node[couche, fill=green!12, minimum width=13.0cm] (m) at (4.95,-1.0)
+    {dossiers du poste \texttt{dags}, \texttt{data}, \texttt{logs}, \texttt{config},
+     \texttt{plugins} (ext4, \texttt{/dev/sdd}) : montés tels quels dans \texttt{/opt/airflow}};
+  \foreach \x in {0,3.3,6.6,9.9}{
+    \draw[dep, dashed] (\x,-0.65) to[bend left=25] ([xshift=-0.9cm]\x,1.25);
+  }
+  \node[font=\scriptsize, align=left, anchor=west] at (-1.5,-1.85)
+    {flèches : un montage lié court-circuite les couches ; le conteneur écrit directement sur le disque du poste.};
+\end{tikzpicture}
+\caption{Le \texttt{/} de chaque conteneur assemble les couches de
+l'image, partagées, et sa couche inscriptible ; les dossiers montés
+viennent par-dessus. Tailles mesurées le 18/12 (preuve 46).}
+\label{fig:couches}
+\end{figure}
+
+\preuve{46_couches_et_montages}{Couche inscriptible et taille virtuelle
+de chaque conteneur, nombre de couches de l'image, montages vus dans le
+worker (\texttt{overlay} pour \texttt{/}, \texttt{ext4} pour les
+dossiers liés) et propriétaire des fichiers de \texttt{data/}
+(UID~1000).}
+
+\subsection{Le dossier courant et le choix de \texttt{/opt} (Q11)}
+
+\paragraph{Comment le sait-on ?} Le noyau tient, pour chaque processus,
+un lien \texttt{/proc/<PID>/cwd} vers son dossier courant. Le lire dans
+le worker montre \texttt{/opt/airflow} pour tous les processus Airflow
+(preuve 06, mesure refaite le 18/12 avec le même résultat). Ce dossier
+vient de l'image, qui le déclare comme \texttt{WORKDIR} et comme
+\texttt{AIRFLOW\_HOME} (preuve 05). Un chemin relatif comme
+\texttt{./data} se résout donc en \texttt{/opt/airflow/data} : c'est vrai
+ici, mais par un effet de bord de l'image, d'où les chemins absolus du DAG.
+
+Deux exceptions confirment la règle :
+\begin{itemize}
+\item \texttt{dumb-init}, le PID~1, est dans \texttt{/}, pour la
+raison donnée plus haut ;
+\item le processus qui supervise une tâche (\texttt{airflow
+supervisor}) ne laisse pas lire son dossier courant. Le superviseur
+d'Airflow~3 se déclare lui-même non inspectable
+(\texttt{prctl(PR\_SET\_DUMPABLE, 0)}, dans
+\texttt{airflow/sdk/execution\_time/supervisor.py}) : il détient le
+jeton JWT de la tâche (annexe~\ref{annexe:jwt}), qu'un autre processus
+ne doit pas pouvoir lire dans sa mémoire.
+\end{itemize}
+
+\paragraph{Pourquoi \texttt{/opt} ?} Ce n'est pas propre à Docker. La
+norme de l'arborescence des systèmes Linux (\emph{Filesystem Hierarchy
+Standard}, FHS 3.0, §3.13) réserve \texttt{/opt} à l'installation des
+logiciels applicatifs ajoutés au système, chacun dans son
+sous-dossier : \texttt{/opt/airflow} pour Airflow. Les autres dossiers ont
+d'autres rôles : \texttt{/usr} pour les logiciels du système,
+\texttt{/home} pour les utilisateurs (l'image y place
+\texttt{/home/airflow}, où pip a installé la commande
+\texttt{airflow} : \texttt{/home/airflow/.local/bin/airflow}, lu dans la
+ligne de commande du worker). L'image suit cette convention ; l'énoncé la
+reprend.
+
+\subsection{Le réseau}
+
+Chaque conteneur a son espace réseau, donc sa propre adresse. Docker
+Compose les relie par un réseau privé de type \emph{bridge},
+\texttt{tp\_airflow\_sncf\_default}, et y installe un serveur de noms
+(\texttt{127.0.0.11} dans le \texttt{/etc/resolv.conf} du worker). Le
+nom d'un service y devient une adresse : \texttt{postgres} donne
+\texttt{172.20.0.8}, \texttt{redis} \texttt{172.20.0.7} (preuve 45).
+C'est pourquoi la configuration d'Airflow désigne la base par
+\texttt{postgres} et non par une adresse IP, qui change d'une création à
+l'autre. Seul le port 8080 de l'\texttt{apiserver} est publié sur le
+poste : les autres services ne sont joignables que depuis ce réseau
+privé.
+
+\subsection{Le cycle de vie : démarrage et arrêt}
+
+\begin{figure}[ht]
+\centering
+\begin{tikzpicture}[node distance=0.45cm]
+  \node[etape2, fill=gray!10] (win) {Windows démarre la VM de WSL~2 (noyau Linux)};
+  \node[etape2, fill=gray!10, below=of win] (sd) {systemd, PID~1 de la distribution Ubuntu};
+  \node[etape2, fill=blue!10, below=of sd] (dk) {\texttt{docker} et \texttt{containerd} :
+    services \texttt{enabled}, lancés au démarrage};
+  \node[etape2, fill=blue!10, below=of dk] (ct) {7 conteneurs en \texttt{restart: always} :
+    relancés par \texttt{dockerd}};
+  \node[etape2, fill=yellow!25, below=of ct] (sc) {scheduler : rattrape le dernier
+    créneau manqué (18/12 à 08:33, preuve 43)};
+  \draw[flow] (win) -- (sd);
+  \draw[flow] (sd) -- (dk);
+  \draw[flow] (dk) -- (ct);
+  \draw[flow] (ct) -- (sc);
+
+  \node[etape2, fill=red!10, right=1.6cm of dk] (stop) {\texttt{docker compose stop} :
+    signal d'arrêt au PID~1 de chaque conteneur};
+  \node[etape2, fill=red!10, below=of stop] (relai) {\texttt{dumb-init} le relaie
+    au worker Celery, qui finit proprement};
+  \node[etape2, fill=red!10, below=of relai] (kill) {au bout de 10~s, \texttt{SIGKILL} :
+    arrêt forcé par le noyau};
+  \draw[flow] (stop) -- (relai);
+  \draw[flow] (relai) -- (kill);
+\end{tikzpicture}
+\caption{À gauche, la chaîne qui a relancé la pile seule le 18/12 au
+matin ; à droite, ce qui se passe quand on l'arrête.}
+\label{fig:cycle}
+\end{figure}
+
+La figure~\ref{fig:cycle} résume les deux sens :
+\begin{itemize}
+\item \textbf{Au démarrage}, rien n'est à lancer à la main : systemd
+démarre Docker, et Docker relance les conteneurs de politique
+\texttt{always} (preuve 47). Le 18/12, la machine allumée à 08:33 a
+ainsi exécuté le run planifié de 7~h. Selon la documentation de Docker,
+\texttt{always} relance même un conteneur arrêté à la main, dès que le
+démon redémarre. Seul \texttt{unless-stopped}, la politique des
+conteneurs DATA CORE, laisse arrêté ce qu'on a arrêté.
+\item \textbf{À l'arrêt}, Docker envoie le signal d'arrêt de l'image
+au PID~1 de chaque conteneur : \texttt{SIGTERM} par défaut,
+\texttt{SIGINT} pour PostgreSQL, dont l'image le déclare. Sans fin au
+bout de 10~s, le délai par défaut, il envoie \texttt{SIGKILL}, que le
+processus ne peut pas intercepter. Le rôle de \texttt{dumb-init} prend
+ici son sens : sans lui, le signal arriverait à un PID~1 qui ne le
+transmet pas forcément, et l'arrêt finirait toujours de force.
+\end{itemize}
+
+\preuve{47_cgroups_cycle_de_vie}{Le cgroup du worker
+(\texttt{/system.slice/docker-<id>.scope}), ses compteurs (aucune
+limite de mémoire), la politique \texttt{restart=always} des sept
+conteneurs et le lancement de Docker au démarrage de WSL.}
+
+\subsection{Pour le voir soi-même}
+
+Le tableau~\ref{tab:voir} réunit les commandes de cette annexe. Elles se
+lancent sans \texttt{sudo} : les processus Airflow appartiennent à
+l'utilisateur du poste. Une seule limite : lire
+\texttt{/proc/<PID>/ns} ou \texttt{/proc/<PID>/cwd} d'un processus du
+conteneur \emph{depuis le poste} est refusé, car ces processus ont le
+groupe 0 et non celui de l'apprenant. La lecture passe donc par
+\texttt{docker exec}.
+
+\begin{table}[ht]
+\centering
+\small
+\begin{tabular}{>{\raggedright\arraybackslash}p{7.4cm} >{\raggedright\arraybackslash}p{7.4cm}}
+\toprule
+Commande & Ce qu'elle montre \\
+\midrule
+\texttt{docker inspect -f '\{\{.State.Pid\}\}' <conteneur>} & le PID, sur le poste, du PID~1 du conteneur \\
+\texttt{ps -o pid,ppid,user,args -p <PID>} ; \texttt{pstree -pT <PID>} & le processus, son parent, son propriétaire ; l'arbre de ses enfants \\
+\texttt{grep NSpid /proc/<PID>/status} & son numéro sur le poste puis dans le conteneur \\
+\texttt{docker exec <c> readlink /proc/1/ns/pid} & le numéro d'un espace de noms (à comparer avec \texttt{/proc/self/ns/pid}) \\
+\texttt{docker exec <c> readlink /proc/<n>/cwd} & le dossier courant d'un processus (Q11) \\
+\texttt{cat /sys/fs/cgroup/memory.current} (dans le conteneur) & la mémoire consommée, et \texttt{memory.max} sa limite \\
+\texttt{docker ps -s} ; \texttt{grep " / " /proc/mounts} & taille des couches ; montage \texttt{overlay} de la racine \\
+\texttt{docker exec <c> getent hosts postgres} & l'adresse donnée par le serveur de noms de Docker \\
+\bottomrule
+\end{tabular}
+\caption{Commandes pour observer un conteneur depuis Linux, toutes
+utilisées pour les preuves 44 à 47.}
+\label{tab:voir}
+\end{table}
