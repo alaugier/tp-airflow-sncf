@@ -243,6 +243,9 @@ gantt
     Tableau métier dans le rendu Word     :done, p5d, 2026-12-17 18:05, 20m
     Section 26, bilan et recul (Q30-Q35)  :done, p5e, 2026-12-17 18:36, 25m
     Run planifié du 18/12 vérifié         :done, p5f, 2026-12-18 08:39, 10m
+    v0.5.0                                :milestone, m5, 2026-12-18 09:00, 0m
+    section Clôture
+    Bilan partie 5                        :done, c1, 2026-12-18 09:00, 15m
 ```
 
 | Étape | Prévu | Réalisé | Rapport |
@@ -252,6 +255,7 @@ gantt
 | Partie 2 (4 sections) | 45 min | 154 min, soit 38 min par section | × 3,4 |
 | Partie 3 (2 sections) | 30 min | 129 min sur deux jours, dont la préparation de l'annexe pandas (issue #14) en attendant la fusion | × 4,3 |
 | Partie 4 (10 sections) | 120 min (reprévu le 15/12 : 375 min) | 338 min, soit 34 min par section, sur deux jours | × 2,8 du prévu, × 0,9 du reprévu |
+| Partie 5 (4 sections) | 60 min (reprévu le 17/12 : 140 min) | 115 min, soit 29 min par section | × 1,9 du prévu, × 0,8 du reprévu |
 
 L'écart ne vient pas de blocages techniques. Il vient de livrables
 ajoutés en cours de route (glossaire, guide du code, `docs/script/`,
@@ -261,8 +265,18 @@ relecture de chaque section.
 
 Fiabilité des heures du réalisé : elles viennent des horodatages des
 preuves et des commits. Or l'horloge de WSL recule quand elle se
-resynchronise avec Windows : `dmesg` compte 17 reculs le 17/12 (section
-21). Les durées du 17/12 sont donc des **minorants**.
+resynchronise avec Windows : `dmesg` compte 18 reculs le 17/12 (17 à la section
+21), aucun le 18/12. Les durées du 17/12 sont donc des **minorants**.
+
+### Reprévu (au 18/12, 09:15, bilan de la partie 5)
+
+La partie 5 a tenu le reprévu (115 min pour 140), mais le travail s'est
+arrêté le 17/12 vers 18:45, à la demande de l'apprenant : la clôture
+(rapport final, bilan, v1.0.0, environ 1 h 30, plus le support Slidev et
+la capitalisation dans `memoire-projets`) se fait le 18/12, selon la
+disponibilité de l'apprenant pendant sa formation à distance. Aucune
+échéance de présentation : le format du rendu (Simplonline ou
+présentation en janvier 2027) n'est pas encore fixé.
 
 ### Reprévu (au 17/12, 16:20, bilan de la partie 4)
 
