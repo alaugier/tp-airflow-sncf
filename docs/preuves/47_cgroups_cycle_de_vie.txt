@@ -1,0 +1,14 @@
+# 18/12/2026 13:14:18 CET | code de sortie : 0 | avertissements FERNET_KEY masqués : 0
+alaugier@GIGABYTE:~/projets/data_eng/tp_airflow_sncf$ W=tp_airflow_sncf-airflow-worker-1; cut -c1-62 /proc/$(docker inspect -f "{{.State.Pid}}" $W)/cgroup; docker exec $W sh -c "cd /sys/fs/cgroup; for f in memory.max memory.current pids.current; do echo \$f=\$(cat \$f); done"; docker inspect -f "{{.Name}} restart={{.HostConfig.RestartPolicy.Name}}" $(docker compose ps -q); echo "au démarrage de WSL : docker $(systemctl is-enabled docker), containerd $(systemctl is-enabled containerd)"
+0::/system.slice/docker-27389d4c48f6eb3a60fe7324440b2107869b25
+memory.max=max
+memory.current=565280768
+pids.current=26
+/tp_airflow_sncf-airflow-apiserver-1 restart=always
+/tp_airflow_sncf-airflow-dag-processor-1 restart=always
+/tp_airflow_sncf-airflow-scheduler-1 restart=always
+/tp_airflow_sncf-airflow-triggerer-1 restart=always
+/tp_airflow_sncf-airflow-worker-1 restart=always
+/tp_airflow_sncf-postgres-1 restart=always
+/tp_airflow_sncf-redis-1 restart=always
+au démarrage de WSL : docker enabled, containerd enabled

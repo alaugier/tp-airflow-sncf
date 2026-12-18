@@ -1,0 +1,12 @@
+# 18/12/2026 13:14:16 CET | code de sortie : 0 | avertissements FERNET_KEY masqués : 0
+alaugier@GIGABYTE:~/projets/data_eng/tp_airflow_sncf$ P=$(docker inspect -f "{{.State.Pid}}" tp_airflow_sncf-airflow-worker-1); ps -o pid,ppid,user,args -p 1,$(ps -o ppid= -p $P | tr -d " "),$P | cut -c1-112; grep NSpid /proc/$P/status; pstree -pT $P | head -4; echo "processus sous dumb-init : $(pstree -pT $P | grep -o "([0-9]*)" | wc -l)"
+    PID    PPID USER     COMMAND
+      1       0 root     /sbin/init
+    856       1 root     /usr/bin/containerd-shim-runc-v2 -namespace moby -id 27389d4c48f6eb3a60fe7324440b210786
+   1032     856 alaugier /usr/bin/dumb-init -- /entrypoint celery worker
+NSpid:	1032	1
+dumb-init(1032)---[celeryd: celer(1172)-+-[celeryd: celer(2167)
+                                        |-[celeryd: celer(2168)
+                                        |-[celeryd: celer(2169)
+                                        |-[celeryd: celer(2171)
+processus sous dumb-init : 20

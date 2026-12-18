@@ -31,8 +31,8 @@ flowchart LR
 | 2. Prise en main de l'interface | 7 à 10 | ✅ terminé, release [v0.2.0](https://github.com/alaugier/tp-airflow-sncf/releases/tag/v0.2.0) ([#3](https://github.com/alaugier/tp-airflow-sncf/issues/3)) |
 | 3. Découverte de la source SNCF | 11 et 12 | ✅ v0.3.0 ([#4](https://github.com/alaugier/tp-airflow-sncf/issues/4)) |
 | 4. Construction du DAG SNCF | 13 à 22 | ✅ terminé, release [v0.4.0](https://github.com/alaugier/tp-airflow-sncf/releases/tag/v0.4.0) ([#5](https://github.com/alaugier/tp-airflow-sncf/issues/5)), [bilan d'étape](docs/comptes_rendus/2026-12-17_bilan_partie_4.md) |
-| 5. Planification, retries, analyse et bilan | 23 à 26 | ✅ sections 23 à 26 faites, release à venir ([#6](https://github.com/alaugier/tp-airflow-sncf/issues/6)) |
-| Rapport LaTeX et release | — | ⏳ à faire ([#7](https://github.com/alaugier/tp-airflow-sncf/issues/7)) |
+| 5. Planification, retries, analyse et bilan | 23 à 26 | ✅ terminé, release [v0.5.0](https://github.com/alaugier/tp-airflow-sncf/releases/tag/v0.5.0) ([#6](https://github.com/alaugier/tp-airflow-sncf/issues/6)), [bilan d'étape](docs/comptes_rendus/2026-12-18_bilan_partie_5.md) |
+| Rapport LaTeX et release | — | 🔄 en cours, [bilan final](docs/comptes_rendus/2026-12-18_bilan_final.md) ([#7](https://github.com/alaugier/tp-airflow-sncf/issues/7)) |
 
 Suivi détaillé : [tableau Kanban](https://github.com/users/alaugier/projects/6) ·
 [milestones (un par partie)](https://github.com/alaugier/tp-airflow-sncf/milestones?state=all)
