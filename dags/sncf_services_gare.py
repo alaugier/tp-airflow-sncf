@@ -61,7 +61,7 @@ logger = logging.getLogger(__name__)
 
 @dag(
     dag_id="sncf_services_gare",
-    schedule=None,
+    schedule="0 7 * * *",
     start_date=pendulum.datetime(2026, 1, 1, tz="Europe/Paris"),
     catchup=False,
     default_args={

@@ -1,0 +1,20 @@
+# 17/12/2026 16:58:58 CET | code de sortie : 0 | avertissements FERNET_KEY masqués : 0
+alaugier@GIGABYTE:~/projets/data_eng/tp_airflow_sncf$ cat /tmp/claude-1000/s/473589792435/scratchpad/etats24.txt | cut -c1-200; docker compose exec airflow-scheduler airflow tasks states-for-dag-run sncf_services_gare 'manual__2026-12-17T15:54:17.166939+00:00' -o plain; ls logs/dag_id=sncf_services_gare/run_id=manual__2026-12-17T15:54:17.166939+00:00/; ls logs/dag_id=sncf_services_gare/run_id=manual__2026-12-17T15:54:17.166939+00:00/task_id=check_api/; ls -li data/sncf_services_gare.db
+16:54:18 run=running | check_api=queued#1 check_quality=none#0 extract_services=none#0 load_sqlite=none#0 transform_services=none#0 validate_business_result=none#0 
+16:54:23 run=running | check_api=up_for_retry#1 check_quality=none#0 extract_services=none#0 load_sqlite=none#0 transform_services=none#0 validate_business_result=none#0 
+16:56:18 run=running | check_api=up_for_retry#2 check_quality=none#0 extract_services=none#0 load_sqlite=none#0 transform_services=none#0 validate_business_result=none#0 
+16:58:19 run=running | check_api=failed#3 check_quality=none#0 extract_services=none#0 load_sqlite=none#0 transform_services=none#0 validate_business_result=none#0 
+16:58:23 run=running | check_api=failed#3 check_quality=upstream_failed#0 extract_services=upstream_failed#0 load_sqlite=upstream_failed#0 transform_services=upstream_failed#0 validate_business_result
+16:58:27 run=failed | check_api=failed#3 check_quality=upstream_failed#0 extract_services=upstream_failed#0 load_sqlite=upstream_failed#0 transform_services=upstream_failed#0 validate_business_result=
+dag_id              logical_date    task_id                   state            start_date                        end_date
+sncf_services_gare                  extract_services          upstream_failed  2026-12-17T15:58:20.302668+00:00  2026-12-17T15:58:20.302668+00:00
+sncf_services_gare                  transform_services        upstream_failed  2026-12-17T15:58:21.164685+00:00  2026-12-17T15:58:21.164685+00:00
+sncf_services_gare                  check_quality             upstream_failed  2026-12-17T15:58:20.626619+00:00  2026-12-17T15:58:20.626619+00:00
+sncf_services_gare                  load_sqlite               upstream_failed  2026-12-17T15:58:21.267183+00:00  2026-12-17T15:58:21.267183+00:00
+sncf_services_gare                  validate_business_result  upstream_failed  2026-12-17T15:58:22.315832+00:00  2026-12-17T15:58:22.315832+00:00
+sncf_services_gare                  check_api                 failed           2026-12-17T15:58:19.298599+00:00  2026-12-17T15:58:19.579576+00:00
+task_id=check_api
+attempt=1.log
+attempt=2.log
+attempt=3.log
+321432 -rw-r--r-- 1 alaugier root 40960 Dec 17 16:24 data/sncf_services_gare.db

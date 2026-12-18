@@ -33,6 +33,8 @@ ORDRE_TACHES = [
 ]
 NIVEAUX_GRAVES = {"warning", "error", "critical"}
 PARIS = ZoneInfo("Europe/Paris")
+LONGUEUR_MAX = 200
+"""Longueur maximale d'un message d'exception affiché (les chaînes d'urllib3 dépassent 300)."""
 
 
 def dernier_run() -> str:
@@ -63,10 +65,14 @@ def resumer_erreur(evenement: dict[str, Any]) -> list[str]:
 
     Airflow range l'exception dans la clé ``error_detail`` : une liste
     d'exceptions enchaînées, chacune avec ses ``frames``.
+    Les messages plus longs que ``LONGUEUR_MAX`` sont tronqués.
     """
     lignes = []
     for exception in evenement.get("error_detail") or []:
-        lignes.append(f"      {exception.get('exc_type')}: {exception.get('exc_value')}")
+        message = str(exception.get("exc_value"))
+        if len(message) > LONGUEUR_MAX:
+            message = message[: LONGUEUR_MAX - 1] + "…"
+        lignes.append(f"      {exception.get('exc_type')}: {message}")
         frames = exception.get("frames") or []
         if frames:
             f = frames[-1]

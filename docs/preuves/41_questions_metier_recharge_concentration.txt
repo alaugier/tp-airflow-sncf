@@ -1,0 +1,37 @@
+# 17/12/2026 17:43:38 CET | code de sortie : 0 | avertissements FERNET_KEY masqués : 0
+alaugier@GIGABYTE:~/projets/data_eng/tp_airflow_sncf$ .venv/bin/python scripts/questions_metier.py | sed -n '/^== 3 bis/,$p'
+== 3 bis. Les deux classements diffèrent-ils ? (gares où les comptes divergent)
+  gares_ou_service_count_differe
+  0                             
+
+== 4. Combien de gares proposent une solution de recharge ?
+  service                              gares
+  Power & Station                      1    
+  Rechargement portables et tablettes  54   
+  Au moins l'un des deux               55   
+
+== 5. Les services concentrés dans un petit nombre de gares
+  service_type                         gares  part_pct  gares_concernees                                    
+  Power & Station                      1      0.5       Rouen Rive Droite                                   
+  Baby-foot                            3      1.5       Besançon Franche-Comté TGV, Calais - Fréthun, Monaco
+  Distributeur d'Histoires Courtes     35     17.3                                                          
+  Rechargement portables et tablettes  54     26.7                                                          
+  Piano en libre service               69     34.2                                                          
+  Work & Station                       90     44.6                                                          
+
+== 5 bis. Où se trouve chaque service : seul dans sa gare, ou avec d'autres ?
+  service_type                         seul_dans_sa_gare  avec_d_autres  pct_avec_d_autres
+  Power & Station                      0                  1              100.0            
+  Baby-foot                            0                  3              100.0            
+  Distributeur d'Histoires Courtes     12                 23             65.7             
+  Piano en libre service               36                 33             47.8             
+  Rechargement portables et tablettes  34                 20             37.0             
+  Work & Station                       80                 10             11.1             
+
+== 5 ter. Poids des gares à plusieurs services
+  gares_multiservices  gares  leurs_services  services
+  40                   202    90              252     
+
+== Q28. Grain des tables : une ligne de faits par couple gare × type
+  lignes_faits  lignes_par_gare  somme_service_count  couples_distincts
+  252           202              252                  252              

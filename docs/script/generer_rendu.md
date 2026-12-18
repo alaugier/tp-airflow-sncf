@@ -11,7 +11,7 @@ question, puis le même document en PDF.
 | Entrée | Sortie |
 |---|---|
 | `docs/brief/enonce.docx` (énoncé du formateur, non versionné) | `docs/rendu/TP_Airflow_Services_Attente_SNCF_Reponses.docx` |
-| `docs/rendu/reponses_courtes.md` (un titre `## Qn` par question, versionné) | `docs/rendu/TP_Airflow_Services_Attente_SNCF_Reponses.pdf` (avec `--pdf`) |
+| `docs/rendu/reponses_courtes.md` (un titre `## Qn` par question, et des blocs `## Avant Qn`, versionné) | `docs/rendu/TP_Airflow_Services_Attente_SNCF_Reponses.pdf` (avec `--pdf`) |
 
 Le document de sortie reproduit le support du formateur : il est ignoré
 par Git (`.gitignore`) et se régénère à la demande.
@@ -45,6 +45,10 @@ Microsoft Word sous Windows ; aucun outil n'est installé côté Linux.
 | 3a | `inserer_apres` | Crée un paragraphe vide juste après un autre (python-docx ne sait qu'ajouter à la fin) |
 | 3c | `ecrire_code_complete` | Sous chaque script à trous d'une section traitée, insère le code complété (détail ci-dessous) |
 | 3b | `ecrire_reponse` | Écrit le texte en bleu, préfixé de « Réponse. » ; les passages entre accents graves passent en police Consolas |
+| 2b | `lire_complements` | Lit les blocs `## Avant Qn` : paragraphes et tableau markdown (lignes en `|`, séparation `|---|` ignorée, première ligne = en-tête) à placer **avant** la question n. Ajouté en section 25 pour le tableau des questions métier, avant Q28 |
+| 3d | `inserer_complement` | Insère chaque élément du bloc devant la question (`_p.addprevious`), donc dans l'ordre du markdown ; préfixe « Réponses aux questions métier. » |
+| 3e | `inserer_tableau` | Crée le tableau (`add_table`, qui l'ajoute en fin de document), style « Table Grid », colonne « Question » de 4,5 cm, texte en bleu 9 pt, puis le déplace devant la question (`_tbl`). Chaque ligne reçoit `w:cantSplit` (pas de coupure entre deux pages) et l'en-tête `w:tblHeader` (répété en haut de page) |
+| 3f | `ecrire_texte` | Variante de `ecrire_reponse` pour les compléments : `code` en Consolas et `**gras**` en gras |
 | 4 | `convertir_pdf` | Avec `--pdf` : copie le `.docx` dans le dossier temporaire de Windows, fait ouvrir et exporter le PDF par Word via PowerShell, rapatrie le PDF |
 | 4a | `executer_windows` | Lance un programme Windows depuis WSL (dossier courant sur `C:`, décodage tolérant des messages Windows) |
 
