@@ -2487,7 +2487,12 @@ travail, probablement avec des prises, mais ni la fiche ni les données
 ne le disent. Avec lui, le total monterait à 140 gares (mesuré : 90 + 55,
 moins 5 gares qui ont les deux). Choix validé le
 17/12 : Work & Station désigne plutôt la possibilité de **travailler** en
-gare (par exemple en salle d'attente), pas une recharge.
+gare (par exemple en salle d'attente), pas une recharge. Source
+consultée par l'apprenant, qui va dans ce sens : la page « Travailler »
+de SNCF Gares & Connexions
+(<https://www.garesetconnexions.sncf/fr/vos-gares-services/gagner-du-temps/travailler>)
+; le site refuse les lectures automatisées (HTTP 403), elle n'a donc pas
+pu être relue ici.
 
 ### Quels services semblent concentrés dans un petit nombre de gares ?
 

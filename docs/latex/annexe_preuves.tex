@@ -169,6 +169,11 @@ par \texttt{scripts/comparer\_plannings.py}, l'hiver et l'été.}
 créé et exécuté à 16:24, dès l'activation du planning : avec
 \texttt{catchup=False}, Airflow rattrape le dernier déclenchement
 manqué.}
+\preuve{43_run_planifie_18_12}{Le run planifié de 07:00 du 18/12, la
+machine étant éteinte à 07:00 : rattrapé au démarrage, exécuté de
+08:33:41 à 08:33:53, six tâches réussies à la première tentative,
+photographie du 18/12 (252 faits, aucun service ajouté ni retiré par
+rapport au 17/12).}
 
 \subsection{Retries (section 24, Q27)}
 \preuve{37_retries_etats}{États du run à l'URL invalide :

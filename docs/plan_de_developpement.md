@@ -160,6 +160,7 @@ rapport court `docs/latex/rapport.tex` compilé en PDF.
 | 17/12/2026 | 25 | Questions en SQL dans `scripts/questions_metier.py` (lecture seule, `RANK()` pour rendre les égalités visibles) et 4 tests ; recharge = « Rechargement portables et tablettes » + « Power & Station » (vélos, d'après la fiche du jeu de données), Work & Station exclu faute de description ; métrique proposée : taux de couverture par type | Mesuré : 8 gares en tête puis 32 ex æquo aux places 9-10, 55 gares avec recharge, Q28 = deux grains raccordés par la somme (252). Erreur de rang après jointure trouvée et corrigée, verrouillée par un test (vérifié en remettant l'ancienne requête). Réponse à la question sur les réglages de planification, valeurs lues dans le conteneur, ajoutée au mémento |
 | 17/12/2026 | 25 (relecture) | Tableau des cinq questions métier inséré avant Q28 dans le rendu Word (bloc `## Avant Qn` lu par `generer_rendu.py`, lignes insécables, en-tête répété) ; Work & Station exclu de la recharge, validé : il désigne la possibilité de travailler en gare | Vérifié dans Word par l'utilisateur (capture `s25_tableau_rendu_word.png`) |
 | 17/12/2026 | 26 | Réponses Q30 à Q35 rédigées à partir de mesures : taille d'un DataFrame en XCom (15 951 caractères contre 3 à 47), `max_active_runs` à 16 par défaut, chemins partagés entre runs, `on_failure_callback` présent en 3.3.2 ; historisation (Q34) essayée sur une copie de la base (`docs/modele/historique_services_demo.sql`, preuve 42) | Aucune modification du DAG : les corrections de Q33 et Q35 (`max_active_runs=1`, dossier par run, historique) restent des propositions, l'énoncé ne les demande pas |
+| 18/12/2026 | 23 | Base du 18/12 committée avec la preuve 43 | Machine éteinte à 07:00 : le run `scheduled__2026-12-18T06:00:00+00:00` a été rattrapé au démarrage (08:33), en succès ; aucun service ajouté ni retiré par rapport au 17/12, seule `snapshot_date` change |
 
 ## Découpage
 
@@ -241,6 +242,7 @@ gantt
     Section 25, questions métier (Q28, Q29) :done, p5c, 2026-12-17 17:05, 40m
     Tableau métier dans le rendu Word     :done, p5d, 2026-12-17 18:05, 20m
     Section 26, bilan et recul (Q30-Q35)  :done, p5e, 2026-12-17 18:36, 25m
+    Run planifié du 18/12 vérifié         :done, p5f, 2026-12-18 08:39, 10m
 ```
 
 | Étape | Prévu | Réalisé | Rapport |
