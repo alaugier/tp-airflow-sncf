@@ -111,6 +111,27 @@ et [.env](../.env) dans le dossier courant.
 | `docker compose restart` | Redémarre les services sans les recréer ; rattache les volumes liés aux dossiers actuels |
 | `docker volume ls` | Liste les volumes nommés (`tp_airflow_sncf_postgres-db-volume`) |
 
+### Observer un conteneur depuis Linux (annexe F)
+
+Sans `sudo` : les processus Airflow appartiennent à l'utilisateur 1000.
+Lire `/proc/<PID>/ns` ou `/proc/<PID>/cwd` d'un processus du conteneur
+**depuis le poste** est pourtant refusé (ils ont le groupe 0) : passer par
+`docker exec`.
+
+| Commande | Rôle |
+|---|---|
+| `docker inspect -f '{{.State.Pid}}' tp_airflow_sncf-airflow-worker-1` | PID, sur le poste, du processus n° 1 du conteneur (1032 le 18/12) |
+| `ps -o pid,ppid,user,args -p 1,856,1032` | Les processus listés (`-p`, séparés par des virgules), avec leur parent (`ppid`) : `systemd` → `containerd-shim-runc-v2` → `dumb-init` |
+| `pstree -pT <PID>` | Arbre des enfants d'un processus, avec leur PID (`-p`), sans les *threads* (`-T`) |
+| `grep NSpid /proc/<PID>/status` | Numéro du processus sur le poste puis dans son conteneur (`1032 1`) |
+| `readlink /proc/self/ns/pid` / `docker exec <c> readlink /proc/1/ns/pid` | Numéro d'un espace de noms côté poste / côté conteneur : différents = isolé |
+| `docker exec <c> sh -c 'ls /proc \| grep -c "^[0-9]"'` | Nombre de processus visibles (dossiers numériques de `/proc`) : 23 dans le worker, 149 sur le poste |
+| `docker exec <c> cat /sys/fs/cgroup/memory.current` | Mémoire consommée par le conteneur ; `memory.max` donne sa limite (`max` : aucune) |
+| `docker ps -s` | Taille de la couche inscriptible de chaque conteneur, et taille « virtuelle » avec l'image |
+| `docker exec <c> grep " / " /proc/mounts` | Montage `overlay` de la racine du conteneur |
+| `docker exec <c> getent hosts postgres` | Adresse IP donnée par le serveur de noms interne de Docker |
+| `systemctl is-enabled docker` | `enabled` : Docker démarre avec WSL, puis relance les conteneurs `restart: always` |
+
 ### Arrêter
 
 | Commande | Effet | Données conservées ? |

@@ -16,6 +16,10 @@
 \usepackage{tikz}
 \usetikzlibrary{matrix, positioning, arrows.meta, shapes.geometric, shapes.multipart, fit, backgrounds, calc, babel, decorations.pathreplacing}
 \usepackage[colorlinks=true, linkcolor=blue!50!black, urlcolor=blue!50!black]{hyperref}
+\usepackage{xurl}
+% Laisse plus d'espace entre les mots plutôt que de déborder de la marge
+\setlength{\emergencystretch}{3em}
+\newsavebox{\boitefigure}
 
 \lstset{basicstyle=\ttfamily\small, breaklines=true, frame=single, showstringspaces=false, columns=fullflexible,
   literate={é}{{\'e}}1 {è}{{\`e}}1 {à}{{\`a}}1 {ê}{{\^e}}1}
@@ -50,6 +54,11 @@ d'attente en gare depuis l'API Explore v2.1 de SNCF Open Data, les
 transforme, contrôle leur qualité et alimente une base SQLite exploitable
 par les analystes. La figure~\ref{fig:pipeline} donne la chaîne cible, de
 la source à la base métier.
+
+Les renvois (Q1) à (Q35) désignent les questions de l'énoncé, à
+l'endroit où le rapport y répond. Leurs réponses courtes sont rendues à
+part (document Word et PDF) ; les réponses détaillées sont dans
+\texttt{docs/reponses\_questions.md}.
 
 \begin{figure}[ht]
 \centering
@@ -86,18 +95,22 @@ grises). Seuls des chemins de fichiers transitent par XCom.}
 
 \subsection{Choix et vérifications}
 L'environnement repose sur Docker Compose et sur l'image imposée
-\texttt{apache/airflow:3.3.2}. Les vérifications faites sur le poste ont
-conduit à trois ajustements :
+\texttt{apache/airflow:3.3.2}. Airflow est un ensemble de services
+(interface, scheduler, DAG processor, worker, PostgreSQL, Redis) que
+Docker Compose démarre ensemble, dans un environnement isolé : DATA CORE
+(Airflow 3.1.8, Python 3.12) cohabite sur le même poste sans conflit
+(Q1). Les vérifications faites sur le poste ont conduit à trois
+ajustements :
 \begin{itemize}
   \item l'image embarque \textbf{Python 3.13.15}. La CI a été alignée sur
     cette version ;
   \item l'URL \texttt{stable} de l'énoncé sert désormais le compose
     d'Airflow 3.4.1. Le compose \textbf{officiel 3.3.2} a été retenu, téléchargé
     tel quel depuis l'URL versionnée ;
-  \item pandas, pyarrow et requests sont déjà présents dans l'image.
-    \texttt{\_PIP\_ADDITIONAL\_REQUIREMENTS}, conservée comme le demande
-    l'énoncé, ne change aucune version et ajoute environ 1,6~s à chaque
-    démarrage de conteneur (mesuré).
+  \item pandas, pyarrow et requests sont déjà présents dans l'image. Conservée comme le demande l'énoncé, la variable qui
+    les installe ne change donc aucune version, et elle ajoute environ
+    1,6~s à chaque démarrage de conteneur (mesuré). Cette variable est
+    \texttt{\_PIP\_ADDITIONAL\_REQUIREMENTS}.
 \end{itemize}
 
 \subsection{Démarrage mesuré}
@@ -106,7 +119,10 @@ supprimée pour libérer la mémoire et le port 8080. Le
 tableau~\ref{tab:memoire} donne les mesures faites avec \texttt{free -m}
 et \texttt{docker stats}. \texttt{airflow-init} s'est terminé avec le
 code 0 en 37~s, puis les sept services longs sont devenus
-\texttt{healthy} en 78~s. Le contrôle de mémoire d'\texttt{airflow-init}
+\texttt{healthy} en 78~s. Il s'exécute seul et une fois : il crée les
+tables de la base de métadonnées, le compte administrateur et les droits
+des dossiers montés, et le compose ne démarre les autres services
+qu'après sa fin réussie, ce qui évite des migrations concurrentes (Q3). Le contrôle de mémoire d'\texttt{airflow-init}
 n'a émis aucun avertissement : il mesure la mémoire physique totale
 (7767~Mo), pas la mémoire disponible.
 
@@ -130,7 +146,11 @@ La figure~\ref{fig:archi} montre les huit conteneurs du compose
 officiel et les dossiers du poste qu'ils partagent. L'exécuteur Celery
 fait passer chaque tâche du scheduler au worker par Redis. La base de
 métadonnées PostgreSQL conserve les états et les XCom ; elle ne remplace
-pas la base métier SQLite.
+pas la base métier SQLite. Les dossiers du poste montés en volumes
+rendent les fichiers produits persistants, partagés entre conteneurs et
+lisibles sur le poste : un fichier écrit hors volume disparaît avec le
+conteneur, celui écrit dans \texttt{data/} est retrouvé par un conteneur
+neuf (vérifié, Q2).
 
 \begin{figure}[ht]
 \centering
@@ -200,10 +220,10 @@ puis déclenché deux fois. La réactivation a créé à elle seule un run
 planifié pour la dernière échéance (\texttt{catchup=False}), d'où trois
 DAG Runs. Le DAG et ses tâches sont du code ; chaque exécution crée en
 base un DAG Run et une Task Instance par tâche, soit $3 \times 9 = 27$
-Task Instances (figure~\ref{fig:grille}). C'est cette grille que montre
+Task Instances (figure~\ref{fig:grille}, Q4). C'est cette grille que montre
 la Grid View, la plus utile pour l'historique. La Graph View, elle,
 dessine les flèches entre tâches : c'est la plus utile pour comprendre
-les dépendances.
+les dépendances (Q5).
 
 \begin{figure}[ht]
 \centering
@@ -360,7 +380,8 @@ Le DAG \texttt{00\_prise\_en\_main} déclare deux tâches avec le
 décorateur \texttt{@task} et les ordonne par
 \texttt{dire\_bonjour() >{}> afficher\_contexte()}. Sans planification
 (\texttt{schedule=None}), sa réactivation n'a créé aucun run : il ne
-tourne que sur déclenchement. Il est apparu dans Airflow 74~s après
+tourne que sur déclenchement. On choisit ainsi le moment de chaque
+essai, et aucun run ne part sur une version à moitié écrite (Q6). Il est apparu dans Airflow 74~s après
 l'enregistrement du fichier, et son run manuel a réussi en 9~s.
 
 La figure~\ref{fig:parse-exec} montre la distinction au cœur de
@@ -369,7 +390,7 @@ processor : 3 fois en une minute. À chaque import, l'appel
 \texttt{dire\_bonjour()} \emph{déclare} la tâche sans exécuter son corps.
 Le corps, lui, ne s'exécute qu'une fois par task instance, dans le
 worker. Le message « Bonjour » n'apparaît d'ailleurs que dans le log de
-la tâche, jamais dans celui du DAG processor.
+la tâche, jamais dans celui du DAG processor (Q7).
 
 \begin{figure}[htbp]
 \centering
@@ -559,7 +580,8 @@ Un chemin relatif se résout depuis le dossier courant du processus, et non
 depuis le fichier du DAG. Mesuré avec un DAG jetable, une tâche tourne dans
 \texttt{/opt/airflow}, le \texttt{WORKDIR} de l'image : \texttt{./data}
 y tomberait donc par chance sur le bon dossier. Le même code lancé
-ailleurs (test sur le poste, autre image) écrirait ailleurs (Q11).
+ailleurs (test sur le poste, autre image) écrirait ailleurs (Q11). L'annexe~\ref{ann:docker}
+montre comment le mesurer, et pourquoi l'image a choisi \texttt{/opt}.
 
 \begin{figure}[htbp]
 \centering
@@ -702,7 +724,7 @@ de la page~2 ; N n'est jamais lue. Aucune erreur HTTP ne le signale.}
 
 \subsection{Transformer : \texttt{transform\_services}}\label{sec:transform}
 La troisième tâche reçoit en argument le chemin du JSON brut : c'est
-l'XCom d'\texttt{extract\_services}, lu par Airflow au moment de
+l'XCom renvoyé par \texttt{extract\_services}, lu par Airflow au moment de
 l'exécution. Elle garde les trois colonnes sous des noms stables
 (\texttt{service\_type}, \texttt{station}, \texttt{station\_code}),
 retire les espaces en bord de chaîne, met le code en majuscules, ajoute
@@ -909,6 +931,8 @@ l'XCom de \texttt{check\_api}, puisque personne ne lit
 
 \begin{figure}[htbp]
 \centering
+% Un peu plus large que le texte : centrée sur la page plutôt que réduite
+\begin{lrbox}{\boitefigure}
 \begin{tikzpicture}[
   font=\small,
   code/.style={draw, rounded corners=2pt, fill=gray!8, align=left, inner sep=4pt, font=\scriptsize\ttfamily},
@@ -947,6 +971,8 @@ l'XCom de \texttt{check\_api}, puisque personne ne lit
 \node[lbl, anchor=north, align=center] at (13.6,-8.9)
   {appel réel :\\\texttt{transform\_services(}\\\texttt{raw\_path="/opt/…raw.json")}};
 \end{tikzpicture}
+\end{lrbox}
+\makebox[\textwidth][c]{\usebox{\boitefigure}}
 \caption{Le flux d'un \texttt{XComArg}. \textbf{1.} À l'analyse,
 l'appel d'une tâche ne l'exécute pas : il renvoie une référence, qui
 crée la dépendance. \textbf{2.} Au run, la valeur de retour est écrite
@@ -1003,7 +1029,7 @@ La capture entière, avec le log de la dernière tâche, est dans
 \label{fig:graphview}
 \end{figure}
 
-\paragraph{Q22 : erreurs d'import.} L'interface ne montre une erreur
+\paragraph{Erreurs d'import (Q22).} L'interface ne montre une erreur
 qu'une fois que le DAG processor a analysé le fichier et l'a enregistrée
 en base. Il cherche les nouveaux fichiers toutes les 300~s.
 \texttt{airflow dags list-import-errors -l} analyse les fichiers sur le
@@ -1035,7 +1061,7 @@ en orange (\texttt{upstream\_failed}), jamais exécutées.}
 \label{fig:echec}
 \end{figure}
 
-\paragraph{Q23 : pourquoi ne pas charger.} \texttt{check\_quality} est
+\paragraph{Pourquoi ne pas charger (Q23).} \texttt{check\_quality} est
 la barrière qui protège la base. Le chargement \emph{remplace} les
 tables : des données non conformes effaceraient la dernière bonne
 version, et les utilisateurs liraient des agrégats faux. La validation
@@ -1065,12 +1091,12 @@ Données & photographie actuelle & photographie du moment de l'échec \\
 Durée mesurée & 10,5~s & 3,4~s \\
 \bottomrule
 \end{tabular}
-\caption{Q24 : relancer tout le DAG ou relancer à partir de la tâche en
-échec (mesuré le 17/12).}
+\caption{Relancer tout le DAG ou relancer à partir de la tâche en
+échec (mesuré le 17/12, Q24).}
 \label{tab:relance}
 \end{table}
 
-\paragraph{Q24.} Relancer à partir de la tâche en échec ne refait pas ce
+\paragraph{Quelle relance choisir (Q24).} Relancer à partir de la tâche en échec ne refait pas ce
 qui a réussi et ne sollicite pas l'API. L'historique du run garde aussi
 la trace de l'incident. C'est le bon choix quand la cause est dans le
 code ou la règle. On relance tout le DAG quand ce sont les données
@@ -1100,9 +1126,12 @@ jour à 07:00 dans le fuseau du DAG, Europe/Paris, hérité du
 16/12, mais il crée quand même un run pour le \emph{dernier}
 déclenchement manqué : activé vers 16:24, le planning a lancé aussitôt
 le run de 07:00 du jour (preuve 39). Une première version de cette
-analyse l'avait manqué, faute d'avoir lu toute la liste des runs.
+analyse l'avait manqué, faute d'avoir lu toute la liste des runs. Le
+même rattrapage s'est produit le 18/12 : la machine était éteinte à
+07:00, et le run du jour est parti au démarrage, à 08:33, puis a réussi
+en 12~s (preuve 43).
 
-\paragraph{Q26 : déclenchement et intervalle de données.} L'heure de
+\paragraph{Déclenchement et intervalle de données (Q26).} L'heure de
 déclenchement est le moment où le run démarre. L'intervalle de données
 est la période que ce run est censé traiter. Airflow~3 lit par défaut un
 cron comme un simple \emph{déclencheur} (\texttt{CronTriggerTimetable}) :
@@ -1184,7 +1213,7 @@ est la même à chaque fois : d'abord \texttt{ConnectionError}, puis
 4~min~10~s du run sont donc surtout de l'attente. Les tâches en aval ne
 démarrent pas, et la base n'est pas touchée (même inode).
 
-\paragraph{Q27 : quand un retry est-il utile ?} Contre une panne
+\paragraph{Quand un retry est-il utile ? (Q27)} Contre une panne
 réseau \emph{temporaire}, oui : la coupure peut disparaître d'elle-même,
 et la tentative suivante a des chances de réussir sans intervention. Le
 délai peut être allongé, ou multiplié à chaque tentative par
@@ -1503,7 +1532,7 @@ Le DAG tourne chaque jour à 7~h, heure de Paris
 suivantes sont bloquées. Une relance manuelle peut repartir de la tâche
 en échec, dans le même run (section~\ref{sec:echec}).
 
-\paragraph{Q33 : quelles tâches relancer sans risque ?} Les trois
+\paragraph{Quelles tâches relancer sans risque ? (Q33)} Les trois
 tâches qui ne font que lire : \texttt{check\_api},
 \texttt{check\_quality} et
 \texttt{validate\_business\_result}. Les trois autres demandent de
@@ -1528,9 +1557,18 @@ soit 35 à 38~min par section. Ce n'est pas dû à des blocages : des
 livrables ont été ajoutés en cours de route (glossaire, guide du code,
 explications pédagogiques, mémento, annexes), des vérifications réelles
 ont été faites, et chaque section a été relue. La partie 3 (129~min) inclut la
-préparation de l'annexe pandas, demandée en cours de route. Le reprévu applique ce
-rythme mesuré aux sections restantes (14 au 16/12 à 10:31), pour une fin le 17/12 en fin
-de matinée, avant les présentations du 18/12.
+préparation de l'annexe pandas, demandée en cours de route. Un reprévu
+a alors appliqué ce rythme aux sections restantes. La partie 4 l'a tenu
+(338~min pour 375, soit 34~min par section), la partie 5 aussi (115~min
+pour 140, 29~min par section) : l'outillage documentaire (preuves,
+rendu, mémento) était en place. La clôture, seule étape encore
+reprévue, se fait le 18/12. Le rendu du TP (Simplonline ou présentation
+en janvier 2027) n'est pas encore fixé.
+
+Les heures du réalisé viennent des horodatages des preuves et des
+commits. Or l'horloge de WSL recule quand elle se resynchronise avec
+Windows (\texttt{dmesg} : 18 reculs le 17/12) : les durées du 17/12 sont
+des minorants.
 
 \begin{figure}[htbp]
 \centering
@@ -1549,20 +1587,21 @@ de matinée, avant les présentations du 18/12.
   \phase{1.5}{Partie 1 (6 sections)}{60}{211}{blue!60}
   \phase{2.5}{Partie 2 (4 sections)}{45}{154}{blue!60}
   \phase{3.5}{Partie 3 (2 sections)}{30}{129}{blue!60}
-  \phase{4.5}{Partie 4 (10 sections)}{120}{375}{orange!60}
-  \phase{5.5}{Partie 5 (4 sections)}{60}{150}{orange!60}
+  \phase{4.5}{Partie 4 (10 sections)}{120}{338}{blue!60}
+  \phase{5.5}{Partie 5 (4 sections)}{60}{115}{blue!60}
   \phase{6.5}{Clôture}{45}{90}{orange!60}
   \node[font=\scriptsize, anchor=west] at (211,-1.69) {211~min, $\times 3{,}5$};
   \node[font=\scriptsize, anchor=west] at (154,-2.69) {154~min, $\times 3{,}4$};
   \node[font=\scriptsize, anchor=west] at (129,-3.69) {129~min, $\times 4{,}3$, dont l'annexe pandas};
-  \node[font=\scriptsize, anchor=west] at (375,-4.69) {$\approx$ 6~h};
+  \node[font=\scriptsize, anchor=west] at (338,-4.69) {338~min, $\times 2{,}8$};
+  \node[font=\scriptsize, anchor=west] at (115,-5.69) {115~min, $\times 1{,}9$};
   % légende
   \fill[gray!45] (250,-6.0) rectangle +(20,0.27); \node[font=\scriptsize, anchor=west] at (272,-5.87) {prévu (15/12, 10:30)};
   \fill[blue!60] (250,-6.6) rectangle +(20,0.27); \node[font=\scriptsize, anchor=west] at (272,-6.47) {réalisé (mesuré)};
-  \fill[orange!60] (250,-7.2) rectangle +(20,0.27); \node[font=\scriptsize, anchor=west] at (272,-7.07) {reprévu ($\approx$ 37~min/section)};
+  \fill[orange!60] (250,-7.2) rectangle +(20,0.27); \node[font=\scriptsize, anchor=west] at (272,-7.07) {reprévu (clôture)};
 \end{tikzpicture}
 \caption{Durées prévues, réalisées et reprévues par étape. Réalisé au
-16/12 à 10:31 (release v0.3.0) ; reprévu réparti du 15/12 au 17/12.}
+18/12 à 09:00 (release v0.5.0) ; seule la clôture reste reprévue.}
 \label{fig:gantt}
 \end{figure}
 
@@ -1610,13 +1649,13 @@ chaque gare y compte autant de lignes que de types, et les gares à
 3~types tombaient au rang~9 au lieu de 3. Le rang est désormais calculé
 sur l'agrégat, et un test reproduit le piège.
 
-\paragraph{Q28 : deux grains.} \texttt{fact\_services\_gare} a une ligne
+\paragraph{Deux grains (Q28).} \texttt{fact\_services\_gare} a une ligne
 par couple (gare, type) : 252 lignes. \texttt{agg\_services\_par\_gare}
 a une ligne par gare : 202 lignes. Les deux se raccordent par la somme,
 \texttt{SUM(service\_count)} valant 252. L'écart de 50 vient des 40 gares
 à plusieurs services, qui en portent 90.
 
-\paragraph{Q29 : la métrique pour le métier.} Le \emph{taux de
+\paragraph{La métrique pour le métier (Q29).} Le \emph{taux de
 couverture} par type, c'est-à-dire la part des gares équipées. Il se lit
 sans explication (« un piano dans une gare sur trois »), il oriente le
 déploiement et il se suivrait dans le temps grâce à la photographie
@@ -1625,13 +1664,13 @@ gares qui ont au moins un service : ce n'est pas un taux national. Et une
 présence ne dit rien de l'usage, qu'il faudrait mesurer à part.
 
 \subsection{Bilan et recul (section 26)}\label{sec:recul}
-\paragraph{Q30 : le rôle d'Airflow.} Airflow déclenche le pipeline chaque
+\paragraph{Le rôle d'Airflow (Q30).} Airflow déclenche le pipeline chaque
 jour à 7~h. Il ordonne les six tâches et bloque la suite si l'une échoue.
 Il les exécute sur un worker et leur fait passer de petites valeurs par
 XCom. Il relance automatiquement une tâche en échec. Il trace états,
 tentatives et journaux, mais ne transforme lui-même aucune donnée.
 
-\paragraph{Q31 : métier et orchestration.} L'orchestration tient dans le
+\paragraph{Métier et orchestration (Q31).} L'orchestration tient dans le
 décorateur \texttt{@dag} (planning, retries), les \texttt{@task} et le
 câblage final. Tout le reste est du métier : pagination, nettoyage, clé,
 règles de qualité, agrégats, top~10. Ce métier est écrit \emph{dans} les
@@ -1639,14 +1678,14 @@ fonctions \texttt{@task}, et ne se teste donc qu'en important Airflow
 (section~\ref{sec:tests}). En production, je le sortirais dans un module
 sans Airflow.
 
-\paragraph{Q32 : pas de DataFrame dans XCom.} Un XCom est rangé dans la
+\paragraph{Pas de DataFrame dans XCom (Q32).} Un XCom est rangé dans la
 base de métadonnées. Airflow~3.3.2 sait sérialiser un DataFrame, mais nos
 252 lignes y pèsent 15\,951 caractères, contre 3 à 47 pour nos XCom (un
 entier, des chemins). Ce volume croîtrait avec les données à chaque run.
 Un fichier n'est écrit qu'une fois et reste consultable : XCom ne
 transporte que son chemin.
 
-\paragraph{Q34 : garder l'historique.} Au lieu de remplacer la base,
+\paragraph{Garder l'historique (Q34).} Au lieu de remplacer la base,
 chaque photographie s'ajoute à une table \texttt{historique\_services}
 dont la clé est (gare, type, date). Pour rester idempotent, le
 chargement efface d'abord la date du run, puis la réinsère. Un
@@ -1655,7 +1694,7 @@ Essayé sur une copie de la base, avec une photographie du 18/12
 fabriquée : les deux changements introduits sont retrouvés, et rejouer
 une journée ne crée pas de doublon (preuve 42).
 
-\paragraph{Q35 : avant la production.} Par priorité :
+\paragraph{Avant la production (Q35).} Par priorité :
 \begin{enumerate}
   \item isoler les runs (Q33) ;
   \item historiser (Q34) et dater par la date du run ;
@@ -1710,6 +1749,13 @@ UID & \emph{User IDentifier} : \texttt{AIRFLOW\_UID} aligne l'utilisateur
   des conteneurs sur celui du poste. \\
 Volume & Dossier du poste monté dans un conteneur (\emph{bind mount}) ou
   stockage géré par Docker (volume nommé). \\
+Espace de noms & \emph{Namespace} : vue propre à un groupe de processus sur
+  une ressource du noyau (processus, réseau, fichiers montés\dots). C'est
+  ce qui isole un conteneur (annexe~\ref{ann:docker}). \\
+cgroup & \emph{Control group} : groupe de processus dont le noyau compte et
+  peut limiter la consommation (mémoire, processeur). \\
+OverlayFS & Système de fichiers qui empile les couches en lecture seule de
+  l'image et la couche inscriptible du conteneur. \\
 Idempotence & Rejouer un traitement avec la même entrée donne le même
   état final, sans doublons. \\
 YAML & Format de configuration fondé sur l'indentation. \\
@@ -1826,8 +1872,8 @@ un serveur partagé.
 
 \subsection{Remplacer la clé publique}
 Le compose lit la clé dans la variable
-\texttt{AIRFLOW\_\_API\_AUTH\_\_JWT\_SECRET}, avec
-\texttt{airflow\_jwt\_secret} comme valeur par défaut. Pour la remplacer,
+\texttt{AIRFLOW\_\_API\_AUTH\_\_JWT\_SECRET}. Sa valeur par
+défaut est \texttt{airflow\_jwt\_secret}. Pour la remplacer,
 il suffit d'ajouter au \texttt{.env}, qui n'est pas versionné, une valeur
 aléatoire tirée par \texttt{openssl}, puis de recréer les conteneurs :
 
@@ -1931,4 +1977,5 @@ pour ne pas révéler par sa durée combien de caractères sont justes.
 
 \input{annexe_pandas}
 \input{annexe_preuves}
+\input{annexe_docker}
 \end{document}

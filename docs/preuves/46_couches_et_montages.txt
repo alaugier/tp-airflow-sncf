@@ -1,0 +1,19 @@
+# 18/12/2026 13:14:18 CET | code de sortie : 0 | avertissements FERNET_KEY masqués : 0
+alaugier@GIGABYTE:~/projets/data_eng/tp_airflow_sncf$ docker ps -s --filter name=tp_airflow_sncf --format "table {{.Names}}\t{{.Size}}"; docker image inspect -f "couches de l image : {{len .RootFS.Layers}}" apache/airflow:3.3.2; docker exec tp_airflow_sncf-airflow-worker-1 grep -E " / | /opt/airflow/(dags|logs|data) " /proc/mounts | cut -c1-72; ls -ln data/
+NAMES                                     SIZE
+tp_airflow_sncf-airflow-worker-1          82MB (virtual 2.6GB)
+tp_airflow_sncf-airflow-scheduler-1       77.8MB (virtual 2.6GB)
+tp_airflow_sncf-airflow-apiserver-1       54.2MB (virtual 2.58GB)
+tp_airflow_sncf-airflow-triggerer-1       40.9MB (virtual 2.56GB)
+tp_airflow_sncf-airflow-dag-processor-1   98.6MB (virtual 2.62GB)
+tp_airflow_sncf-postgres-1                20.5kB (virtual 476MB)
+tp_airflow_sncf-redis-1                   4.1kB (virtual 123MB)
+couches de l image : 20
+overlay / overlay rw,relatime,lowerdir=/var/lib/containerd/io.containerd
+/dev/sdd /opt/airflow/dags ext4 rw,relatime,discard,errors=remount-ro,da
+/dev/sdd /opt/airflow/data ext4 rw,relatime,discard,errors=remount-ro,da
+/dev/sdd /opt/airflow/logs ext4 rw,relatime,discard,errors=remount-ro,da
+total 76
+-rw-rw-r-- 1 1000    0  7509 Dec 18 08:33 services_gare_clean.parquet
+-rw-rw-r-- 1 1000    0 28235 Dec 18 08:33 services_gare_raw.json
+-rw-r--r-- 1 1000 1000 40960 Dec 18 08:59 sncf_services_gare.db
