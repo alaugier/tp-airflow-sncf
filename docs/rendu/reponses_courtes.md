@@ -10,6 +10,10 @@ Format : un titre `## Qn` par question, suivi du texte de la réponse.
 Les lignes d'un paragraphe sont jointes ; une ligne vide commence un
 nouveau paragraphe.
 
+Un titre `## Avant Qn` introduit un complément (paragraphes et tableau
+markdown) inséré juste **avant** la question n : ici, le tableau des
+questions métier de la section 25, avant Q28.
+
 ## Q1
 
 Airflow est un système de plusieurs services (interface, scheduler, DAG
@@ -153,3 +157,59 @@ L'interface ne montre une erreur d'import qu'une fois le fichier analysé par le
 ## Q24
 
 Tout relancer crée un nouveau run : les 6 tâches, un nouvel appel à l'API, de nouveaux fichiers (10,5 s). Relancer à partir de `check_quality` reste dans le même run : 3 tâches seulement, sans appel à l'API, avec les fichiers et l'XCom de `transform_services` déjà produits (3,4 s). `check_quality` passe à l'essai 4, et l'historique garde la trace de l'échec. Limite : les chemins de fichiers étant fixes, un autre run intercalé aurait remplacé les données relues.
+
+## Q25
+
+Cinq champs, de gauche à droite : minute `0`, heure `7`, jour du mois `*` (tous), mois `*` (tous), jour de la semaine `*` (tous). Soit chaque jour à 07:00, dans le fuseau du DAG (Europe/Paris, celui du `start_date`). Mesuré : le scheduler prévoit le prochain run le 18/12 à 06:00 UTC, soit 07:00 à Paris. L'été, ce serait 05:00 UTC : le changement d'heure est géré.
+
+## Q26
+
+L'heure de déclenchement est le moment où le run démarre ; l'intervalle de données est la période qu'il traite. En Airflow 2, un run quotidien part à la fin de son intervalle : celui qui démarre le 19/12 à 7 h traite la période du 18/12 7 h au 19/12 7 h. En Airflow 3, par défaut, un cron est un simple déclencheur, sans intervalle (mesuré : début = fin = 18/12 7 h). Pour notre photographie de l'API, c'est la bonne lecture.
+
+## Q27
+
+Panne réseau temporaire : oui. La coupure peut disparaître d'elle-même, et la tentative suivante, 2 min plus tard, a des chances de réussir sans intervention (délai à allonger si besoin, ou `retry_exponential_backoff=2.0` pour le doubler à chaque tentative). Colonne mal nommée : non. L'erreur est déterministe : même exception à chaque tentative, alerte retardée de 4 min pour rien. Mesuré avec une URL invalide : 3 échecs identiques (`NameResolutionError`) à 16:54, 16:56 et 16:58, puis `failed` et 5 tâches en `upstream_failed`. Contre une erreur de code, il faut un test unitaire, ou `AirflowFailException` pour échouer sans retry.
+
+## Avant Q28
+
+Mesuré en SQL par `scripts/questions_metier.py` sur la base du DAG (photographie du 17/12/2026 : 252 services, 202 gares, 6 types).
+
+| Question | Réponse |
+|---|---|
+| Les dix gares qui proposent le plus de services | Pas de top 10 strict : Gare de Lyon et Nîmes (4 services), puis 6 gares à 3 (Aéroport CDG 2 TGV, Champagne-Ardenne TGV, Monaco, Montpellier Sud de France, Nantes, Nîmes Pont-du-Gard). Les places 9 et 10 sont partagées par **32 gares** à 2 services. 162 gares (80 %) n'en ont qu'un. |
+| Types de services les plus fréquents | Work & Station (90 gares, 44,6 %), piano en libre service (69, 34,2 %), rechargement portables et tablettes (54, 26,7 %), distributeur d'histoires courtes (35, 17,3 %), baby-foot (3, 1,5 %), Power & Station (1, 0,5 %). |
+| Gares à la plus grande diversité | Les mêmes : une gare n'a jamais deux fois le même type, donc nombre de services = nombre de types. Les 8 premières ont toutes un piano et une recharge. |
+| Gares avec une solution de recharge | **55** : 54 « Rechargement portables et tablettes » et 1 « Power & Station » (vélos qui rechargent le téléphone), aucune n'a les deux. Work & Station n'est pas compté, faute de description (140 gares avec lui). |
+| Services concentrés dans peu de gares | Power & Station (Rouen Rive Droite) et baby-foot (Besançon Franche-Comté TGV, Calais-Fréthun, Monaco), présents seulement dans des gares qui ont d'autres services. Les 40 gares multiservices (20 %) portent 36 % des services. |
+
+## Q28
+
+Les deux tables n'ont pas le même grain. `fact_services_gare` a une ligne par couple (gare, type de service) : 252 lignes. `agg_services_par_gare` a une ligne par gare : 202 lignes. Une gare à 3 services a 3 lignes de faits et 1 ligne d'agrégat. Les deux se raccordent par la somme : `SUM(service_count)` vaut 252 (mesuré). L'écart de 50 vient des 40 gares qui ont plusieurs services (90 services à elles seules).
+
+## Q29
+
+Le taux de couverture par type de service : la part des gares équipées (Work & Station 44,6 %, piano 34,2 %, recharge 26,7 %, Baby-foot 1,5 %). Il se lit sans explication, il guide le déploiement et il se suit dans le temps grâce à la photographie quotidienne. Deux précautions : la source ne liste que les 202 gares qui ont au moins un service, ce n'est donc pas un taux national ; et une présence ne dit rien de l'usage, qu'il faudrait mesurer à part.
+
+## Q30
+
+Airflow déclenche le pipeline chaque jour à 7 h, heure de Paris. Il ordonne les six tâches selon leurs dépendances et bloque la suite si une tâche échoue, par exemple le contrôle qualité. Il exécute chaque tâche sur un worker et leur fait passer de petites valeurs par XCom (un entier, des chemins de fichiers). Il relance automatiquement une tâche en échec, et permet de relancer à la main à partir d'une tâche. Il trace les états, tentatives, journaux et durées, sans transformer lui-même aucune donnée.
+
+## Q31
+
+Orchestration : le `@dag` (planning, date de début, rattrapage, retries), les décorateurs `@task`, le câblage des dépendances et le passage des chemins par XCom. Logique métier : l'URL et la pagination de l'API, le nettoyage et la clé métier, les règles de qualité, les agrégats, le chargement SQLite et la requête du top 10. Limite : le métier est écrit dans les fonctions `@task`, donc testable seulement en important Airflow. En production, je le sortirais dans un module Python appelé par des tâches courtes.
+
+## Q32
+
+Un XCom est stocké dans la base de métadonnées d'Airflow, faite pour de petites valeurs de pilotage. Mesuré : Airflow 3 sait sérialiser un DataFrame, mais nos 252 lignes y pèsent 15 951 caractères, contre 3 à 47 pour nos XCom actuels (entier, chemins). Ce volume croît avec les données, se répète à chaque run et transite par l'API d'exécution. Un fichier n'est écrit qu'une fois, reste consultable et permet de relancer une tâche : XCom ne transporte donc que son chemin.
+
+## Q33
+
+Sans risque : `check_api`, `check_quality` et `validate_business_result`, qui ne font que lire. Avec attention : `extract_services` récupère l'état de l'API au moment de la relance, `transform_services` date la photographie du jour de la relance, et `load_sqlite` remplace toute la base (un ancien run écraserait une photographie récente). Surtout, les chemins sont fixes et partagés par tous les runs, et `max_active_runs` vaut 16 par défaut. À corriger : `max_active_runs=1` et un dossier par run.
+
+## Q34
+
+Ajouter chaque photographie au lieu de remplacer la base : une table `historique_services (station_code, service_type, snapshot_date)` à clé primaire sur les trois colonnes, alimentée en effaçant puis réinsérant la date du run (idempotent). Les changements se déduisent par `EXCEPT` entre deux dates : présent le jour J et absent la veille = ajouté, l'inverse = retiré. Essayé sur une copie avec une photographie fabriquée : les deux changements sont retrouvés, et rejouer une journée ne crée pas de doublon.
+
+## Q35
+
+Par priorité : isoler les runs (`max_active_runs=1`, fichiers par run) ; historiser et dater par la date du run ; alerter en cas d'échec (`on_failure_callback`) ; contrôler les volumes (lignes extraites contre `total_count`, plafond de pages qui fait échouer) ; mettre l'URL et les chemins en configuration (Connection, Variable) ; sortir le métier du DAG ; passer à PostgreSQL et à un stockage objet ; sécuriser (HTTPS, comptes nominatifs, secrets) ; purger journaux et anciens runs, sauvegarder.

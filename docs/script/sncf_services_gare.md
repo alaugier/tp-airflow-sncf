@@ -815,3 +815,21 @@ Pour un pipeline en production, l'alternative est préférable : l'échec
 est signalé 4 minutes plus tôt, sans consommer de créneau du worker pour
 rien. Dans ce TP, la `ValueError` de l'énoncé est conservée, et
 l'alternative reste une remarque argumentée.
+
+## Section 23 — Exécution quotidienne
+
+```python
+@dag(
+    dag_id="sncf_services_gare",
+    schedule="0 7 * * *",
+    start_date=pendulum.datetime(2026, 1, 1, tz="Europe/Paris"),
+    catchup=False,
+    ...
+)
+```
+
+| Paramètre | Effet mesuré |
+|---|---|
+| `schedule="0 7 * * *"` | Un run chaque jour à 07:00. Airflow 3 en fait un `CronTriggerTimetable` : déclenchement à l'heure dite, sans intervalle de données (Q26) |
+| `start_date=…, tz="Europe/Paris"` | Donne son **fuseau** au planning : 07:00 à Paris, soit 06:00 UTC l'hiver et 05:00 UTC l'été. Sans ce fuseau, le cron serait lu en UTC (fuseau par défaut d'Airflow), et le run partirait à 8 h l'hiver et 9 h l'été, heure de Paris |
+| `catchup=False` | Pas de rattrapage des jours passés, sauf le **dernier déclenchement manqué** : activé vers 16:24, le planning a aussitôt lancé le run de 07:00 du jour (`scheduled__2026-12-17T06:00:00+00:00`, preuve 39). Le suivant part le 18/12 à 07:00 |

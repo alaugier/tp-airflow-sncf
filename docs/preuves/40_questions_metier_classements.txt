@@ -1,0 +1,41 @@
+# 17/12/2026 17:43:38 CET | code de sortie : 0 | avertissements FERNET_KEY masqués : 0
+alaugier@GIGABYTE:~/projets/data_eng/tp_airflow_sncf$ .venv/bin/python scripts/questions_metier.py | sed -n '1,/^== 3 bis/p' | head -n -1
+Base sncf_services_gare.db, photographie du 2026-12-17
+
+== 1. Les gares qui proposent le plus de services (rangs 1 à 8, avant l'égalité)
+  rang  station                           station_code  service_count
+  1     Gare de Lyon                      PLY           4            
+  1     Nîmes                             NMS           4            
+  3     Aéroport Charles de Gaulle 2 TGV  RYT           3            
+  3     Champagne-Ardenne TGV             CGV           3            
+  3     Monaco                            MCO           3            
+  3     Montpellier Sud de France         MSF           3            
+  3     Nantes                            NTS           3            
+  3     Nîmes Pont-du-Gard                NIM           3            
+
+== 1 bis. Gares à égalité au niveau du 10e rang
+  service_count  gares
+  4              2    
+  3              6    
+  2              32   
+  1              162  
+
+== 2. Les types de services les plus fréquents
+  service_type                         gares_equipees  part_des_gares_pct
+  Work & Station                       90              44.6              
+  Piano en libre service               69              34.2              
+  Rechargement portables et tablettes  54              26.7              
+  Distributeur d'Histoires Courtes     35              17.3              
+  Baby-foot                            3               1.5               
+  Power & Station                      1               0.5               
+
+== 3. Les gares qui offrent la plus grande diversité de services
+  rang  station                           station_code  service_type_count  types                           
+  1     Gare de Lyon                      PLY           4                   Histoires, Piano, Recharge, Work
+  1     Nîmes                             NMS           4                   Histoires, Piano, Recharge, Work
+  3     Aéroport Charles de Gaulle 2 TGV  RYT           3                   Histoires, Piano, Recharge      
+  3     Champagne-Ardenne TGV             CGV           3                   Histoires, Piano, Recharge      
+  3     Monaco                            MCO           3                   Baby-foot, Piano, Recharge      
+  3     Montpellier Sud de France         MSF           3                   Piano, Recharge, Work           
+  3     Nantes                            NTS           3                   Histoires, Piano, Recharge      
+  3     Nîmes Pont-du-Gard                NIM           3                   Histoires, Piano, Recharge      

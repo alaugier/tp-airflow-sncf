@@ -1087,6 +1087,118 @@ passagères. Le DAG garde la \texttt{ValueError} de l'énoncé :
 l'alternative obligerait aussi à adapter 9 tests, car
 \texttt{AirflowFailException} n'hérite pas de \texttt{ValueError}.
 
+\subsection{Exécution quotidienne (section 23)}\label{sec:planning}
+
+Le DAG est planifié par \texttt{schedule="0 7 * * *"}. Les cinq champs
+du cron se lisent ainsi : minute~0, heure~7, tous les jours du mois,
+tous les mois, tous les jours de la semaine. Le run part donc chaque
+jour à 07:00 dans le fuseau du DAG, Europe/Paris, hérité du
+\texttt{start\_date} (Q25). Le scheduler prévoit le prochain run le
+18/12 à 06:00~UTC, soit 07:00 à Paris (preuve 35). L'été, ce sera
+05:00~UTC : le changement d'heure est géré. Avec
+\texttt{catchup=False}, Airflow ne rattrape pas les jours du 01/01 au
+16/12, mais il crée quand même un run pour le \emph{dernier}
+déclenchement manqué : activé vers 16:24, le planning a lancé aussitôt
+le run de 07:00 du jour (preuve 39). Une première version de cette
+analyse l'avait manqué, faute d'avoir lu toute la liste des runs.
+
+\paragraph{Q26 : déclenchement et intervalle de données.} L'heure de
+déclenchement est le moment où le run démarre. L'intervalle de données
+est la période que ce run est censé traiter. Airflow~3 lit par défaut un
+cron comme un simple \emph{déclencheur} (\texttt{CronTriggerTimetable}) :
+l'intervalle est vide. C'est l'effet du réglage
+\texttt{create\_cron\_data\_intervals}, qui vaut \texttt{False} par défaut.
+Airflow~2 le lisait comme une suite d'\emph{intervalles}, et chaque run
+partait à la fin du sien (figure~\ref{fig:planning}, preuve 36). Pour
+une photographie de l'API, sans événements à découper par période, la
+lecture « déclencheur » est la bonne.
+
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}[font=\small, >=Stealth, xscale=0.88]
+  \foreach \x/\d in {0/17\,déc., 4.5/18\,déc., 9/19\,déc., 13.5/20\,déc.} {
+    \draw[gray!50] (\x,0.4) -- (\x,-3.4);
+    \node[font=\scriptsize, gray] at (\x,0.7) {\d{} 7\,h};
+  }
+  \draw[->, thick] (-0.6,0) -- (14.3,0) node[right, font=\scriptsize] {temps};
+  \node[anchor=east, font=\scriptsize\bfseries] at (-0.7,-1) {Airflow 3};
+  \node[anchor=east, font=\scriptsize] at (-0.7,-1.4) {(notre DAG)};
+  \node[anchor=east, font=\scriptsize\bfseries] at (-0.7,-2.6) {Airflow 2};
+  \node[anchor=east, font=\scriptsize] at (-0.7,-3.0) {(intervalles)};
+  % déclenchement du changement
+  \draw[red!70, dashed] (2.4,0.4) -- (2.4,-3.4);
+  \node[red!70, font=\scriptsize, align=center] at (2.4,1.15) {planning activé\\17/12, 16:24};
+  \fill[blue!40] (2.4,-1.2) circle (3pt);
+  \node[font=\tiny, above=3pt, align=center, fill=white, inner sep=1pt] at (2.4,-1.2) {rattrapage\\du 17/12};
+  % Airflow 3
+  \foreach \x/\n in {4.5/18, 9/19, 13.5/20} {
+    \fill[blue!70] (\x,-1.2) circle (3pt);
+    \node[font=\tiny, below=3pt, align=center, fill=white, inner sep=1pt] at (\x,-1.2) {run du \n/12\\intervalle vide};
+  }
+  % Airflow 2
+  \foreach \a/\b/\n in {4.5/9/19, 9/13.5/20} {
+    \draw[|-|, orange!80!black, thick] (\a,-2.6) -- (\b,-2.6);
+    \fill[orange!80!black] (\b,-2.6) circle (3pt);
+    \node[font=\tiny, below=2pt, align=center, fill=white, inner sep=1pt] at ({(\a+\b)/2},-2.6) {intervalle traité};
+    \node[font=\tiny, below=3pt, align=center, fill=white, inner sep=1pt] at (\b,-2.9) {run lancé le \n/12};
+  }
+\end{tikzpicture}
+\caption{Deux lectures du même cron, calculées par
+\texttt{scripts/comparer\_plannings.py}. Airflow~3 lance un run chaque
+jour à 7~h, sans intervalle ; à l'activation, il a aussi rattrapé le
+run de 7~h du jour (preuve 39). Airflow~2 lance chaque run à la
+\emph{fin} de l'intervalle qu'il traite : calculé à partir du 17/12 à
+17:00, son premier run n'aurait lieu que le 19/12 (rattrapage non
+représenté).}
+\label{fig:planning}
+\end{figure}
+
+\subsection{Tester les retries (section 24)}\label{sec:retries}
+L'hôte de \texttt{API\_URL} a été remplacé, le temps d'un run, par
+\texttt{ressources.data.sncf.invalid}. Le domaine \texttt{.invalid} est
+réservé et ne se résout jamais. Le tableau~\ref{tab:retries} donne les
+états relevés dans la base de métadonnées (preuve 37).
+
+\begin{table}[htbp]
+\centering\small
+\begin{tabular}{lll}
+\toprule
+Heure (Paris) & \texttt{check\_api} & Tâches en aval \\
+\midrule
+16:54:18 & \texttt{queued}, tentative 1 & --- \\
+16:54:23 & \texttt{up\_for\_retry} (1 échec) & --- \\
+16:56:18 & \texttt{up\_for\_retry} (2 échecs) & --- \\
+16:58:19 & \texttt{failed} (3 échecs) & --- \\
+16:58:23 & \texttt{failed} & 5 en \texttt{upstream\_failed} \\
+16:58:27 & \multicolumn{2}{l}{run en \texttt{failed}} \\
+\bottomrule
+\end{tabular}
+\caption{Le run \texttt{manual\_\_2026-12-17T15:54:17}, avec une URL
+invalide : trois tentatives à 2~min d'intervalle.}
+\label{tab:retries}
+\end{table}
+
+Chaque tentative échoue en moins d'une seconde. La chaîne d'exceptions
+est la même à chaque fois : d'abord \texttt{ConnectionError}, puis
+\texttt{NameResolutionError} et enfin \texttt{gaierror} (preuve 38). Les
+4~min~10~s du run sont donc surtout de l'attente. Les tâches en aval ne
+démarrent pas, et la base n'est pas touchée (même inode).
+
+\paragraph{Q27 : quand un retry est-il utile ?} Contre une panne
+réseau \emph{temporaire}, oui : la coupure peut disparaître d'elle-même,
+et la tentative suivante a des chances de réussir sans intervention. Le
+délai peut être allongé, ou multiplié à chaque tentative par
+\texttt{retry\_exponential\_backoff} (un \texttt{float} en 3.3.2,
+plafonné par \texttt{max\_retry\_delay}). Les tâches doivent pouvoir être
+rejouées sans effet de bord, ce qui est le cas ici. Contre une colonne
+mal nommée, non : l'erreur est \emph{déterministe}. Elle se reproduit à
+chaque tentative et retarde l'alerte de 4~minutes, comme en
+section~\ref{sec:echec}. Il faut la prévenir par un test unitaire (celui
+de la colonne manquante, qui attend un \texttt{KeyError}), ou échouer
+sans retry avec \texttt{AirflowFailException}. Le test de l'URL invalide
+relève d'ailleurs de ce second cas : c'est une erreur de configuration,
+et le retry n'a rien réparé.
+
 \section{Les tests du DAG}\label{sec:tests}
 Un test unitaire appelle la fonction d'une tâche \textbf{hors d'Airflow}.
 La fonction écrite sous \texttt{@task} s'obtient par
@@ -1094,8 +1206,9 @@ La fonction écrite sous \texttt{@task} s'obtient par
 Tout ce que la tâche touche hors
 d'elle-même est remplacé par une doublure : l'API par un faux
 \texttt{requests.get}, le dossier \path{/opt/airflow/data} par un
-dossier temporaire, l'XCom par un argument passé à la main. 46 tests
-passent, en 3~s, sans réseau ni conteneur.
+dossier temporaire, l'XCom par un argument passé à la main. 49 tests
+passent, en 3~s, sans réseau ni conteneur. Quatre autres tests, hors DAG, fixent les
+requêtes des questions métier (section~\ref{sec:metier}).
 
 \subsection{Vue d'ensemble}
 La figure~\ref{fig:tests-carte} relie les blocs du fichier de tests aux
@@ -1127,8 +1240,8 @@ fichier brut) ; les \textbf{tests} assemblent les deux et vérifient.
   \node[fx] (tra) at (0,-4.4) {\texttt{transformer}\\+ \texttt{tmp\_path}};
   \node[fx] (cha) at (0,-5.5) {\texttt{charger}\\+ \texttt{tmp\_path}};
   % Colonne 2 : tests
-  \node[titre] at (5.0,4.6) {Tests (46 cas)};
-  \node[ts] (tstruct) at (5.0,3.9) {\textbf{structure} (10 cas) : planification, relances, dépendances, chemins, imports};
+  \node[titre] at (5.0,4.6) {Tests (49 cas)};
+  \node[ts] (tstruct) at (5.0,3.9) {\textbf{structure} (13 cas) : planification (cron, 7 h Paris), relances, dépendances, chemins, imports};
   \node[ts] (tcheck) at (5.0,2.6) {\textbf{check\_api} (6 cas) : total renvoyé, réponse vide, HTTP 404};
   \node[ts] (text) at (5.0,1.0) {\textbf{extract\_services} (6 cas) : 252 / 140 / 200 lignes, plafond, HTTP 503, insertion entre pages};
   \node[ts] (ttra) at (5.0,-0.8) {\textbf{transform\_services} (4) : nettoyage et date, doublons, codes \og 001 \fg{}, colonne manquante};
@@ -1383,8 +1496,28 @@ Le DAG garde le modèle de l'énoncé, qui est le livrable attendu. Le MPD
 normalisé est une cible documentée : il garantirait, dans la base même,
 ce que \texttt{check\_quality} ne contrôle qu'avant le chargement.
 
-\section{Exploitation}
-% À compléter : partie 5 (planification, retries, idempotence).
+\section{Exploitation}\label{sec:exploitation}
+Le DAG tourne chaque jour à 7~h, heure de Paris
+(section~\ref{sec:planning}). Une tâche en échec est retentée deux fois,
+à 2~minutes d'intervalle (section~\ref{sec:retries}), puis les tâches
+suivantes sont bloquées. Une relance manuelle peut repartir de la tâche
+en échec, dans le même run (section~\ref{sec:echec}).
+
+\paragraph{Q33 : quelles tâches relancer sans risque ?} Les trois
+tâches qui ne font que lire : \texttt{check\_api},
+\texttt{check\_quality} et
+\texttt{validate\_business\_result}. Les trois autres demandent de
+l'attention. L'extraction récupère l'état de l'API au moment de la
+relance, et la transformation date la photographie du jour de la
+relance. Le chargement est idempotent et atomique, mais il remplace toute
+la base : un ancien run écraserait une photographie plus récente.
+
+Surtout, tous les runs partagent les mêmes chemins de fichiers. Or
+\texttt{max\_active\_runs}, qui limite le nombre de runs simultanés, vaut
+16 par défaut (lu dans la configuration). Un run ne relit donc pas forcément \emph{ses} fichiers,
+et deux runs simultanés écriraient aux mêmes endroits. Je ne l'ai pas
+provoqué, mais le code le permet. Il faudrait fixer
+\texttt{max\_active\_runs=1} et donner à chaque run son propre dossier.
 
 \section{Pilotage}
 Le prévisionnel initial plaçait tout le TP dans la journée du 15/12. La
@@ -1434,7 +1567,111 @@ de matinée, avant les présentations du 18/12.
 \end{figure}
 
 \section{Résultats et limites}
-% À compléter : questions métier, recul, évolutions pour la production.
+
+\subsection{Questions métier (section 25)}\label{sec:metier}
+Les questions sont traitées en SQL par \texttt{scripts/questions\_metier.py},
+sur la base ouverte en lecture seule (photographie du 17/12 : 252 faits,
+202 gares, 6 types ; preuves 40 et 41). La source n'a que trois champs
+(type, gare, trigramme) ; sa fiche décrit « Power \& Station » comme des
+vélos pour recharger son téléphone.
+
+\begin{table}[htbp]
+\centering\small
+\begin{tabular}{p{4.6cm}p{10.2cm}}
+\toprule
+Question & Réponse mesurée \\
+\midrule
+Gares les mieux dotées & Gare de Lyon et Nîmes (4 services), puis 6 gares
+à 3. Les places 9 et 10 sont partagées par \textbf{32 gares} à 2 services :
+pas de « top 10 » strict. 162 gares (80\,\%) n'ont qu'un service. \\
+Types les plus fréquents & Work \& Station (90 gares, 44,6\,\%), piano (69),
+recharge (54), distributeur d'histoires (35) ; baby-foot (3) et Power \&
+Station (1) restent marginaux. \\
+Plus grande diversité & Les mêmes gares : nombre de services et nombre de
+types sont égaux partout (0 écart), car une gare n'a jamais deux fois le
+même type. Les 8 premières ont toutes un piano et une recharge. \\
+Gares avec une recharge & \textbf{55} : 54 « Rechargement portables et
+tablettes », 1 « Power \& Station », aucune n'a les deux. Work \& Station
+n'est pas compté, faute de description (140 avec lui). \\
+Services concentrés & Power \& Station (Rouen Rive Droite) et baby-foot
+(3 gares), présents uniquement dans des gares qui ont déjà d'autres
+services. Les 40 gares multiservices (20\,\%) portent 36\,\% des services ;
+Work \& Station est seul dans sa gare 8 fois sur 9. \\
+\bottomrule
+\end{tabular}
+\caption{Les cinq questions métier, sur la photographie du 17/12/2026.}
+\label{tab:metier}
+\end{table}
+
+Les classements utilisent \texttt{RANK()}, qui donne le même rang aux
+ex~æquo, plutôt qu'un \texttt{LIMIT~10} qui trancherait en silence. Une
+première version calculait le rang après la jointure avec les faits :
+chaque gare y compte autant de lignes que de types, et les gares à
+3~types tombaient au rang~9 au lieu de 3. Le rang est désormais calculé
+sur l'agrégat, et un test reproduit le piège.
+
+\paragraph{Q28 : deux grains.} \texttt{fact\_services\_gare} a une ligne
+par couple (gare, type) : 252 lignes. \texttt{agg\_services\_par\_gare}
+a une ligne par gare : 202 lignes. Les deux se raccordent par la somme,
+\texttt{SUM(service\_count)} valant 252. L'écart de 50 vient des 40 gares
+à plusieurs services, qui en portent 90.
+
+\paragraph{Q29 : la métrique pour le métier.} Le \emph{taux de
+couverture} par type, c'est-à-dire la part des gares équipées. Il se lit
+sans explication (« un piano dans une gare sur trois »), il oriente le
+déploiement et il se suivrait dans le temps grâce à la photographie
+quotidienne. Deux précautions l'accompagnent. La source ne liste que les
+gares qui ont au moins un service : ce n'est pas un taux national. Et une
+présence ne dit rien de l'usage, qu'il faudrait mesurer à part.
+
+\subsection{Bilan et recul (section 26)}\label{sec:recul}
+\paragraph{Q30 : le rôle d'Airflow.} Airflow déclenche le pipeline chaque
+jour à 7~h. Il ordonne les six tâches et bloque la suite si l'une échoue.
+Il les exécute sur un worker et leur fait passer de petites valeurs par
+XCom. Il relance automatiquement une tâche en échec. Il trace états,
+tentatives et journaux, mais ne transforme lui-même aucune donnée.
+
+\paragraph{Q31 : métier et orchestration.} L'orchestration tient dans le
+décorateur \texttt{@dag} (planning, retries), les \texttt{@task} et le
+câblage final. Tout le reste est du métier : pagination, nettoyage, clé,
+règles de qualité, agrégats, top~10. Ce métier est écrit \emph{dans} les
+fonctions \texttt{@task}, et ne se teste donc qu'en important Airflow
+(section~\ref{sec:tests}). En production, je le sortirais dans un module
+sans Airflow.
+
+\paragraph{Q32 : pas de DataFrame dans XCom.} Un XCom est rangé dans la
+base de métadonnées. Airflow~3.3.2 sait sérialiser un DataFrame, mais nos
+252 lignes y pèsent 15\,951 caractères, contre 3 à 47 pour nos XCom (un
+entier, des chemins). Ce volume croîtrait avec les données à chaque run.
+Un fichier n'est écrit qu'une fois et reste consultable : XCom ne
+transporte que son chemin.
+
+\paragraph{Q34 : garder l'historique.} Au lieu de remplacer la base,
+chaque photographie s'ajoute à une table \texttt{historique\_services}
+dont la clé est (gare, type, date). Pour rester idempotent, le
+chargement efface d'abord la date du run, puis la réinsère. Un
+\texttt{EXCEPT} entre deux dates donne les services ajoutés et retirés.
+Essayé sur une copie de la base, avec une photographie du 18/12
+fabriquée : les deux changements introduits sont retrouvés, et rejouer
+une journée ne crée pas de doublon (preuve 42).
+
+\paragraph{Q35 : avant la production.} Par priorité :
+\begin{enumerate}
+  \item isoler les runs (Q33) ;
+  \item historiser (Q34) et dater par la date du run ;
+  \item alerter en cas d'échec (\texttt{on\_failure\_callback}) ;
+  \item contrôler les volumes : lignes extraites contre
+        \texttt{total\_count}, plafond de pages qui fait échouer la tâche
+        au lieu d'un simple avertissement ;
+  \item mettre l'URL et les chemins en configuration (\emph{Connection},
+        \emph{Variable}) ;
+  \item sortir le métier du DAG ;
+  \item passer à PostgreSQL et à un stockage objet ;
+  \item sécuriser l'installation (HTTPS, comptes nominatifs, secrets) ;
+  \item purger les journaux et sauvegarder.
+\end{enumerate}
+Sont déjà prêts : les tests en CI, les écritures atomiques, les contrôles
+bloquants et le planning avec son fuseau horaire.
 
 \appendix
 \section{Glossaire}

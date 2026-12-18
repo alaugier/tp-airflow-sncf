@@ -2220,3 +2220,533 @@ revanche, 9 tests actuels attendent une `ValueError`, dont
 `AirflowFailException` n'hérite pas : il faudrait les adapter. Le
 détail est dans [docs/script/sncf_services_gare.md](script/sncf_services_gare.md),
 section 22.
+
+## Section 23 — Ajouter une exécution quotidienne
+
+### Ce qui a été fait
+
+`schedule=None` remplacé par `schedule="0 7 * * *"` dans le `@dag`. Le
+reste est inchangé : `start_date` en heure de Paris, `catchup=False`. Le
+test de planification vérifie désormais le cron. Deux nouveaux tests
+vérifient le type de planning, son fuseau et le prochain run, l'hiver
+comme l'été (49 tests). Le script `scripts/comparer_plannings.py`
+compare les deux lectures possibles du cron par Airflow.
+
+### Observations réelles
+
+- **Ce que retient le scheduler** (table `dag`, preuve 35) : prochain
+  run le **18/12/2026 à 06:00 UTC, soit 07:00 CET**. Son intervalle de
+  données va de 06:00 à 06:00 : il est **vide**.
+- **Fuseau** : le cron est lu dans le fuseau du DAG, Europe/Paris,
+  hérité du `start_date`. Le fuseau par défaut d'Airflow (`utc`) ne
+  compte pas ici. Calculé pour l'été : 07:00 CEST = **05:00 UTC**. Le
+  changement d'heure est donc géré sans rien écrire.
+- **Rattrapage limité au dernier déclenchement manqué** (corrigé en
+  section 24, preuve 39). J'avais d'abord écrit qu'aucun run n'était
+  créé pour 7 h ce matin : c'était faux, faute d'avoir lu toute la
+  liste des runs (`head -4`). Mesuré : dès l'activation du planning,
+  vers 16:24, le scheduler a créé `scheduled__2026-12-17T06:00:00+00:00`
+  (le déclenchement de 07:00 Paris, manqué) et l'a exécuté de 16:24:46
+  à 16:24:53, avec succès. `catchup=False` ne supprime donc pas tout
+  rattrapage : il évite les runs du 01/01 au 16/12 et ne garde que le
+  plus récent. La base a été réécrite (inode 472670 → 321432), avec le
+  même contenu que le run de 14:34.
+- **Type de planning** : dans cette installation,
+  `scheduler.create_cron_data_intervals` vaut `False`, le défaut
+  d'Airflow 3. La chaîne cron devient donc un **`CronTriggerTimetable`**
+  (déclencheur), et non un `CronDataIntervalTimetable` comme en
+  Airflow 2.
+
+### Q25 — À quoi correspond chaque partie de l'expression `0 7 * * *` ?
+
+Une expression cron a 5 champs, lus de gauche à droite :
+
+| Champ | Valeur | Sens |
+|---|---|---|
+| minute (0-59) | `0` | à la minute 0 |
+| heure (0-23) | `7` | à 7 h |
+| jour du mois (1-31) | `*` | tous les jours du mois |
+| mois (1-12) | `*` | tous les mois |
+| jour de la semaine (0-6, 0 = dimanche) | `*` | tous les jours de la semaine |
+
+Soit **chaque jour à 07:00**. L'heure est celle du fuseau du DAG
+(Europe/Paris, celui du `start_date`). Mesuré : 06:00 UTC l'hiver et
+05:00 UTC l'été, toujours 07:00 à Paris.
+
+### Q26 — Quelle différence existe entre l'heure de déclenchement et l'intervalle de données traité par un DAG planifié ?
+
+- L'**heure de déclenchement** est le moment où le run démarre.
+- L'**intervalle de données** est la période de données que ce run est
+  censé traiter.
+
+Ce sont deux choses distinctes, et Airflow peut les relier de deux
+façons. Calculé par `scripts/comparer_plannings.py` (preuve 36), à
+partir du 17/12 à 17:00 :
+
+| | Airflow 3 par défaut (`CronTriggerTimetable`, notre DAG) | Airflow 2 (`CronDataIntervalTimetable`) |
+|---|---|---|
+| Premier run | 18/12 à 07:00 | **19/12** à 07:00 |
+| Intervalle de ce run | 18/12 07:00 → 18/12 07:00 (**vide**) | **18/12 07:00 → 19/12 07:00** (la journée écoulée) |
+| Date logique (`logical_date`) | l'heure du déclenchement | le **début** de l'intervalle (18/12), donc la veille du déclenchement |
+
+- **En Airflow 2**, un run quotidien part à la **fin** de la période
+  qu'il traite. Le run « du 18/12 » s'exécute le 19/12 à 7 h, une fois
+  la journée complète. Source classique de confusion : la date affichée
+  du run est la veille de son exécution.
+- **En Airflow 3** (par défaut), un cron est un simple **déclencheur** :
+  le run part à 7 h et n'a pas d'intervalle. Pour retrouver l'ancien
+  comportement, il faut écrire
+  `schedule=CronDataIntervalTimetable("0 7 * * *", timezone="Europe/Paris")`,
+  ou passer `create_cron_data_intervals` à `True`.
+
+**Pour notre pipeline**, la lecture « déclencheur » est la bonne. L'API
+ne fournit pas des événements datés à découper par période, mais l'état
+**actuel** des services en gare : chaque run prend une photographie,
+datée par `snapshot_date`. Il n'y a pas d'intervalle à traiter.
+
+Une nuance : `snapshot_date` est calculée au moment de la
+transformation (`pd.Timestamp.now`), et non à partir du run. Une tâche
+relancée un autre jour daterait la photographie du jour de la relance,
+alors que les données ont été extraites la veille. Lire la date du run
+dans le contexte d'Airflow (`logical_date`) rendrait la date stable.
+Non modifié ici : l'énoncé ne le demande pas.
+
+## Section 24 — Tester les retries
+
+**Manipulation** (temporaire, jamais commitée) : l'hôte de `API_URL` a
+été remplacé par `ressources.data.sncf.invalid`. Le domaine de premier
+niveau `.invalid` est réservé (RFC 2606) : il ne se résout jamais, ce
+que confirme `getent hosts` (code 2). Le `git diff` a été relu avant le
+déclenchement, et le code chargé vérifié dans `dag_code` après
+`airflow dags reserialize`. Le DAG a ensuite été restauré par
+`git checkout`, et le rechargement vérifié (plus aucune occurrence de
+`sncf.invalid` dans `dag_code`).
+
+**Run observé** : `manual__2026-12-17T15:54:17.166939+00:00`, déclenché
+à 16:54:17. États relevés dans `task_instance` (preuve 37) :
+
+| Heure (Paris) | `check_api` | Tâches en aval | Run |
+|---|---|---|---|
+| 16:54:18 | `queued`, tentative 1 | `none` | `running` |
+| 16:54:23 | `up_for_retry`, tentative 1 échouée | `none` | `running` |
+| 16:56:18 | `up_for_retry`, tentative 2 échouée | `none` | `running` |
+| 16:58:19 | `failed`, tentative 3 échouée | `none` | `running` |
+| 16:58:23 | `failed` | les 5 en `upstream_failed` | `running` |
+| 16:58:27 | `failed` | `upstream_failed` | **`failed`** |
+
+- **Trois tentatives**, soit la première plus `retries: 2`, espacées de
+  `retry_delay` (2 min) : 16:54:18, 16:56:18, 16:58:19. Entre deux, la
+  tâche est en **`up_for_retry`** : elle a échoué, mais une tentative
+  reste à faire. Elle ne passe en `failed` qu'après la dernière.
+- **Chaque tentative échoue en moins d'une seconde** (0,3 s pour la
+  troisième) : la résolution DNS échoue tout de suite, le `timeout` de
+  la requête n'entre pas en jeu. L'essentiel des 4 min 10 s du run est
+  donc de l'attente.
+- **La même erreur trois fois** (preuve 38, `scripts/resumer_logs.py`) :
+  `ConnectionError` ← `MaxRetryError` ← `NameResolutionError` ←
+  `gaierror: [Errno -2] Name or service not known`. Rien ne change d'une
+  tentative à l'autre.
+- **Aucune tâche aval ne démarre** : les cinq passent en
+  `upstream_failed` (règle de déclenchement `all_success`), sans
+  journal. La base n'est pas touchée : même inode (321432) avant et
+  après.
+
+**Correction de la section 23.** En relevant les runs pour ce test, j'ai
+trouvé un run `scheduled__2026-12-17T06:00:00+00:00`, exécuté avec
+succès de 16:24:46 à 16:24:53 (preuve 39). C'est le rattrapage du
+déclenchement de 07:00 du jour, créé dès l'activation du planning.
+L'observation « aucun run n'a été créé pour 7 h ce matin » de la section
+23 était donc fausse ; elle est corrigée.
+
+### Q27 — Un retry est-il adapté à une panne réseau temporaire ? Est-il adapté à une colonne mal nommée dans le code ? Justifiez.
+
+**Panne réseau temporaire : oui.** C'est précisément le cas visé. Une
+coupure brève, un DNS qui hésite, un serveur qui répond 503 ou un délai
+dépassé peuvent disparaître d'eux-mêmes. La tentative suivante, quelques
+minutes plus tard, a de bonnes chances de réussir, sans intervention
+humaine ni run manqué. Deux conditions :
+
+- **Un délai adapté à la durée de la panne.** Deux minutes suffisent
+  pour un incident bref. Pour une panne plus longue, on peut allonger
+  `retry_delay` ou espacer les tentatives de plus en plus. En Airflow
+  3.3.2, `retry_exponential_backoff` est un **multiplicateur** (`float`,
+  `0` par défaut, soit un délai constant) : avec `2.0`, le délai double
+  à chaque tentative, dans la limite de `max_retry_delay`. Vérifié dans
+  la signature et la docstring de `BaseOperator` du conteneur.
+- **Une tâche rejouable sans effet de bord.** C'est le cas ici :
+  `check_api` et `extract_services` ne font que lire, et `load_sqlite`
+  remplace la base de façon atomique.
+
+Notre test le montre aussi par l'absurde : une URL invalide n'est **pas**
+une panne temporaire, c'est une erreur de configuration. Les trois
+tentatives ont donné la même erreur, et le retry n'a fait que retarder
+l'échec de 4 minutes.
+
+**Colonne mal nommée : non.** C'est une erreur **déterministe** du code
+: le même code sur les mêmes données lève la même exception à chaque
+tentative. En section 22, une règle de qualité faussée a échoué trois
+fois de suite de la même façon, et l'échec n'a été connu qu'au bout de
+4 min 09 s. Le retry ne corrige rien, il retarde l'alerte et occupe un
+créneau du worker. La bonne réponse est en amont :
+
+- **un test unitaire** qui attrape l'erreur avant le déploiement : ici,
+  `test_transform_services_echoue_si_une_colonne_manque` vérifie qu'une
+  colonne absente lève un `KeyError` nommant la colonne ;
+- **un échec immédiat** si l'erreur survient quand même en production :
+  `AirflowFailException` arrête la tâche sans retry (section 22 :
+  1 tentative, échec en 6 s au lieu de 4 min 09 s).
+
+**En résumé** : le retry traite les erreurs **transitoires**, qui
+dépendent du moment. Il est inutile pour les erreurs **déterministes**,
+qui dépendent du code ou des données, et qu'il faut corriger.
+
+## Section 25 — Questions métier finales
+
+Les cinq questions sont traitées en SQL par
+`scripts/questions_metier.py` ([explication](script/questions_metier.md)),
+qui ouvre la base en lecture seule. Résultats sur la photographie du
+17/12/2026 (preuves 40 et 41) : 252 lignes de faits, 202 gares, 6 types de
+service.
+
+**Ce que dit la source sur les types.** La fiche du jeu de données
+(métadonnées de l'API) décrit « Power & Station » comme des **vélos pour
+recharger son smartphone ou sa tablette**. Elle cite aussi un « Playing
+Wall » (jukebox digital), **absent** des données, et ne décrit ni
+« Work & Station » ni « Rechargement portables et tablettes ». Les
+données n'ont que trois champs : type, nom de la gare, trigramme.
+
+### Quelles sont les dix gares qui proposent le plus de services ?
+
+| Rang | Gares | Services |
+|---|---|---|
+| 1 | Gare de Lyon, Nîmes | 4 |
+| 3 | Aéroport Charles de Gaulle 2 TGV, Champagne-Ardenne TGV, Monaco, Montpellier Sud de France, Nantes, Nîmes Pont-du-Gard | 3 |
+| 9 | **32 gares** à égalité (Aix-en-Provence TGV, Bordeaux Saint-Jean, Lyon Part Dieu, Toulouse Matabiau…) | 2 |
+
+**Il n'y a pas de « dix premières » au sens strict** : 8 gares se
+détachent, puis 32 sont à égalité pour les places 9 et 10. Le classement
+utilise `RANK()`, qui donne le même rang aux ex æquo, au lieu d'un
+`LIMIT 10` qui en garderait deux au hasard de l'ordre des lignes (déjà
+constaté en section 19). Distribution complète : 2 gares à 4 services,
+6 à 3, 32 à 2, **162 à 1** (80 %).
+
+### Quels types de services sont les plus fréquents ?
+
+| Type | Gares équipées | Part des 202 gares |
+|---|---|---|
+| Work & Station | 90 | 44,6 % |
+| Piano en libre service | 69 | 34,2 % |
+| Rechargement portables et tablettes | 54 | 26,7 % |
+| Distributeur d'Histoires Courtes | 35 | 17,3 % |
+| Baby-foot | 3 | 1,5 % |
+| Power & Station | 1 | 0,5 % |
+
+Quatre services sont répandus, deux sont anecdotiques. Ici, le nombre
+de services d'un type et le nombre de gares qui l'offrent sont égaux :
+une gare n'a jamais deux fois le même type (clé gare × type unique,
+section 16).
+
+### Quelles gares offrent la plus grande diversité de services ?
+
+Les mêmes que pour la première question, dans le même ordre :
+`service_count` et `service_type_count` sont égaux dans **toutes** les
+gares (0 écart mesuré), pour la même raison d'unicité. Avec les types :
+
+- **Gare de Lyon** et **Nîmes** (4) : Distributeur d'Histoires Courtes,
+  Piano, Rechargement, Work & Station ;
+- **Monaco** (3) : Baby-foot, Piano, Rechargement ;
+- **Montpellier Sud de France** (3) : Piano, Rechargement, Work &
+  Station ;
+- **Aéroport CDG 2 TGV, Champagne-Ardenne TGV, Nantes, Nîmes
+  Pont-du-Gard** (3) : Distributeur, Piano, Rechargement.
+
+Les 8 gares les plus diversifiées ont **toutes** un piano et une
+recharge.
+
+Les deux questions ne se distingueraient que si une gare pouvait avoir
+plusieurs exemplaires d'un même service (deux pianos, par exemple).
+Les données ne le disent pas : elles indiquent la **présence** d'un
+service, pas le nombre d'équipements.
+
+Erreur faite puis corrigée à la mise au point : j'avais d'abord calculé
+le rang **après** la jointure avec les faits. Chaque gare y compte
+autant de lignes que de types, ce qui envoyait les gares à 3 types au
+rang 9 au lieu de 3. Le rang est désormais calculé sur l'agrégat, avant
+la jointure. Un test reproduit le piège : avec l'ancienne requête, il
+échoue (`[(1, 'DDD'), (5, 'AAA')]` au lieu de `[(1, 'DDD'), (2, 'AAA')]`).
+
+### Combien de gares proposent une solution de recharge ?
+
+**55 gares** : 54 ont « Rechargement portables et tablettes », 1 a
+« Power & Station » (Rouen Rive Droite), et aucune n'a les deux. La
+requête compte les gares distinctes (`COUNT(DISTINCT station_code)`),
+pour ne pas compter deux fois une gare qui aurait les deux services.
+
+« Work & Station » n'est **pas compté**. Le nom évoque un espace de
+travail, probablement avec des prises, mais ni la fiche ni les données
+ne le disent. Avec lui, le total monterait à 140 gares (mesuré : 90 + 55,
+moins 5 gares qui ont les deux). Choix validé le
+17/12 : Work & Station désigne plutôt la possibilité de **travailler** en
+gare (par exemple en salle d'attente), pas une recharge. Source
+consultée par l'apprenant, qui va dans ce sens : la page « Travailler »
+de SNCF Gares & Connexions
+(<https://www.garesetconnexions.sncf/fr/vos-gares-services/gagner-du-temps/travailler>)
+; le site refuse les lectures automatisées (HTTP 403), elle n'a donc pas
+pu être relue ici.
+
+### Quels services semblent concentrés dans un petit nombre de gares ?
+
+- **En nombre de gares** : Power & Station (1 gare, Rouen Rive Droite)
+  et Baby-foot (3 gares : Besançon Franche-Comté TGV, Calais-Fréthun,
+  Monaco). Ce sont des services rares, peut-être des expérimentations.
+- **En type de gare** : les services rares se trouvent **uniquement**
+  dans des gares qui en ont déjà d'autres. Part des implantations situées
+  dans une gare à plusieurs services :
+
+| Type | Seul dans sa gare | Avec d'autres | Part avec d'autres |
+|---|---|---|---|
+| Power & Station | 0 | 1 | 100 % |
+| Baby-foot | 0 | 3 | 100 % |
+| Distributeur d'Histoires Courtes | 12 | 23 | 65,7 % |
+| Piano en libre service | 36 | 33 | 47,8 % |
+| Rechargement portables et tablettes | 34 | 20 | 37,0 % |
+| Work & Station | 80 | 10 | 11,1 % |
+
+Les 40 gares à plusieurs services (20 % des gares) regroupent 90 des
+252 services (36 %). À l'inverse, Work & Station, le plus répandu, est
+presque toujours le seul service de sa gare : il sert de premier
+équipement.
+
+**Limite** : sans fréquentation ni taille des gares, on ne peut pas dire
+si cette concentration suit le trafic. Ce n'est qu'une hypothèse : les
+gares les mieux dotées sont des gares TGV ou de grandes villes.
+
+### Q28 — Pourquoi le nombre de lignes de `fact_services_gare` ne correspond-il pas au nombre de lignes de `agg_services_par_gare` ?
+
+Parce que les deux tables n'ont pas le même **grain** :
+
+- `fact_services_gare` a une ligne par couple **(gare, type de
+  service)** : 252 lignes, autant que de couples distincts ;
+- `agg_services_par_gare` a une ligne par **gare** : 202 lignes. Une gare
+  qui propose 3 services a 3 lignes dans les faits et 1 dans
+  l'agrégat.
+
+Les deux tables se raccordent par la somme : `SUM(service_count)` de
+l'agrégat vaut **252**, le nombre de lignes des faits (mesuré, preuve
+41, et vérifié par `scripts/inspecter_base.py` depuis la section 18).
+L'écart de 50 lignes correspond aux services « en plus » des 40 gares
+multiservices : 90 services pour 40 gares.
+
+Un nombre de lignes égal serait d'ailleurs suspect : il voudrait dire
+que chaque gare n'a qu'un service, ou que l'agrégation n'a rien
+regroupé.
+
+### Q29 — Quelle métrique présenteriez-vous à un responsable des services en gare ? Expliquez votre choix.
+
+**Le taux de couverture par type de service** : la part des gares
+équipées de chaque service (Work & Station 44,6 %, piano 34,2 %,
+recharge 26,7 %…).
+
+- **Il se lit sans explication** : « un piano dans une gare sur trois ».
+- **Il répond à une décision** : où et quoi déployer. Un service peu
+  présent est soit une expérimentation à évaluer (Power & Station,
+  1 gare), soit un manque à combler.
+- **Il se suit dans le temps** : le DAG produit une photographie par
+  jour. En conservant l'historique, le taux montrerait les déploiements
+  et les retraits.
+- **Il se calcule directement** à partir de `agg_services_par_type`,
+  sans retraitement.
+
+En complément, je montrerais la **répartition des gares par nombre de
+services** (80 % n'en ont qu'un), qui situe l'offre globale.
+
+Deux précautions à présenter avec la métrique :
+
+- **Le dénominateur n'est pas le réseau entier.** La source ne liste que
+  les 202 gares qui ont au moins un service : les gares sans service n'y
+  figurent pas. 44,6 % se lit donc « des gares équipées », pas « des
+  gares de France ». Un référentiel complet des gares serait nécessaire
+  pour un vrai taux national.
+- **Une présence n'est pas un usage.** Les données disent qu'un service
+  existe, pas s'il est utilisé ni s'il fonctionne. Pour juger de son
+  intérêt, il faudrait des données de fréquentation ou d'utilisation.
+
+## Section 26 — Bilan et recul
+
+### Q30 — Décrivez en cinq phrases le rôle d'Airflow dans ce pipeline.
+
+1. Airflow **déclenche** le pipeline chaque jour à 7 h, heure de Paris,
+   sans intervention (`schedule="0 7 * * *"`, section 23).
+2. Il **ordonne** les six tâches selon leurs dépendances, déduites des
+   arguments passés entre tâches, et n'exécute une tâche que si les
+   précédentes ont réussi : un contrôle qualité en échec bloque le
+   chargement (section 22).
+3. Il **exécute** chaque tâche sur un worker Celery et lui transmet, par
+   XCom, de petites valeurs : un entier et des chemins de fichiers.
+4. Il **relance** automatiquement une tâche en échec (2 nouvelles
+   tentatives à 2 min d'intervalle) et permet de relancer à la main à
+   partir d'une tâche, dans le même run (sections 22 et 24).
+5. Il **trace** tout ce qui se passe : état de chaque tâche, tentatives,
+   journaux et durées, consultables dans l'interface et dans sa base de
+   métadonnées.
+
+Ce qu'Airflow ne fait **pas** : il ne transforme aucune donnée lui-même.
+Le nettoyage, les contrôles et le chargement sont du code Python
+ordinaire (pandas, SQLite) qu'il se contente d'appeler.
+
+### Q31 — Quelles parties du code relèvent de la logique métier et quelles parties relèvent de l'orchestration ?
+
+Dans `dags/sncf_services_gare.py` :
+
+| Orchestration (Airflow) | Logique métier (Python ordinaire) |
+|---|---|
+| Le décorateur `@dag` : `schedule`, `start_date`, `catchup`, `default_args` (retries, délai), tags | Les constantes de la source : `API_URL`, `PAGE_SIZE`, `PAGE_COUNT`, `ORDER_BY` |
+| Les décorateurs `@task` | La pagination et l'écriture du brut (`extract_services`) |
+| Le câblage en fin de DAG : appels qui créent les dépendances, `total_count >> raw_path` | Le nettoyage, le renommage, la clé métier `BUSINESS_KEY`, `snapshot_date` (`transform_services`) |
+| Le passage des chemins par XCom (valeurs de retour) | Les règles de qualité (`check_quality`) |
+| Le choix de lever une exception pour faire échouer une tâche | Les agrégats et le chargement SQLite (`load_sqlite`), la requête du top 10 (`validate_business_result`) |
+
+**Ce qui est mélangé** : la logique métier est écrite **dans** les
+fonctions décorées par `@task`. Pour la tester, il faut passer par
+`dag.get_task("…").python_callable`, donc importer Airflow (section 13).
+En production, je la sortirais dans un module Python sans Airflow
+(`sncf/transformation.py`, par exemple), appelé par des tâches de
+quelques lignes. Le métier se testerait seul, et le DAG ne garderait que
+l'orchestration.
+
+### Q32 — Pourquoi les DataFrames ne sont-ils pas échangés directement avec XCom ?
+
+Parce qu'un XCom est rangé dans la **base de métadonnées** d'Airflow
+(table `xcom` de PostgreSQL ici), faite pour de petites valeurs de
+pilotage, pas pour des données.
+
+**Mesuré.** Ce n'est pas impossible en Airflow 3.3.2 : le sérialiseur
+d'Airflow convertit un DataFrame (en Parquet, encodé en hexadécimal), et
+l'aller-retour redonne un DataFrame identique. Mais :
+
+| Ce qui passe par XCom | Taille de la valeur stockée |
+|---|---|
+| Nos XCom actuels (un entier, des chemins) | 3 à 47 caractères |
+| Le DataFrame nettoyé de 252 lignes | **15 951 caractères**, soit environ 340 fois plus |
+
+- **Le volume croît avec les données** et se répète à chaque run et à
+  chaque tâche qui renvoie le DataFrame. Pour 252 lignes, c'est
+  supportable ; pour des millions de lignes, la base de métadonnées
+  grossirait vite et ralentirait le scheduler et l'interface.
+- **La donnée est copiée** à chaque passage : écrite en base par une
+  tâche, relue par la suivante, à travers l'API d'exécution
+  (section 20). Un fichier n'est écrit qu'une fois.
+- **Un fichier reste consultable** : on peut l'ouvrir, le relire, relancer
+  une tâche à partir de lui (section 22) ou le donner à un autre outil.
+
+Le choix du TP est donc le bon : les données vont dans des fichiers
+(`data/`, volume partagé), et XCom ne transporte que leur chemin. Au-delà
+d'une machine, ce rôle reviendrait à un stockage objet (S3, MinIO), ou à
+un *backend* XCom personnalisé qui y range les gros objets.
+
+### Q33 — Quelles tâches peuvent être relancées sans risque ? Lesquelles nécessitent une attention particulière ?
+
+**Sans risque** :
+
+- `check_api` et `validate_business_result` : elles ne font que **lire**
+  (l'API, la base).
+- `check_quality` : elle lit le Parquet et lève une exception ou non ;
+  elle ne modifie rien.
+
+**Avec attention** :
+
+- `extract_services` : la relance est techniquement sûre, car l'écriture
+  est atomique (fichier `.tmp` puis renommage). Mais l'API renvoie l'état
+  **du moment** : relancée le lendemain, la tâche d'un run de la veille
+  récupère les données du jour.
+- `transform_services` : `snapshot_date` est calculée au moment de la
+  transformation (`pd.Timestamp.now`). Relancée un autre jour, elle
+  daterait la photographie du jour de la relance (vu en section 23).
+- `load_sqlite` : idempotente (même contenu, empreintes égales, section
+  18) et atomique (base temporaire puis renommage), mais elle
+  **remplace** la base entière. Rejouer un ancien run écraserait une
+  photographie plus récente.
+
+**Le point commun : les chemins sont fixes et partagés par tous les
+runs** (`data/services_gare_raw.json`, `…clean.parquet`, `…db`). Un run
+ne relit donc pas forcément **ses** fichiers : en section 22, la relance
+de `check_quality` a relu le chemin publié 18 min plus tôt, et donc le
+Parquet présent à ce chemin au moment de la relance, qu'un autre run
+aurait pu remplacer entre-temps. De plus, `max_active_runs` n'est pas
+fixé dans le DAG et vaut **16** par défaut (lu dans la configuration) :
+rien n'empêche deux runs de tourner en même temps sur les mêmes
+fichiers. Je ne l'ai pas provoqué, mais le code le permet. Corrections :
+`max_active_runs=1`, et des chemins propres à chaque run (par exemple
+`data/<date du run>/…`).
+
+### Q34 — Comment conserver l'historique des services ajoutés ou retirés entre deux photographies quotidiennes ?
+
+Aujourd'hui, `load_sqlite` **remplace** la base : seule la dernière
+photographie existe (Q19). Pour garder l'historique :
+
+1. **Ajouter chaque photographie au lieu de la remplacer**, dans une
+   table `historique_services (station_code, service_type,
+   snapshot_date)`, de clé primaire ces trois colonnes.
+2. **Garder l'idempotence** : avant d'insérer une journée, effacer cette
+   même date. Rejouer le run du jour donne alors le même résultat, sans
+   doublon (la clé primaire refuse d'ailleurs tout doublon).
+3. **Déduire les changements** entre deux jours par différence
+   d'ensembles : `EXCEPT` donne ce qui est présent un jour et absent
+   l'autre. Présent le 18 et pas le 17 : **ajouté** ; l'inverse :
+   **retiré**.
+4. **Dater par la date du run** (`logical_date`), et non par l'heure de
+   la transformation, pour qu'une relance n'invente pas une nouvelle
+   journée.
+
+**Essayé** sur une copie de la base (preuve 42,
+[docs/modele/historique_services_demo.sql](modele/historique_services_demo.sql)),
+avec une photographie du 18/12 **fabriquée** : Rouen Rive Droite perd
+Power & Station, Ablon gagne un piano. La requête trouve exactement ces
+deux changements, et rejouer le chargement du 17/12 laisse 252 lignes par
+jour. Au premier essai, j'avais pris Brest, qui a déjà un piano : la clé
+primaire a refusé le doublon.
+
+**Coût** : environ 250 lignes par jour, soit à peu près 92 000 par an,
+ce qui reste petit pour SQLite. Si le volume devenait gênant, on ne
+garderait que les **changements** (une table d'événements « ajouté /
+retiré » datés), ou des périodes de validité par service (`date_debut`,
+`date_fin`, approche dite *SCD de type 2*).
+
+### Q35 — Que changeriez-vous avant de déployer ce pipeline en production ?
+
+Par ordre de priorité :
+
+1. **Isoler les runs** : `max_active_runs=1` et des fichiers propres à
+   chaque run (Q33). Aujourd'hui, deux runs simultanés partagent les
+   mêmes fichiers.
+2. **Historiser** au lieu de remplacer (Q34), et dater la photographie
+   par la date du run (`logical_date`).
+3. **Alerter** en cas d'échec : aujourd'hui, un échec ne se voit que dans
+   l'interface. Ajouter un `on_failure_callback` (courriel, messagerie)
+   ou un outil de supervision.
+4. **Contrôler les volumes** : les règles de qualité ne voient pas une
+   ligne manquante. Comparer le nombre de lignes extraites au
+   `total_count` annoncé par l'API, et alerter sur une baisse brutale.
+   `PAGE_COUNT = 3` plafonne aussi l'extraction à 300 lignes, avec un
+   simple avertissement dans le journal si le plafond est atteint : il
+   faudrait lire jusqu'à la dernière page, garder une limite de sécurité
+   plus haute, et faire échouer la tâche si elle est atteinte.
+5. **Configurer plutôt que coder** : l'URL de l'API dans une *Connection*
+   Airflow, les chemins dans une *Variable* ou la configuration, au lieu
+   de constantes dans le code.
+6. **Séparer le métier de l'orchestration** (Q31), pour tester le métier
+   sans Airflow.
+7. **Changer de stockage** si plusieurs outils lisent la base : SQLite
+   tient dans un fichier local au worker, ce qui ne convient pas à
+   plusieurs workers sur plusieurs machines. Passer à PostgreSQL, et
+   ranger les fichiers intermédiaires dans un stockage objet.
+8. **Sécuriser l'installation** : HTTPS devant l'interface, comptes
+   nominatifs à la place de `airflow/airflow`, clés (`FERNET_KEY`, clé
+   JWT) dans un gestionnaire de secrets, mises à jour de l'image suivies.
+9. **Exploiter** : purge des journaux et des anciens runs, sauvegarde de
+   la base de métadonnées et des données, retries plus espacés
+   (`retry_exponential_backoff`) pour les pannes de l'API.
+
+Ce qui est déjà prêt pour la production : les tests automatiques en CI,
+les écritures atomiques, les contrôles qualité bloquants et la
+planification avec son fuseau horaire.

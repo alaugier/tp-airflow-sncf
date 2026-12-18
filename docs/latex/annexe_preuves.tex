@@ -159,6 +159,45 @@ intermédiaires inchangés, base réécrite avec les mêmes empreintes.}
 du DAG : avec \texttt{AirflowFailException}, une seule tentative de
 \texttt{check\_quality}, et le run échoue en 6~s.}
 
+\subsection{Exécution quotidienne (section 23, Q25, Q26)}
+\preuve{35_planning_quotidien}{Le prochain run calculé par le scheduler :
+18/12 à 06:00~UTC, soit 07:00 à Paris, avec un intervalle de données
+vide.}
+\preuve{36_trigger_ou_intervalle}{Les deux lectures du cron calculées
+par \texttt{scripts/comparer\_plannings.py}, l'hiver et l'été.}
+\preuve{39_rattrapage_dernier_run}{Le run planifié de 07:00 du 17/12,
+créé et exécuté à 16:24, dès l'activation du planning : avec
+\texttt{catchup=False}, Airflow rattrape le dernier déclenchement
+manqué.}
+\preuve{43_run_planifie_18_12}{Le run planifié de 07:00 du 18/12, la
+machine étant éteinte à 07:00 : rattrapé au démarrage, exécuté de
+08:33:41 à 08:33:53, six tâches réussies à la première tentative,
+photographie du 18/12 (252 faits, aucun service ajouté ni retiré par
+rapport au 17/12).}
+
+\subsection{Retries (section 24, Q27)}
+\preuve{37_retries_etats}{États du run à l'URL invalide :
+\texttt{check\_api} passe deux fois par \texttt{up\_for\_retry}, puis
+en \texttt{failed} ; les cinq tâches en aval en
+\texttt{upstream\_failed}.}
+\preuve{38_retries_logs}{Les trois tentatives, résumées par
+\texttt{scripts/resumer\_logs.py} : la même \texttt{NameResolutionError}
+à 16:54, 16:56 et 16:58.}
+
+\subsection{Questions métier (section 25, Q28)}
+\preuve{40_questions_metier_classements}{Classements en SQL avec
+\texttt{RANK()} : gares les mieux dotées, égalités, types les plus
+fréquents, diversité (types abrégés).}
+\preuve{41_questions_metier_recharge_concentration}{Recharge (55 gares),
+services concentrés, poids des gares multiservices, et grain des tables
+(252 faits, 202 gares, somme 252).}
+
+\subsection{Bilan et recul (section 26, Q34)}
+\preuve{42_historique_services}{Historisation essayée sur une copie de la
+base, avec une photographie du 18/12 fabriquée : un service ajouté et un
+retiré sont retrouvés par \texttt{EXCEPT}, le rejeu d'une journée ne
+crée pas de doublon, et la base du DAG reste inchangée.}
+
 \subsection{Qualité et versions}
-\preuve{07_tests_pytest}{Les tests de non-régression passent (46 au 17/12).}
+\preuve{07_tests_pytest}{Les tests de non-régression passent (49 au 17/12, capture de la section 23 ; 53 depuis la section 25).}
 \preuve{08_releases}{Les releases publiées sur GitHub, une par partie.}

@@ -1,0 +1,36 @@
+# 17/12/2026 16:58:58 CET | code de sortie : 0 | avertissements FERNET_KEY masqués : 0
+alaugier@GIGABYTE:~/projets/data_eng/tp_airflow_sncf$ .venv/bin/python scripts/resumer_logs.py 'manual__2026-12-17T15:54:17.166939+00:00'
+run manual__2026-12-17T15:54:17.166939+00:00
+
+== check_api (attempt=1)
+  16:54:18 ERROR   Task failed with exception
+      ConnectionError: HTTPSConnectionPool(host='ressources.data.sncf.invalid', port=443): Max retries exceeded with url: /api/explore/v2.1/catalog/datasets/service-d-attente-en-gare-api/records?limit=1 (Caused by NameReso…
+      levée dans /home/airflow/.local/lib/python3.13/site-packages/requests/adapters.py:729 (send)
+      MaxRetryError: HTTPSConnectionPool(host='ressources.data.sncf.invalid', port=443): Max retries exceeded with url: /api/explore/v2.1/catalog/datasets/service-d-attente-en-gare-api/records?limit=1 (Caused by NameReso…
+      levée dans /home/airflow/.local/lib/python3.13/site-packages/urllib3/util/retry.py:543 (increment)
+      NameResolutionError: HTTPSConnection(host='ressources.data.sncf.invalid', port=443): Failed to resolve 'ressources.data.sncf.invalid' ([Errno -2] Name or service not known)
+      levée dans /home/airflow/.local/lib/python3.13/site-packages/urllib3/connection.py:211 (_new_conn)
+      gaierror: [Errno -2] Name or service not known
+      levée dans /usr/python/lib/python3.13/socket.py:983 (getaddrinfo)
+
+== check_api (attempt=2)
+  16:56:18 ERROR   Task failed with exception
+      ConnectionError: HTTPSConnectionPool(host='ressources.data.sncf.invalid', port=443): Max retries exceeded with url: /api/explore/v2.1/catalog/datasets/service-d-attente-en-gare-api/records?limit=1 (Caused by NameReso…
+      levée dans /home/airflow/.local/lib/python3.13/site-packages/requests/adapters.py:729 (send)
+      MaxRetryError: HTTPSConnectionPool(host='ressources.data.sncf.invalid', port=443): Max retries exceeded with url: /api/explore/v2.1/catalog/datasets/service-d-attente-en-gare-api/records?limit=1 (Caused by NameReso…
+      levée dans /home/airflow/.local/lib/python3.13/site-packages/urllib3/util/retry.py:543 (increment)
+      NameResolutionError: HTTPSConnection(host='ressources.data.sncf.invalid', port=443): Failed to resolve 'ressources.data.sncf.invalid' ([Errno -2] Name or service not known)
+      levée dans /home/airflow/.local/lib/python3.13/site-packages/urllib3/connection.py:211 (_new_conn)
+      gaierror: [Errno -2] Name or service not known
+      levée dans /usr/python/lib/python3.13/socket.py:983 (getaddrinfo)
+
+== check_api (attempt=3)
+  16:58:19 ERROR   Task failed with exception
+      ConnectionError: HTTPSConnectionPool(host='ressources.data.sncf.invalid', port=443): Max retries exceeded with url: /api/explore/v2.1/catalog/datasets/service-d-attente-en-gare-api/records?limit=1 (Caused by NameReso…
+      levée dans /home/airflow/.local/lib/python3.13/site-packages/requests/adapters.py:729 (send)
+      MaxRetryError: HTTPSConnectionPool(host='ressources.data.sncf.invalid', port=443): Max retries exceeded with url: /api/explore/v2.1/catalog/datasets/service-d-attente-en-gare-api/records?limit=1 (Caused by NameReso…
+      levée dans /home/airflow/.local/lib/python3.13/site-packages/urllib3/util/retry.py:543 (increment)
+      NameResolutionError: HTTPSConnection(host='ressources.data.sncf.invalid', port=443): Failed to resolve 'ressources.data.sncf.invalid' ([Errno -2] Name or service not known)
+      levée dans /home/airflow/.local/lib/python3.13/site-packages/urllib3/connection.py:211 (_new_conn)
+      gaierror: [Errno -2] Name or service not known
+      levée dans /usr/python/lib/python3.13/socket.py:983 (getaddrinfo)

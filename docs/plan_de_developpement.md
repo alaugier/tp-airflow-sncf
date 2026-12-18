@@ -155,6 +155,12 @@ rapport court `docs/latex/rapport.tex` compilé en PDF.
 | 17/12/2026 | 21 (relecture) | Schéma du flux des XComArg dessiné d'après les journaux de l'api-server (API d'exécution), Graph View du rapport recadrée sur deux lignes | Demande de l'utilisateur ; le schéma montre ce qui a été mesuré (5 `POST`, 4 `GET`), pas un fonctionnement supposé |
 | 17/12/2026 | 22 | Règle `station_code_format` faussée sans commit (`[A-Z]{4}`), déclenchement après vérification du code chargé en base ; relance depuis l'interface, 3 tâches cochées | Fichier rétabli par `git checkout`. Mesuré : 3 tentatives identiques (4 min 09 s), tâches aval sans log, base intacte ; relance dans le même run, XCom amont relu. `AirflowFailException` reproposée sur cette mesure, non appliquée sans validation |
 | 17/12/2026 | 22 (validation) | `ValueError` de l'énoncé conservée ; `AirflowFailException` documentée comme alternative, avec code et test | Décision de l'utilisateur : fidélité à l'énoncé. Alternative mesurée sur une copie temporaire du DAG (1 tentative, 6 s, contre 3 et 4 min 09 s), 2 tests qui passent, 9 tests actuels à adapter |
+| 17/12/2026 | 23 | `schedule="0 7 * * *"` ; fuseau laissé au `start_date` (Europe/Paris) ; lecture « déclencheur » d'Airflow 3 conservée ; script `comparer_plannings.py` et deux tests du planning | Mesuré : prochain run le 18/12 à 06:00 UTC = 07:00 Paris, intervalle vide. Correction (section 24, preuve 39) : `catchup=False` a quand même lancé le dernier déclenchement manqué, le run de 07:00 du 17/12, à 16:24. La lecture « intervalle » d'Airflow 2 ne convient pas à une photographie de l'API (Q26) |
+| 17/12/2026 | 24 | Hôte de `API_URL` en `.invalid` le temps d'un run, restauré par `git checkout` ; retries laissés à 2 × 2 min ; `resumer_logs.py` tronque les messages longs (200 caractères) | Mesuré : 3 tentatives (16:54, 16:56, 16:58), même `NameResolutionError`, aval en `upstream_failed`, base intacte. Q27 : retry utile contre l'erreur transitoire, inutile contre l'erreur déterministe. `retry_exponential_backoff` vérifié dans le conteneur : multiplicateur `float` en 3.3.2. Le relevé des runs a révélé l'erreur de la section 23 sur le rattrapage, corrigée partout (preuve 39) |
+| 17/12/2026 | 25 | Questions en SQL dans `scripts/questions_metier.py` (lecture seule, `RANK()` pour rendre les égalités visibles) et 4 tests ; recharge = « Rechargement portables et tablettes » + « Power & Station » (vélos, d'après la fiche du jeu de données), Work & Station exclu faute de description ; métrique proposée : taux de couverture par type | Mesuré : 8 gares en tête puis 32 ex æquo aux places 9-10, 55 gares avec recharge, Q28 = deux grains raccordés par la somme (252). Erreur de rang après jointure trouvée et corrigée, verrouillée par un test (vérifié en remettant l'ancienne requête). Réponse à la question sur les réglages de planification, valeurs lues dans le conteneur, ajoutée au mémento |
+| 17/12/2026 | 25 (relecture) | Tableau des cinq questions métier inséré avant Q28 dans le rendu Word (bloc `## Avant Qn` lu par `generer_rendu.py`, lignes insécables, en-tête répété) ; Work & Station exclu de la recharge, validé : il désigne la possibilité de travailler en gare | Vérifié dans Word par l'utilisateur (capture `s25_tableau_rendu_word.png`) |
+| 17/12/2026 | 26 | Réponses Q30 à Q35 rédigées à partir de mesures : taille d'un DataFrame en XCom (15 951 caractères contre 3 à 47), `max_active_runs` à 16 par défaut, chemins partagés entre runs, `on_failure_callback` présent en 3.3.2 ; historisation (Q34) essayée sur une copie de la base (`docs/modele/historique_services_demo.sql`, preuve 42) | Aucune modification du DAG : les corrections de Q33 et Q35 (`max_active_runs=1`, dossier par run, historique) restent des propositions, l'énoncé ne les demande pas |
+| 18/12/2026 | 23 | Base du 18/12 committée avec la preuve 43 | Machine éteinte à 07:00 : le run `scheduled__2026-12-18T06:00:00+00:00` a été rattrapé au démarrage (08:33), en succès ; aucun service ajouté ni retiré par rapport au 17/12, seule `snapshot_date` change |
 
 ## Découpage
 
@@ -228,6 +234,15 @@ gantt
     Section 20, dépendances (Q21)         :done, p4h, 2026-12-17 12:22, 6m
     Relecture 20, section 21 (Q22)        :done, p4i, 2026-12-17 14:03, 50m
     Relecture 21, section 22 (Q23, Q24)   :done, p4j, 2026-12-17 14:58, 38m
+    v0.4.0                                :milestone, m4, 2026-12-17 16:13, 0m
+    section Partie 5
+    Bilan partie 4                        :done, p5z, 2026-12-17 16:07, 12m
+    Section 23, planification (Q25, Q26)  :done, p5a, 2026-12-17 16:20, 10m
+    Section 24, retries (Q27)             :done, p5b, 2026-12-17 16:52, 20m
+    Section 25, questions métier (Q28, Q29) :done, p5c, 2026-12-17 17:05, 40m
+    Tableau métier dans le rendu Word     :done, p5d, 2026-12-17 18:05, 20m
+    Section 26, bilan et recul (Q30-Q35)  :done, p5e, 2026-12-17 18:36, 25m
+    Run planifié du 18/12 vérifié         :done, p5f, 2026-12-18 08:39, 10m
 ```
 
 | Étape | Prévu | Réalisé | Rapport |
@@ -236,12 +251,43 @@ gantt
 | Partie 1 (6 sections) | 60 min | 211 min, soit 35 min par section | × 3,5 |
 | Partie 2 (4 sections) | 45 min | 154 min, soit 38 min par section | × 3,4 |
 | Partie 3 (2 sections) | 30 min | 129 min sur deux jours, dont la préparation de l'annexe pandas (issue #14) en attendant la fusion | × 4,3 |
+| Partie 4 (10 sections) | 120 min (reprévu le 15/12 : 375 min) | 338 min, soit 34 min par section, sur deux jours | × 2,8 du prévu, × 0,9 du reprévu |
 
 L'écart ne vient pas de blocages techniques. Il vient de livrables
 ajoutés en cours de route (glossaire, guide du code, `docs/script/`,
 mémento des commandes, annexes JWT et HMAC, schémas TikZ), de
 vérifications réelles (secret JWT, montages cassés par Git) et de la
 relecture de chaque section.
+
+Fiabilité des heures du réalisé : elles viennent des horodatages des
+preuves et des commits. Or l'horloge de WSL recule quand elle se
+resynchronise avec Windows : `dmesg` compte 17 reculs le 17/12 (section
+21). Les durées du 17/12 sont donc des **minorants**.
+
+### Reprévu (au 17/12, 16:20, bilan de la partie 4)
+
+La partie 4 a tenu le reprévu du 15/12 (338 min pour 375 prévues), mais
+elle finit à 16:13 le 17/12, et non le 16/12 au soir : la matinée du
+17/12, prévue comme marge, a été consommée par les sections 18 à 22. Au
+rythme mesuré de 34 min par section, la partie 5 (4 sections) prend
+environ 2 h 20, et la clôture (rapport final, bilan, v1.0.0) 1 h 30.
+Fin estimée vers 20:30 le 17/12. Le 18/12 avant 10:30 reste disponible
+en marge : les présentations de ce jour-là portent sur DATA CORE et
+sont faites par d'autres apprenants. Le rendu de ce TP (Simplonline ou
+présentation en janvier 2027) n'est pas encore fixé : prévoir un
+support de présentation (Slidev) à la clôture.
+
+```mermaid
+gantt
+    title Reprévu au 17/12, 16:20
+    dateFormat YYYY-MM-DD HH:mm
+    axisFormat %d/%m %Hh
+    section 17/12
+    Bilan partie 4                        :b4, 2026-12-17 16:15, 15m
+    Partie 5 (23-26)                      :p5, after b4, 140m
+    Clôture rapport, bilan, v1.0.0        :r, after p5, 90m
+    Fin de la marge (18/12, 10:30)        :milestone, m, 2026-12-18 10:30, 0m
+```
 
 ### Reprévu (au 15/12, 16:30)
 

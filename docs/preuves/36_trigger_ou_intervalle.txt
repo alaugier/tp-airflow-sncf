@@ -1,0 +1,26 @@
+# 17/12/2026 16:26:36 CET | code de sortie : 0 | avertissements FERNET_KEY masqués : 0
+alaugier@GIGABYTE:~/projets/data_eng/tp_airflow_sncf$ .venv/bin/python scripts/comparer_plannings.py
+
+=== hiver, à partir du 17/12 17:00 CET (16:00 UTC)
+Airflow 3, CronTriggerTimetable (ce DAG) :
+  déclenché le 18/12 07:00 CET (06:00 UTC)
+    intervalle : 18/12 07:00 CET (06:00 UTC) → 18/12 07:00 CET (06:00 UTC)
+  déclenché le 19/12 07:00 CET (06:00 UTC)
+    intervalle : 19/12 07:00 CET (06:00 UTC) → 19/12 07:00 CET (06:00 UTC)
+Airflow 2, CronDataIntervalTimetable :
+  déclenché le 19/12 07:00 CET (06:00 UTC)
+    intervalle : 18/12 07:00 CET (06:00 UTC) → 19/12 07:00 CET (06:00 UTC)
+  déclenché le 20/12 07:00 CET (06:00 UTC)
+    intervalle : 19/12 07:00 CET (06:00 UTC) → 20/12 07:00 CET (06:00 UTC)
+
+=== été, à partir du 01/07 17:00 CEST (15:00 UTC)
+Airflow 3, CronTriggerTimetable (ce DAG) :
+  déclenché le 02/07 07:00 CEST (05:00 UTC)
+    intervalle : 02/07 07:00 CEST (05:00 UTC) → 02/07 07:00 CEST (05:00 UTC)
+  déclenché le 03/07 07:00 CEST (05:00 UTC)
+    intervalle : 03/07 07:00 CEST (05:00 UTC) → 03/07 07:00 CEST (05:00 UTC)
+Airflow 2, CronDataIntervalTimetable :
+  déclenché le 03/07 07:00 CEST (05:00 UTC)
+    intervalle : 02/07 07:00 CEST (05:00 UTC) → 03/07 07:00 CEST (05:00 UTC)
+  déclenché le 04/07 07:00 CEST (05:00 UTC)
+    intervalle : 03/07 07:00 CEST (05:00 UTC) → 04/07 07:00 CEST (05:00 UTC)

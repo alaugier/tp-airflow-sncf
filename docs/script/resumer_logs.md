@@ -36,10 +36,12 @@ des bundles, etc. Le script ne garde que l'utile :
 | `datetime.fromisoformat(…).astimezone(PARIS)` | Les horodatages des logs sont en UTC (`Z`) : on les affiche en heure de Paris, comme les preuves |
 | `dernier_run()` | Sans argument, prend le dossier de run modifié le plus récemment (`st_mtime`) |
 | `sorted(…, key=ORDRE_TACHES.index …)` | Affiche les tâches dans l'ordre du DAG, pas dans l'ordre alphabétique des dossiers |
+| `LONGUEUR_MAX = 200` | Ajouté en section 24 : les messages d'urllib3 répètent l'URL complète et dépassent 300 caractères. Au-delà de 200, le message est coupé et finit par « … ». Le type de l'exception et la ligne qui l'a levée restent entiers |
 
 ## Pourquoi un script plutôt que l'interface
 
 L'interface montre le log d'**une** tâche à la fois. Le script montre
 le run entier sur un écran, ce qui donne une preuve texte (preuve 29). En
 cas d'échec (section 22), il fait ressortir l'exception sans avoir à
-parcourir les événements d'Airflow.
+parcourir les événements d'Airflow. En section 24, il montre d'un coup les trois tentatives de `check_api`
+et leur chaîne d'exceptions identique (preuve 38).

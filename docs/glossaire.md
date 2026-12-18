@@ -51,7 +51,7 @@ ne fonctionnent que dans la copie locale, pas sur GitHub.
 | **SQL** | *Structured Query Language* | Requêtes sur la base SQLite (sections 19 et 25) | *à venir* |
 | **TLS** | *Transport Layer Security* : chiffrement des échanges, le « S » de HTTPS | Absent ici (HTTP sur `localhost`) : limite connue, acceptable en local seulement | 7 |
 | **UI** | *User Interface* : interface graphique | L'interface web d'Airflow sur `http://localhost:8080` | 7 |
-| **URL** | *Uniform Resource Locator* : adresse web | `API_URL`, rendue invalide en section 24 pour tester les retries | *à venir* |
+| **URL** | *Uniform Resource Locator* : adresse web | `API_URL`, rendue invalide en section 24 pour tester les retries (hôte en `.invalid`) | 24 |
 | **UTC** | *Coordinated Universal Time* : temps universel | Fuseau des conteneurs (observé : un fichier daté 11:09 dans le conteneur, 12:09 sur le poste), fuseau du DAG de prise en main ; le DAG SNCF utilise `Europe/Paris` | 5 |
 | **WSL** | *Windows Subsystem for Linux* | Le Linux (Ubuntu) dans lequel tournent Docker et le projet | 1 |
 | **XCom** | *cross-communication* : petites valeurs échangées entre tâches, stockées dans la base de métadonnées | `describe_dag_folder` pousse `dag_folder` et `file_count`, lus par `show_dag_folder_stats` ; plus tard, les chemins de fichiers du pipeline | 8 |
@@ -87,16 +87,24 @@ ne fonctionnent que dans la copie locale, pas sur GitHub.
 | **start_date / catchup** | Date de début du calendrier du DAG. Avec `catchup=True`, il rattrape tous les intervalles passés depuis cette date : 349 runs pour un DAG quotidien démarré le 01/01/2026 (calculé avec la *timetable* d'Airflow). Valeur par défaut d'Airflow 3 : `False` (`scheduler.catchup_by_default`) | 13 |
 | **default_args** | Paramètres du `@dag` appliqués à chaque tâche : ici `retries=2`, `retry_delay` de 2 min | 13 |
 | **raise_for_status** | Méthode de `requests` qui lève une erreur si le code HTTP vaut 400 ou plus. Ne voit pas une réponse 200 vide : mesuré, l'API SNCF renvoie 200 et `total_count: 0` quand rien ne correspond (Q13) | 14 |
-| **XCom (taille)** | Ce que renvoie une tâche est stocké dans la base de métadonnées : réservé aux petites valeurs (un compte, un chemin). Mesuré : 42 octets pour le chemin du JSON brut, contre 28 235 pour les données (Q14) | 15 |
+| **XCom (taille)** | Ce que renvoie une tâche est stocké dans la base de métadonnées : réservé aux petites valeurs (un compte, un chemin). Mesuré : 42 octets pour le chemin du JSON brut, contre 28 235 pour les données (Q14). Section 26 : Airflow 3.3.2 sait sérialiser un DataFrame, mais les 252 lignes nettoyées y pèsent 15 951 caractères, contre 3 à 47 pour nos XCom (Q32) | 15, 26 |
 | **`patch`** (`unittest.mock`) | Remplace un nom (ici `requests.get`) **là où il est cherché à l'appel**, le temps d'un bloc `with`, puis remet l'original, même en cas d'erreur | 14, 15 |
 | **Mock** (`unittest.mock`) | Objet factice qui remplace une dépendance pendant un test (ici `requests.get`) : on teste la logique de la tâche sans réseau, y compris des cas rares comme une réponse vide | 14 |
 | **Code de premier niveau** | Code d'un fichier de DAG hors des fonctions de tâche (imports, constantes) : réexécuté à chaque analyse. Mesuré : pandas et requests importés en tête font passer l'analyse de 0,05 s à 0,08 à 0,12 s | 13 |
-| **Data interval / logical date** | Période de données traitée par un DAG Run, distincte du moment où il s'exécute | *à venir (23)* |
+| **Data interval / logical date** | *Data interval* : période de données qu'un run est censé traiter ; *logical date* : date qui identifie le run. Airflow 2 : un run quotidien part à la **fin** de son intervalle (la veille 7 h → le jour 7 h). Airflow 3 par défaut : un cron est un simple déclencheur, l'intervalle est **vide** (début = fin = heure du déclenchement). Mesuré en section 23 | 23 |
 | **Opérateur `>>`** | Déclare une dépendance : `a >> b` = b après a. Fonctionne aussi entre deux `XComArg` (`total_count >> raw_path`) ; n'ajoute qu'un ordre, aucune donnée n'est transmise. Seule dépendance explicite du DAG SNCF (Q21) | 8, 20 |
 | **BashOperator / EmptyOperator** | Opérateur qui lance une commande shell (le code de sortie 99 fait sauter la tâche) / opérateur qui ne fait rien, utilisé comme point de jonction | 8 |
 | **Modèle Jinja `{{ }}`** | Texte rempli par Airflow à l'exécution de chaque task instance (`{{ task_instance_key_str }}`), à ne pas confondre avec une f-string remplie par Python | 8 |
-| **Cron** | Notation d'un planning en 5 champs : minute, heure, jour du mois, mois, jour de la semaine. `0 0 * * *` = chaque jour à 00:00 | 8 |
-| **Retry** | Nouvelle tentative automatique d'une tâche en échec (`retries`, `retry_delay`). Mesuré en section 22 : avec `retries: 2`, `check_quality` est tentée 3 fois à 2 min d'intervalle, et le run échoue après 4 min 09 s. Chaque tentative a son log (`attempt=N.log`) | 22 |
+| **Cron** | Notation d'un planning en 5 champs : minute, heure, jour du mois, mois, jour de la semaine. `0 0 * * *` = chaque jour à 00:00 ; `0 7 * * *` = chaque jour à 07:00, dans le fuseau du DAG (Europe/Paris ici : 06:00 UTC l'hiver, 05:00 UTC l'été) | 8, 23 |
+| **`CronTriggerTimetable` / `CronDataIntervalTimetable`** | Les deux façons dont Airflow lit une chaîne cron. *Trigger* (défaut d'Airflow 3, `create_cron_data_intervals=False`) : un run à l'heure dite, sans intervalle. *Data interval* (Airflow 2) : un run à la fin de chaque intervalle, qui couvre la période écoulée | 23 |
+| **`max_active_runs`** | Nombre maximal de runs simultanés d'un DAG. Non fixé dans notre DAG : vaut 16 par défaut (`[core] max_active_runs_per_dag`, lu dans le conteneur). Avec des chemins de fichiers partagés, `1` serait plus sûr (Q33) | 26 |
+| **`on_failure_callback`** | Fonction appelée par Airflow quand une tâche ou un DAG échoue (paramètre présent en 3.3.2, vérifié) : sert à envoyer une alerte. Proposé en Q35 | 26 |
+| **Connection / Variable** | Réglages stockés par Airflow (base de métadonnées ou gestionnaire de secrets) : une *Connection* décrit l'accès à un système (URL, identifiants), une *Variable* une valeur de configuration. Proposés en Q35 à la place des constantes du code | 26 |
+| **Retry** | Nouvelle tentative automatique d'une tâche en échec (`retries`, `retry_delay`). Mesuré en section 22 : avec `retries: 2`, `check_quality` est tentée 3 fois à 2 min d'intervalle, et le run échoue après 4 min 09 s. Chaque tentative a son log (`attempt=N.log`). Section 24 : même schéma sur `check_api` avec une URL invalide, trois `NameResolutionError` identiques. Utile contre une panne transitoire, inutile contre une erreur déterministe (Q27) | 22, 24 |
+| **`up_for_retry`** | État d'une tâche qui a échoué mais à qui il reste une tentative : elle attend `retry_delay` avant de repartir. Après la dernière tentative, elle passe en `failed` | 22, 24 |
+| **`retry_exponential_backoff`** | En Airflow 3.3.2, multiplicateur du délai entre deux tentatives (`float`, `0` = délai constant ; `2.0` = délai doublé à chaque fois), plafonné par `max_retry_delay`. Non utilisé ici | 24 |
+| **Erreur transitoire / déterministe** | Transitoire : dépend du moment (coupure réseau, 503, délai dépassé) et peut disparaître seule, d'où l'intérêt d'un retry. Déterministe : dépend du code ou des données (colonne mal nommée) et se reproduit à l'identique, d'où l'inutilité du retry | 24 |
+| **`.invalid`** | Domaine de premier niveau réservé (RFC 2606) qui ne se résout jamais : sert à fabriquer une URL invalide sans risque de joindre un vrai serveur | 24 |
 | **Sensor** | Tâche qui attend un événement (fichier présent, table disponible…) | support de cours |
 
 ## Concepts Docker
@@ -125,7 +133,7 @@ ne fonctionnent que dans la copie locale, pas sur GitHub.
 | **Dépendance fonctionnelle** | A → B : une valeur de A détermine une seule valeur de B. Vérifiée sur les données : `trigramme → gare` et `gare → trigramme` | 11 |
 | **Notebook** | Fichier `.ipynb` qui alterne texte et code et conserve les sorties ; utilisé pour l'exploration de l'API | 11 |
 | **Schéma** | Liste des champs réellement renvoyés et de leurs types : `serviceattente`, `gare`, `trigramme`, tous texte | 11 |
-| **Grain** | Ce que représente *une ligne* d'une table (« un service dans une gare », « une gare »…). Il se traduit par une clé unique : (`trigramme`, `serviceattente`) pour la table de faits, 0 doublon mesuré | 12 |
+| **Grain** | Ce que représente *une ligne* d'une table (« un service dans une gare », « une gare »…). Il se traduit par une clé unique : (`trigramme`, `serviceattente`) pour la table de faits, 0 doublon mesuré . Deux tables de grains différents n'ont pas le même nombre de lignes : 252 faits, 202 gares, raccordés par `SUM(service_count)` (Q28) | 12, 25 |
 | **Table de faits / agrégat** | Table détaillée (`fact_services_gare`, 252 lignes) et tables résumées calculées à partir d'elle (`agg_*` : 202 gares, 6 types). Chaque agrégat redonne le total de la table de faits (252) | 12 |
 | **Double compte** (*fan-out*) | Erreur silencieuse quand on joint deux tables de grains différents. Jointure plusieurs-à-un (fait × agrégat par gare) : même nombre de lignes (252), mais le total d'une gare est recopié sur chacun de ses services, et la somme passe à 376. Jointure plusieurs-à-plusieurs (fait × fait sur le trigramme) : ce sont les lignes qui se multiplient (376 lignes) | 12 |
 | **DataFrame** / **Series** | Tableau pandas en mémoire (colonnes nommées, lignes repérées par un index) / une seule colonne avec son index. Dessinés dans l'annexe D du rapport | 11, annexe D |
@@ -164,8 +172,15 @@ ne fonctionnent que dans la copie locale, pas sur GitHub.
 | **Contrôle qualité** | Règles **bloquantes** vérifiées avant chargement : non vide, non nul, format, unicité de la clé. Toutes évaluées, puis exception si au moins une échoue (Q18). Ne voient pas une ligne **manquante** : il faudrait comparer au volume annoncé par l'API | 17 |
 | **Full refresh** | Rechargement complet qui remplace la table (`if_exists="replace"`). Idempotent (mesuré : mêmes empreintes sur deux runs), mais sans historique, non atomique et sans contrainte (Q19) | 18 |
 | **Idempotence** | Rejouer une tâche ou un DAG avec la même entrée produit le même état final, sans doublons. Mesurée par l'empreinte du contenu des tables (`scripts/inspecter_base.py`) | énoncé, 15, 18 |
+| **Historisation** | Garder chaque photographie au lieu de la remplacer : table à clé (gare, type, date), chargement « effacer la date puis insérer » pour rester idempotent, changements déduits par `EXCEPT` entre deux dates (Q34, essayé sur une copie, preuve 42) | 26 |
+| **`EXCEPT`** | Opérateur SQL : les lignes de la première requête absentes de la seconde. Présent le jour J et pas la veille = service ajouté | 26 |
+| **SCD de type 2** | *Slowly Changing Dimension* : historique par périodes de validité (`date_debut`, `date_fin`) plutôt qu'une copie par jour. Alternative citée en Q34, non mise en œuvre | 26 |
 | **Parquet** | Format de fichier en colonnes, compressé et typé, adapté à l'analytique. Mesuré : 7 509 octets pour les 252 lignes nettoyées, contre 28 235 pour le JSON brut | 16 |
 | **SQLite** | Base SQL contenue dans un seul fichier, sans serveur. `with sqlite3.connect()` valide ou annule la transaction mais **ne ferme pas** la connexion : `contextlib.closing` (mesuré) | 18 |
+| **Taux de couverture** | Part des gares équipées d'un service : `station_count` / nombre de gares. Métrique proposée au responsable des services (Q29) ; dénominateur limité aux 202 gares de la source, qui n'a que des gares avec au moins un service | 25 |
+| **Présence / usage** | La source dit qu'un service **existe** dans une gare, pas combien d'équipements ni s'il est utilisé. Limite de toute analyse de la section 25 | 25 |
+| **`UNION ALL`** | Met bout à bout les résultats de deux requêtes, sans dédoublonner (`UNION` dédoublonne). Remplace le `ROLLUP` absent de SQLite pour ajouter une ligne de total | 25 |
+| **`GROUP_CONCAT(x, ', ' ORDER BY x)`** | Agrégat SQLite qui joint les valeurs d'un groupe en une chaîne. Le `ORDER BY` interne (SQLite ≥ 3.44) fixe l'ordre, sinon non garanti | 25 |
 
 ## Topographie des données
 
