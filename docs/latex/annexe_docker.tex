@@ -28,6 +28,25 @@ auquel le noyau donne une vue restreinte du système. Toutes les valeurs
 sont mesurées sur la pile en marche, le 18/12 à 13:14, dans le
 conteneur \texttt{airflow-worker} (preuves 44 à 47).
 
+\paragraph{Le worker.} C'est le service \texttt{airflow-worker} du
+compose, celui qui \emph{exécute} les tâches des DAG
+(figure~\ref{fig:archi}). Les autres services les préparent sans les
+exécuter :
+\begin{itemize}
+\item le scheduler décide qu'une tâche est prête et la dépose dans une
+file d'attente tenue par Redis ;
+\item le worker, un programme Celery (une bibliothèque Python de files de
+tâches), prend la tâche dans cette file et lance son code ;
+\item il renvoie l'état de la tâche (réussie, en échec) et écrit son log
+dans \texttt{logs/}.
+\end{itemize}
+Le code de \texttt{extract\_services} ou de \texttt{load\_sqlite} tourne
+donc dans les processus du worker, nulle part ailleurs. C'est leur
+dossier courant qui compte pour Q11, et c'est pourquoi cette annexe
+observe ce conteneur. Le compose n'en lance qu'un ; on pourrait en
+lancer plusieurs, sur plusieurs machines, pour exécuter plus de tâches
+à la fois.
+
 Ici, « le poste » désigne la distribution Ubuntu 24.04 de WSL~2, qui
 fait tourner un vrai noyau Linux (6.18, compilé par Microsoft) dans
 une machine virtuelle légère de Windows. Docker Engine 29.5.3 y est
