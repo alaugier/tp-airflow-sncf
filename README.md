@@ -32,7 +32,7 @@ flowchart LR
 | 3. Découverte de la source SNCF | 11 et 12 | ✅ v0.3.0 ([#4](https://github.com/alaugier/tp-airflow-sncf/issues/4)) |
 | 4. Construction du DAG SNCF | 13 à 22 | ✅ terminé, release [v0.4.0](https://github.com/alaugier/tp-airflow-sncf/releases/tag/v0.4.0) ([#5](https://github.com/alaugier/tp-airflow-sncf/issues/5)), [bilan d'étape](docs/comptes_rendus/2026-12-17_bilan_partie_4.md) |
 | 5. Planification, retries, analyse et bilan | 23 à 26 | ✅ terminé, release [v0.5.0](https://github.com/alaugier/tp-airflow-sncf/releases/tag/v0.5.0) ([#6](https://github.com/alaugier/tp-airflow-sncf/issues/6)), [bilan d'étape](docs/comptes_rendus/2026-12-18_bilan_partie_5.md) |
-| Rapport LaTeX et release | — | 🔄 en cours, [bilan final](docs/comptes_rendus/2026-12-18_bilan_final.md) ([#7](https://github.com/alaugier/tp-airflow-sncf/issues/7)) |
+| Rapport LaTeX et release | — | ✅ terminé, release [v1.0.0](https://github.com/alaugier/tp-airflow-sncf/releases/tag/v1.0.0) ([#7](https://github.com/alaugier/tp-airflow-sncf/issues/7)), [rapport PDF](docs/latex/rapport.pdf), [bilan final](docs/comptes_rendus/2026-12-18_bilan_final.md) |
 
 Suivi détaillé : [tableau Kanban](https://github.com/users/alaugier/projects/6) ·
 [milestones (un par partie)](https://github.com/alaugier/tp-airflow-sncf/milestones?state=all)
@@ -42,7 +42,7 @@ Suivi détaillé : [tableau Kanban](https://github.com/users/alaugier/projects/6
 | Livrable | Emplacement | État |
 |---|---|---|
 | DAG du pipeline | `dags/sncf_services_gare.py` | ✅ six tâches (`check_api`, `extract_services`, `transform_services`, `check_quality`, `load_sqlite`, `validate_business_result`) et leurs dépendances ; exécution, échec provoqué et relance vérifiés (sections 13 à 22) |
-| Base SQLite | `data/sncf_services_gare.db` | ✅ 3 tables : 252 faits, 202 gares, 6 types (run du 17/12) ; modèle de données : [docs/modelisation_donnees.md](docs/modelisation_donnees.md) |
+| Base SQLite | `data/sncf_services_gare.db` | ✅ 3 tables : 252 faits, 202 gares, 6 types (run planifié du 18/12) ; modèle de données : [docs/modelisation_donnees.md](docs/modelisation_donnees.md) |
 | Capture de la Graph View après exécution réussie | `docs/captures/` | ✅ DAG SNCF : [s21_graph_view.png](docs/captures/s21_graph_view.png) (run du 17/12, 14:34) ; DAG de prise en main : [s10_graphe_termine.png](docs/captures/s10_graphe_termine.png) |
 | Réponses aux questions Q1 à Q35 | [docs/reponses_questions.md](docs/reponses_questions.md) | ✅ Q1 à Q35 |
 
