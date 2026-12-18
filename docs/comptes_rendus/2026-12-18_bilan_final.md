@@ -87,10 +87,10 @@ Points encore ouverts :
 | Docstrings et typage | ✅ imposés en CI (ruff `D`, mypy `disallow_untyped_defs`) |
 | MCD : « identifiant », pas « PK » | ✅ |
 | RGPD | ✅ aucune donnée personnelle (services et gares) |
-| Décisions dans le dépôt | ✅ journal du plan (44 décisions datées) |
+| Décisions dans le dépôt | ✅ journal du plan (46 décisions datées) |
 | Compte rendu par jalon | ⚠️ seulement à partir de la partie 4 ; les notes des releases v0.1.0 à v0.3.0 en tiennent lieu (écart relevé au bilan de la partie 4) |
-| Capitalisation dans `memoire-projets` | ✅ PR #64 ouverte, CI verte |
-| Rapport PDF versionné | ⏳ committé en dernier, juste avant la v1.0.0 |
+| Capitalisation dans `memoire-projets` | ✅ PR #64 fusionnée ; correction `restart: always` dans la PR #65 |
+| Rapport PDF versionné | ✅ `docs/latex/rapport.pdf` (61 pages), release v1.0.0 |
 
 ## 5. Veille technique (transposable)
 

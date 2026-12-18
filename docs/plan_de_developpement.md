@@ -252,6 +252,7 @@ gantt
     Capitalisation memoire-projets        :done, c3, 2026-12-18 10:06, 14m
     Bilan final                           :done, c4, 2026-12-18 10:20, 15m
     Annexe F Docker et processus          :done, c5, 2026-12-18 13:12, 40m
+    v1.0.0                                :milestone, m6, 2026-12-18 16:33, 0m
 ```
 
 | Étape | Prévu | Réalisé | Rapport |
